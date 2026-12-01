@@ -10,7 +10,7 @@ export function normalizeProjectGroupUser(
   user: TdeiUserItem,
   role: WorkspaceRole = PROJECT_GROUP_USER_DEFAULT_ROLE,
 ): ProjectWizardWorkspaceUser {
-  const displayName = `${user.first_name} ${user.last_name}`.trim() || user.username || user.email;
+  const displayName = [user.first_name, user.last_name].filter(Boolean).join(' ').trim() || user.username || user.email;
 
   return {
     id: Number.NaN,
