@@ -41,7 +41,9 @@ e2e build (istanbul) number statements differently, so merging statements drops
 or double-counts hits. Unit coverage counts `services/`, `util/`, `composables/`
 and `components/`. CI fails if total line coverage drops below `FLOOR` in
 [scripts/coverage-report.mjs](scripts/coverage-report.mjs); raise it when a
-change raises coverage.
+change raises coverage, leaving about two points of headroom. The total varies
+between runs of the same code, mostly with whether headless Chrome manages to
+render the WebGL maps.
 
 For `.vue` files, [nuxt.config.ts](nuxt.config.ts) hands vite-plugin-istanbul
 each component's compiled code under an id it doesn't take for Vue's, so it maps

@@ -55,9 +55,11 @@ if (process.env.GITHUB_STEP_SUMMARY) {
 }
 
 // Fail the step when total line coverage drops below the floor. Raise the
-// floor as coverage rises, keeping about a point of headroom for run-to-run
-// variation (a flaky e2e test that passes on retry can move it slightly).
-const FLOOR = 63;
+// floor as coverage rises, keeping about two points of headroom for run-to-run
+// variation: whether headless Chrome renders a WebGL map (the project wizard's
+// moves 72 lines) shifts the total by most of a point, and a flaky e2e test
+// that passes on retry can shift it too.
+const FLOOR = 62;
 if (data.total.lines.pct < FLOOR) {
   console.error(`Line coverage ${data.total.lines.pct}% is below the ${FLOOR}% floor.`);
   process.exitCode = 1;
