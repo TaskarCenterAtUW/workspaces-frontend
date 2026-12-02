@@ -34,6 +34,13 @@ an **OpenAPI contract validator**. Config: [vitest.config.ts](vitest.config.ts),
 ./run-tests.sh --update-snapshots   # extra args pass through to playwright
 ```
 
+CI's coverage table is **line** coverage of the unit and e2e runs combined.
+`npm run coverage:combine` merges them by line
+([scripts/merge-coverage.mjs](scripts/merge-coverage.mjs)): Vitest (V8) and the
+e2e build (istanbul) number statements differently, so merging statements drops
+or double-counts hits. Unit coverage counts `services/`, `util/`, `composables/`
+and `components/`.
+
 The e2e suite is written **to the `@test` outline comments (the spec), not the
 current code**, so a new e2e failure flags a real app/spec divergence. It
 currently passes aside from intentionally-skipped (`test.fixme`) flows. Unit is

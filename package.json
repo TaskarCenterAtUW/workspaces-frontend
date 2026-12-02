@@ -16,7 +16,7 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "test:e2e:coverage": "COVERAGE=true playwright test",
-    "coverage:combine": "mkdir -p .nyc_output && (cp coverage/coverage-final.json .nyc_output/unit.json 2>/dev/null || true) && nyc report --temp-dir .nyc_output --report-dir coverage/combined --extension .js --extension .ts --extension .vue --reporter text-summary --reporter json-summary --reporter lcov --reporter html"
+    "coverage:combine": "mkdir -p .nyc_output && rm -f .nyc_output/unit.json && nyc report --temp-dir .nyc_output --report-dir coverage/e2e --extension .js --extension .ts --extension .vue --reporter lcovonly && node scripts/merge-coverage.mjs"
   },
   "dependencies": {
     "@bootstrap-vue-next/nuxt": "^0.43.1",
@@ -65,6 +65,9 @@
     "eslint": "^9.39.2",
     "eslint-plugin-vue": "^10.6.2",
     "happy-dom": "^21.0.4",
+    "istanbul-lib-coverage": "^3.2.2",
+    "istanbul-lib-report": "^3.0.1",
+    "istanbul-reports": "^3.2.0",
     "msw": "^2.14.6",
     "nyc": "^18.0.0",
     "sass": "1.77.6",
