@@ -19,7 +19,6 @@ export function normalizeProjectGroupUser(
   const displayName = [user.first_name, user.last_name].filter(Boolean).join(' ').trim() || user.username || user.email;
 
   return {
-    id: Number.NaN,
     authUid: user.user_id,
     displayName,
     email: user.email,
