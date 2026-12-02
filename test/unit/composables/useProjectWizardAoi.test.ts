@@ -12,7 +12,7 @@ const { useProjectWizardAoi } = await import('~/composables/useProjectWizardAoi'
 const { createDefaultProjectWizardDraft } = await import('~/services/project-wizard-definitions');
 
 const SIZE_WARNING = 'Project area is higher than 5 squared kilometers.';
-const IGNORED_WARNING = 'Only the largest polygon was used; 1 other was ignored.';
+const IGNORED_WARNING = 'Only the largest polygon was used; 1 other polygon was ignored.';
 
 function ring(lon: number, lat: number, size: number): Position[] {
   return [[lon, lat], [lon + size, lat], [lon + size, lat + size], [lon, lat + size], [lon, lat]];

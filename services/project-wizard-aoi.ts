@@ -1,14 +1,14 @@
 // Test outline → generated in test/unit/services/project-wizard-aoi.test.ts
 // @test unit: parseProjectWizardAoiFileContent rejects non-JSON content with "Upload a valid JSON file."
-// @test unit: a bare Polygon, a Polygon Feature, or a FeatureCollection (its first polygonal feature) yields a closed single-ring Polygon Feature plus its area in km², keeping the source feature's properties; when nothing else was in the file there is no warning
+// @test unit: a bare Polygon, a Polygon Feature, or a FeatureCollection holding one yields a closed single-ring Polygon Feature plus its area in km², keeping the source feature's properties; when nothing else was in the file there is no warning
 // @test unit: finds a polygon nested under arbitrary keys or in an untyped { coordinates } object
 // @test unit: a bare coordinate array (not GeoJSON) rejects with "Upload GeoJSON (a Polygon, MultiPolygon, Feature or FeatureCollection), not a bare coordinate array."
-// @test unit: a MultiPolygon keeps its largest polygon, whether it is a typed MultiPolygon or an untyped { coordinates } object
+// @test unit: an upload holding several polygons keeps the largest, with its feature's properties, wherever they are: in a MultiPolygon (typed or an untyped { coordinates } object), across a FeatureCollection's features, in a GeometryCollection, in an array of Features, or nested under other keys; a polygon without three usable vertices is passed over when another is usable
 // @test unit: an unclosed ring of three distinct points is accepted and closed, in a Polygon, an untyped { coordinates } object or a MultiPolygon; non-finite positions are dropped
-// @test unit: when holes, other polygons or other features are dropped the upload still succeeds, with a warning such as "Only the largest polygon was used; 2 others and 1 hole were ignored."
-// @test unit: a ring with fewer than three usable vertices rejects with "The uploaded polygon must contain at least three points."; a MultiPolygon with no such ring rejects with "The uploaded MultiPolygon does not contain a usable exterior ring."
+// @test unit: when holes, other polygons or other features are dropped the upload still succeeds, with a warning such as "Only the largest polygon was used; 2 other polygons and 1 hole were ignored."; features holding no polygon (points, lines, no geometry) count as other features
+// @test unit: when no polygon has three usable vertices the upload rejects with "The uploaded polygon must contain at least three points.", or, when every polygon was in a MultiPolygon (or the MultiPolygon is empty), "The uploaded MultiPolygon does not contain a usable exterior ring."
 // @test unit: coordinates outside longitude ±180 / latitude ±90 reject with "Coordinates must be longitude/latitude (WGS 84)."; a zero-area (e.g. collinear) ring rejects with "The uploaded polygon has no area."
-// @test unit: JSON with no polygon (Point/LineString feature, empty FeatureCollection) rejects with "Upload a valid JSON file containing polygon geometry."; a Feature with null geometry rejects with "The uploaded GeoJSON feature is missing geometry."
+// @test unit: JSON with no polygon (a Point, MultiPoint, LineString or MultiLineString, bare, in a feature or in a GeometryCollection; an empty FeatureCollection) rejects with "Upload a valid JSON file containing polygon geometry.": points and lines are never read as outlines; a Feature with null geometry (or a FeatureCollection of only such features) rejects with "The uploaded GeoJSON feature is missing geometry."
 // @test unit: malformed GeoJSON (a FeatureCollection without a features array, non-array coordinates, null features or positions) gives one of the upload messages above, never a TypeError; null features and positions are skipped
 // @test unit: buildProjectWizardAoiFeatureFromVertices closes the ring, ignores a repeated closing vertex and non-finite vertices, and returns null below three vertices
 // @test unit: getProjectWizardAoiVertices returns the ring without its closing vertex, and [] for null
@@ -38,11 +38,25 @@ export interface ProjectWizardAoiImportResult {
   warning: string | null;
 }
 
-/** A polygon found in an upload, with all of its rings, and how much else was passed over. */
-interface PolygonCandidate {
-  feature: ProjectWizardAreaFeature;
-  ignoredFeatureCount: number;
-  ignoredPolygonCount: number;
+/** A polygon found in an upload, with all of its rings and the properties of the feature holding it. */
+interface FoundPolygon {
+  /** Its exterior ring's area in km², or -1 when that ring has fewer than three usable vertices. */
+  area: number;
+  /** Whether it is one of a MultiPolygon's polygons (typed, or untyped coordinates three arrays deep). */
+  inMultiPolygon: boolean;
+  properties: unknown;
+  rings: unknown[];
+}
+
+/** Every polygon an upload holds, wherever it is, and what else the upload holds. */
+interface UploadContents {
+  /** Features with no geometry at all. */
+  featuresWithoutGeometry: number;
+  /** Features holding no polygon: a point or line, or no geometry at all. */
+  featuresWithoutPolygon: number;
+  /** Whether the upload holds a MultiPolygon, even an empty one. */
+  hasMultiPolygon: boolean;
+  polygons: FoundPolygon[];
 }
 
 export function parseProjectWizardAoiFileContent(content: string): ProjectWizardAoiImportResult {
@@ -59,14 +73,23 @@ export function parseProjectWizardAoiFileContent(content: string): ProjectWizard
 }
 
 export function normalizeProjectWizardAoiInput(input: unknown): ProjectWizardAoiImportResult {
-  const candidate = extractPolygonCandidate(input);
-  const feature = normalizeProjectWizardAoiFeature(candidate.feature);
-  const holeCount = Math.max(0, candidate.feature.geometry.coordinates.length - 1);
+  const contents = readUploadContents(input);
+  const largest = findLargestPolygon(contents);
+  const feature = normalizeProjectWizardAoiFeature({
+    type: 'Feature',
+    // Checked ring by ring as the feature is normalized.
+    geometry: { type: 'Polygon', coordinates: largest.rings as Position[][] },
+    properties: isRecord(largest.properties) ? largest.properties : {}
+  });
 
   return {
     feature,
     areaSquareKilometers: calculateProjectWizardAoiAreaSquareKilometers(feature),
-    warning: describeIgnoredParts(candidate.ignoredPolygonCount, holeCount, candidate.ignoredFeatureCount)
+    warning: describeIgnoredParts(
+      contents.polygons.length - 1,
+      Math.max(0, largest.rings.length - 1),
+      contents.featuresWithoutPolygon
+    )
   };
 }
 
@@ -143,161 +166,159 @@ export function getProjectWizardAoiBounds(feature: ProjectWizardAreaFeature | nu
   ];
 }
 
-function extractPolygonCandidate(input: unknown): PolygonCandidate {
+function readUploadContents(input: unknown): UploadContents {
   // A file of bare coordinates is not GeoJSON: say so rather than guess what they describe.
   if (Array.isArray(input) && coordinateDepth(input) >= 0) {
     throw new Error('Upload GeoJSON (a Polygon, MultiPolygon, Feature or FeatureCollection), not a bare coordinate array.');
   }
 
-  const candidate = findPolygonCandidate(input);
-
-  if (candidate) {
-    return candidate;
-  }
-
-  throw new Error(NO_POLYGON_MESSAGE);
-}
-
-function findPolygonCandidate(input: unknown, visited = new WeakSet<object>()): PolygonCandidate | null {
-  if (!input || typeof input !== 'object' || visited.has(input)) {
-    return null;
-  }
-
-  visited.add(input);
-
-  const recordInput = input as Record<string, unknown>;
-
-  switch (recordInput.type) {
-    case 'FeatureCollection':
-      return findFeatureCollectionPolygon(recordInput.features, visited);
-    case 'Feature':
-      return polygonCandidateFromGeometry(recordInput.geometry, recordInput.properties);
-    case 'Polygon':
-    case 'MultiPolygon':
-      return polygonCandidateFromGeometry(recordInput, {});
-  }
-
-  if (recordInput.geometry && typeof recordInput.geometry === 'object') {
-    const geometryCandidate = findPolygonCandidate(recordInput.geometry, visited);
-
-    if (geometryCandidate) {
-      return geometryCandidate;
-    }
-  }
-
-  if ('coordinates' in recordInput) {
-    const coordinatesCandidate = polygonCandidateFromCoordinates(recordInput.coordinates);
-
-    if (coordinatesCandidate) {
-      return coordinatesCandidate;
-    }
-  }
-
-  return searchNestedPolygonCandidate(Object.values(recordInput), visited);
-}
-
-function findFeatureCollectionPolygon(features: unknown, visited: WeakSet<object>): PolygonCandidate | null {
-  const featureList = toArray(features).filter(isRecord);
-  const polygonFeature = featureList.find(feature => isPolygonGeometry(feature.geometry));
-  const candidate = polygonFeature
-    ? polygonCandidateFromGeometry(polygonFeature.geometry, polygonFeature.properties)
-    : searchNestedPolygonCandidate(featureList, visited);
-
-  if (!candidate) {
-    return null;
-  }
-
-  return {
-    ...candidate,
-    ignoredFeatureCount: candidate.ignoredFeatureCount + featureList.length - 1
+  const contents: UploadContents = {
+    featuresWithoutGeometry: 0,
+    featuresWithoutPolygon: 0,
+    hasMultiPolygon: false,
+    polygons: []
   };
+
+  collectPolygons(input, {}, contents, new WeakSet<object>());
+
+  return contents;
 }
 
-function isPolygonGeometry(geometry: unknown): boolean {
-  return isRecord(geometry) && (geometry.type === 'Polygon' || geometry.type === 'MultiPolygon');
-}
-
-function polygonCandidateFromGeometry(geometry: unknown, properties: unknown): PolygonCandidate {
-  if (!geometry) {
-    throw new Error('The uploaded GeoJSON feature is missing geometry.');
+/**
+ * Gather every polygon in a value: in features and collections of them, in geometry collections,
+ * and in objects nested under any key. Points and lines are passed over, as they enclose no area.
+ */
+function collectPolygons(value: unknown, properties: unknown, contents: UploadContents, visited: WeakSet<object>) {
+  if (!value || typeof value !== 'object' || visited.has(value)) {
+    return;
   }
 
-  const geometryRecord = isRecord(geometry) ? geometry : {};
+  visited.add(value);
 
-  switch (geometryRecord.type) {
+  const record = value as Record<string, unknown>;
+
+  switch (record.type) {
+    case 'FeatureCollection':
+      for (const feature of toArray(record.features)) {
+        collectPolygons(feature, {}, contents, visited);
+      }
+
+      return;
+
+    case 'Feature':
+      collectFeaturePolygons(record, contents, visited);
+      return;
+
+    case 'GeometryCollection':
+      for (const geometry of toArray(record.geometries)) {
+        collectPolygons(geometry, properties, contents, visited);
+      }
+
+      return;
+
     case 'Polygon':
-      return polygonCandidate(toArray(geometryRecord.coordinates), properties, 0);
+      addPolygon(contents, toArray(record.coordinates), properties, false);
+      return;
 
     case 'MultiPolygon':
-      return largestPolygonCandidate(toArray(geometryRecord.coordinates), properties);
+      addMultiPolygon(contents, toArray(record.coordinates), properties);
+      return;
 
-    default:
-      throw new Error(NO_POLYGON_MESSAGE);
+    case 'Point':
+    case 'MultiPoint':
+    case 'LineString':
+    case 'MultiLineString':
+      return;
+  }
+
+  // Not typed GeoJSON: an untyped { coordinates } object, then whatever is under its other keys.
+  if ('coordinates' in record) {
+    addUntypedCoordinates(contents, record.coordinates, properties);
+  }
+
+  for (const [key, nested] of Object.entries(record)) {
+    if (key !== 'coordinates') {
+      collectPolygons(nested, properties, contents, visited);
+    }
+  }
+}
+
+function collectFeaturePolygons(feature: Record<string, unknown>, contents: UploadContents, visited: WeakSet<object>) {
+  const polygonCountBefore = contents.polygons.length;
+
+  if (feature.geometry) {
+    collectPolygons(feature.geometry, feature.properties, contents, visited);
+  }
+  else {
+    contents.featuresWithoutGeometry += 1;
+  }
+
+  if (contents.polygons.length === polygonCountBefore) {
+    contents.featuresWithoutPolygon += 1;
   }
 }
 
 // Untyped coordinates: a ring of positions, a polygon's rings, or a multipolygon's polygons.
-function polygonCandidateFromCoordinates(coordinates: unknown): PolygonCandidate | null {
+function addUntypedCoordinates(contents: UploadContents, coordinates: unknown, properties: unknown) {
   switch (coordinateDepth(coordinates)) {
     case 1:
-      return polygonCandidate([coordinates], {}, 0);
+      addPolygon(contents, [coordinates], properties, false);
+      break;
     case 2:
-      return polygonCandidate(toArray(coordinates), {}, 0);
+      addPolygon(contents, toArray(coordinates), properties, false);
+      break;
     case 3:
-      return largestPolygonCandidate(toArray(coordinates), {});
-    default:
-      return null;
+      addMultiPolygon(contents, toArray(coordinates), properties);
+      break;
   }
 }
 
-function largestPolygonCandidate(polygons: unknown[], properties: unknown): PolygonCandidate {
-  let largest: { area: number; rings: unknown[] } | null = null;
+function addMultiPolygon(contents: UploadContents, polygons: unknown[], properties: unknown) {
+  contents.hasMultiPolygon = true;
 
   for (const polygon of polygons) {
-    const rings = toArray(polygon);
-    const exteriorRing = normalizeEditableVertices(toArray(rings[0]));
+    addPolygon(contents, toArray(polygon), properties, true);
+  }
+}
 
-    if (exteriorRing.length < MINIMUM_RING_VERTEX_COUNT) {
-      continue;
-    }
+function addPolygon(contents: UploadContents, rings: unknown[], properties: unknown, inMultiPolygon: boolean) {
+  const exteriorRing = normalizeEditableVertices(toArray(rings[0]));
 
-    const area = ringAreaSquareKilometers(exteriorRing);
+  contents.polygons.push({
+    area: exteriorRing.length < MINIMUM_RING_VERTEX_COUNT ? -1 : ringAreaSquareKilometers(exteriorRing),
+    inMultiPolygon,
+    properties,
+    rings
+  });
+}
 
-    if (!largest || area > largest.area) {
-      largest = { area, rings };
+/** The polygon with the largest exterior ring, or, when no polygon has a usable one, an error saying so. */
+function findLargestPolygon(contents: UploadContents): FoundPolygon {
+  let largest: FoundPolygon | null = null;
+
+  for (const polygon of contents.polygons) {
+    if (polygon.area >= 0 && (!largest || polygon.area > largest.area)) {
+      largest = polygon;
     }
   }
 
-  if (!largest) {
+  if (largest) {
+    return largest;
+  }
+
+  if (contents.polygons.some(polygon => !polygon.inMultiPolygon)) {
+    throw new Error('The uploaded polygon must contain at least three points.');
+  }
+
+  if (contents.hasMultiPolygon) {
     throw new Error('The uploaded MultiPolygon does not contain a usable exterior ring.');
   }
 
-  return polygonCandidate(largest.rings, properties, polygons.length - 1);
-}
-
-function polygonCandidate(rings: unknown[], properties: unknown, ignoredPolygonCount: number): PolygonCandidate {
-  return {
-    feature: {
-      type: 'Feature',
-      // Checked ring by ring as the feature is normalized.
-      geometry: { type: 'Polygon', coordinates: rings as Position[][] },
-      properties: isRecord(properties) ? properties : {}
-    },
-    ignoredFeatureCount: 0,
-    ignoredPolygonCount
-  };
-}
-
-function searchNestedPolygonCandidate(values: unknown[], visited: WeakSet<object>): PolygonCandidate | null {
-  for (const value of values) {
-    const nestedCandidate = findPolygonCandidate(value, visited);
-
-    if (nestedCandidate) {
-      return nestedCandidate;
-    }
+  if (contents.featuresWithoutGeometry > 0 && contents.featuresWithoutGeometry === contents.featuresWithoutPolygon) {
+    throw new Error('The uploaded GeoJSON feature is missing geometry.');
   }
 
-  return null;
+  throw new Error(NO_POLYGON_MESSAGE);
 }
 
 /** How many arrays wrap the first number: 0 for a position, 1 for a ring, 2 for a polygon, 3 for a multipolygon; -1 if there is no number. */
@@ -358,10 +379,10 @@ function isFlatRing(vertices: Coordinate[]): boolean {
   return Math.abs(twiceArea) <= FLAT_RING_TOLERANCE * squaredExtent;
 }
 
-/** E.g. "Only the largest polygon was used; 2 others and 1 hole were ignored.", or null if nothing was. */
+/** E.g. "Only the largest polygon was used; 2 other polygons and 1 hole were ignored.", or null if nothing was. */
 function describeIgnoredParts(polygonCount: number, holeCount: number, featureCount: number): string | null {
   const parts = [
-    polygonCount > 0 ? `${polygonCount} ${polygonCount === 1 ? 'other' : 'others'}` : '',
+    polygonCount > 0 ? `${polygonCount} other ${polygonCount === 1 ? 'polygon' : 'polygons'}` : '',
     holeCount > 0 ? `${holeCount} ${holeCount === 1 ? 'hole' : 'holes'}` : '',
     featureCount > 0 ? `${featureCount} other ${featureCount === 1 ? 'feature' : 'features'}` : ''
   ].filter(Boolean);
@@ -372,7 +393,7 @@ function describeIgnoredParts(polygonCount: number, holeCount: number, featureCo
 
   const used = polygonCount > 0
     ? 'the largest polygon'
-    : featureCount > 0 ? 'the first polygon feature' : 'the outer boundary';
+    : holeCount > 0 ? 'the outer boundary' : 'the polygon';
   const list = parts.length === 1
     ? parts[0]
     : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;

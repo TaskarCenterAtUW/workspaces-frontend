@@ -43,6 +43,8 @@ const TRIANGLE: Position[] = [[-122.3, 47.6], [-122.29, 47.6], [-122.295, 47.61]
 // Rings are unknown[] so tests can put malformed positions in them.
 const polygon = (...rings: unknown[][]) => ({ type: 'Polygon', coordinates: rings });
 const feature = (geometry: unknown, properties: unknown = {}) => ({ type: 'Feature', properties, geometry });
+const featureCollection = (...features: unknown[]) => ({ type: 'FeatureCollection', features });
+const geometryCollection = (...geometries: unknown[]) => ({ type: 'GeometryCollection', geometries });
 const point = { type: 'Point', coordinates: [-122.3, 47.6] };
 
 function parse(value: unknown) {
@@ -114,20 +116,6 @@ describe('parseProjectWizardAoiFileContent', () => {
       expect(result.areaSquareKilometers).toBeCloseTo(1, 2);
       expect(result.warning).toBeNull();
     });
-
-    it('uses the first polygonal feature of a FeatureCollection', () => {
-      const result = parse({
-        type: 'FeatureCollection',
-        features: [
-          feature(point, { name: 'Marker' }),
-          feature(polygon(close(KM_SQUARE)), { name: 'First' }),
-          feature(polygon(close(SMALL_SQUARE)), { name: 'Second' })
-        ]
-      });
-
-      expect(result.feature.properties).toEqual({ name: 'First' });
-      expect(result.feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
-    });
   });
 
   describe('finding the polygon', () => {
@@ -158,8 +146,8 @@ describe('parseProjectWizardAoiFileContent', () => {
     expectUploadError([-122.3, 47.6], BARE_COORDINATES);
   });
 
-  describe('a MultiPolygon', () => {
-    it('keeps its largest polygon when it is a typed MultiPolygon', () => {
+  describe('several polygons', () => {
+    it('keeps the largest polygon of a typed MultiPolygon', () => {
       const result = parse({
         type: 'MultiPolygon',
         coordinates: [[close(SMALL_SQUARE)], [close(KM_SQUARE)], [close(OTHER_SMALL_SQUARE)]]
@@ -169,7 +157,7 @@ describe('parseProjectWizardAoiFileContent', () => {
       expect(result.areaSquareKilometers).toBeCloseTo(1, 2);
     });
 
-    it('keeps its largest polygon when it is an untyped { coordinates } object', () => {
+    it('keeps the largest polygon of an untyped { coordinates } MultiPolygon', () => {
       const result = parse({ coordinates: [[close(SMALL_SQUARE)], [close(KM_SQUARE)]] });
 
       expect(result.feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
@@ -182,6 +170,72 @@ describe('parseProjectWizardAoiFileContent', () => {
       ));
 
       expect(result.feature.properties).toEqual({ name: 'Parts' });
+    });
+
+    it('keeps the largest polygon across a FeatureCollection\'s features, with its feature\'s properties', () => {
+      const result = parse(featureCollection(
+        feature(point, { name: 'Marker' }),
+        feature(polygon(close(SMALL_SQUARE)), { name: 'Small' }),
+        feature(polygon(close(KM_SQUARE)), { name: 'Largest' }),
+        feature(polygon(close(OTHER_SMALL_SQUARE)), { name: 'Other small' })
+      ));
+
+      expect(result.feature.properties).toEqual({ name: 'Largest' });
+      expect(result.feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
+      expect(result.areaSquareKilometers).toBeCloseTo(1, 2);
+    });
+
+    it('compares a MultiPolygon feature\'s polygons with the other features\' polygons', () => {
+      const result = parse(featureCollection(
+        feature(polygon(close(OTHER_SMALL_SQUARE)), { name: 'Single' }),
+        feature({ type: 'MultiPolygon', coordinates: [[close(SMALL_SQUARE)], [close(KM_SQUARE)]] }, { name: 'Parts' })
+      ));
+
+      expect(result.feature.properties).toEqual({ name: 'Parts' });
+      expect(result.feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
+    });
+
+    it('keeps the largest polygon of a GeometryCollection, bare or in a Feature', () => {
+      const collection = geometryCollection(polygon(close(SMALL_SQUARE)), point, polygon(close(KM_SQUARE)));
+
+      expect(parse(collection).feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
+
+      const result = parse(feature(collection, { name: 'Collected' }));
+
+      expect(result.feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
+      expect(result.feature.properties).toEqual({ name: 'Collected' });
+    });
+
+    it('keeps the largest polygon of a plain array of Features', () => {
+      const result = parse([
+        feature(polygon(close(SMALL_SQUARE)), { name: 'Small' }),
+        feature(polygon(close(KM_SQUARE)), { name: 'Largest' })
+      ]);
+
+      expect(result.feature.properties).toEqual({ name: 'Largest' });
+      expect(result.feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
+    });
+
+    it('keeps the largest of polygons nested under other keys', () => {
+      const result = parse({
+        first: { boundary: polygon(close(SMALL_SQUARE)) },
+        rest: [{ shape: { coordinates: [close(KM_SQUARE)] } }, { shape: polygon(close(OTHER_SMALL_SQUARE)) }]
+      });
+
+      expect(result.feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
+      expect(result.warning).toBe('Only the largest polygon was used; 2 other polygons were ignored.');
+    });
+
+    it('passes over a polygon without three usable vertices when another is usable', () => {
+      const [a, b] = TRIANGLE as [Position, Position];
+      const result = parse(featureCollection(
+        feature(polygon([a, b, a]), { name: 'Broken' }),
+        feature(polygon(close(SMALL_SQUARE)), { name: 'Usable' })
+      ));
+
+      expect(result.feature.properties).toEqual({ name: 'Usable' });
+      expect(result.feature.geometry.coordinates).toEqual([close(SMALL_SQUARE)]);
+      expect(result.warning).toBe('Only the largest polygon was used; 1 other polygon was ignored.');
     });
   });
 
@@ -221,12 +275,12 @@ describe('parseProjectWizardAoiFileContent', () => {
 
       expect(result.feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
       expect(result.areaSquareKilometers).toBeCloseTo(1, 2);
-      expect(result.warning).toBe('Only the largest polygon was used; 2 others and 1 hole were ignored.');
+      expect(result.warning).toBe('Only the largest polygon was used; 2 other polygons and 1 hole were ignored.');
     });
 
     it('warns about a single other polygon', () => {
       expect(parse({ type: 'MultiPolygon', coordinates: [[close(KM_SQUARE)], [close(SMALL_SQUARE)]] }).warning)
-        .toBe('Only the largest polygon was used; 1 other was ignored.');
+        .toBe('Only the largest polygon was used; 1 other polygon was ignored.');
     });
 
     it('drops a Polygon\'s holes, with a warning', () => {
@@ -238,16 +292,24 @@ describe('parseProjectWizardAoiFileContent', () => {
       expect(twoHoles.warning).toBe('Only the outer boundary was used; 2 holes were ignored.');
     });
 
-    it('warns about the other features of a FeatureCollection', () => {
-      const featureCollection = (...features: unknown[]) => ({ type: 'FeatureCollection', features });
-
+    it('warns about a FeatureCollection\'s other polygons, and its features holding no polygon', () => {
       expect(parse(featureCollection(
         feature(polygon(close(KM_SQUARE))),
         feature(point),
         feature(polygon(close(SMALL_SQUARE)))
-      )).warning).toBe('Only the first polygon feature was used; 2 other features were ignored.');
+      )).warning).toBe('Only the largest polygon was used; 1 other polygon and 1 other feature were ignored.');
       expect(parse(featureCollection(feature(point), feature(polygon(close(KM_SQUARE))))).warning)
-        .toBe('Only the first polygon feature was used; 1 other feature was ignored.');
+        .toBe('Only the polygon was used; 1 other feature was ignored.');
+      expect(parse(featureCollection(feature(null), feature(point), feature(polygon(close(KM_SQUARE))))).warning)
+        .toBe('Only the polygon was used; 2 other features were ignored.');
+    });
+
+    it('warns about a GeometryCollection\'s other polygons', () => {
+      expect(parse(geometryCollection(
+        polygon(close(SMALL_SQUARE)),
+        polygon(close(KM_SQUARE)),
+        polygon(close(OTHER_SMALL_SQUARE))
+      )).warning).toBe('Only the largest polygon was used; 2 other polygons were ignored.');
     });
 
     it('lists every kind of part it dropped', () => {
@@ -261,7 +323,7 @@ describe('parseProjectWizardAoiFileContent', () => {
 
       expect(result.feature.geometry.coordinates).toEqual([close(KM_SQUARE)]);
       expect(result.warning)
-        .toBe('Only the largest polygon was used; 1 other, 1 hole and 1 other feature were ignored.');
+        .toBe('Only the largest polygon was used; 1 other polygon, 1 hole and 1 other feature were ignored.');
     });
   });
 
@@ -279,6 +341,14 @@ describe('parseProjectWizardAoiFileContent', () => {
 
       expectUploadError({ type: 'MultiPolygon', coordinates: [[[a, b, a]], [[a]]] }, NO_USABLE_RING);
       expectUploadError({ type: 'MultiPolygon', coordinates: [] }, NO_USABLE_RING);
+    });
+
+    it('rejects an upload none of whose polygons has three usable vertices', () => {
+      const [a, b] = TRIANGLE as [Position, Position];
+      const multiPolygon = { type: 'MultiPolygon', coordinates: [[[a, b, a]]] };
+
+      expectUploadError(featureCollection(feature(polygon([a, b, a])), feature(multiPolygon)), TOO_FEW_POINTS);
+      expectUploadError(featureCollection(feature(multiPolygon), feature(multiPolygon)), NO_USABLE_RING);
     });
   });
 
@@ -321,17 +391,18 @@ describe('parseProjectWizardAoiFileContent', () => {
       expectUploadError(null, NO_POLYGON);
     });
 
-    // DIVERGENCE: services/project-wizard-aoi.ts findPolygonCandidate sends any object with
-    // `coordinates` that is not a Polygon/MultiPolygon/Feature/FeatureCollection down the untyped
-    // { coordinates } path, so a typed LineString (or MultiPoint) geometry's positions become a
-    // polygon ring instead of being rejected like a LineString feature.
-    it.fails('rejects a bare LineString geometry, which has no polygon', () => {
-      expectUploadError({ type: 'LineString', coordinates: TRIANGLE }, NO_POLYGON);
+    it('rejects bare points and lines rather than reading their positions as an outline', () => {
+      expectUploadError({ type: 'LineString', coordinates: close(TRIANGLE) }, NO_POLYGON);
+      expectUploadError({ type: 'MultiLineString', coordinates: [close(TRIANGLE)] }, NO_POLYGON);
+      expectUploadError({ type: 'MultiPoint', coordinates: TRIANGLE }, NO_POLYGON);
+      expectUploadError(geometryCollection(point, { type: 'LineString', coordinates: close(TRIANGLE) }), NO_POLYGON);
+      expectUploadError(geometryCollection(), NO_POLYGON);
     });
 
     it('rejects a Feature with null geometry with "The uploaded GeoJSON feature is missing geometry."', () => {
       expectUploadError(feature(null), MISSING_GEOMETRY);
       expectUploadError({ type: 'Feature', properties: {} }, MISSING_GEOMETRY);
+      expectUploadError(featureCollection(feature(null), feature(null)), MISSING_GEOMETRY);
     });
   });
 
