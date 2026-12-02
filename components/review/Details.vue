@@ -1,3 +1,12 @@
+<!--
+  Test outline → generated in test/unit/components/ReviewDetails.test.ts
+  @test unit: a changeset shows Comment, Editor, Source, Imagery and Hashtags from its tags, plus Created By, User ID, Created At and Closed At
+  @test unit: a changeset's Review Status is "Reviewed by <reviewed_by>" if that tag is set, else "Needs Review" if review_requested=yes, else blank
+  @test unit: an open changeset (no closed_at) still shows its details, with no Closed At date
+  @test unit: feedback shows its TDEI dataset and project group names, contact e-mail, due/created/updated dates, status, resolution status, resolution and resolved by
+  @test unit: a note shows Created By (the first comment's user, or "Anonymous"), Created At and Status
+  @test unit: a fixme shows Element as "<type> <id>" (e.g. "node 5"), Tag (the key as written), Version, Changeset and Last Edited
+-->
 <template>
   <section class="review-details">
     <header>

@@ -1,3 +1,10 @@
+// Test outline → generated in test/unit/util/project-wizard-storage.test.ts
+// @test unit: accepts a state built from createDefaultProjectWizardDraft at every wizard step, with createdProject null or a valid draft checkpoint
+// @test unit: rejects non-objects, an unknown currentStep, and a createdProject with blank projectId/projectName or a status other than "draft"
+// @test unit: rejects a draft missing a section, or with wrong-typed fields in details, area, settings or review
+// @test unit: accepts an AOI that is a Polygon Feature with numeric positions and null or object properties; rejects other geometry types and non-numeric coordinates
+// @test unit: rejects lockTimeoutHours that is zero, negative or non-finite, and role assignments with a role outside lead/validator/contributor or a missing userId/email/displayName
+
 import { PROJECT_WIZARD_STEPS } from '~/services/project-wizard-definitions';
 
 import type {

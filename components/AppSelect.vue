@@ -1,3 +1,13 @@
+<!--
+  Test outline → generated in test/unit/components/AppSelect.test.ts
+  @test unit: the toggle shows the label of the option whose value equals v-model, or the placeholder when none does (e.g. null)
+  @test unit: clicking the toggle opens the option list (aria-expanded="true") with the current value marked selected; clicking again closes it
+  @test unit: clicking an option sets v-model to its value and closes the list
+  @test unit: on the closed toggle, ArrowDown, ArrowUp, Enter or Space opens the list with the current option active (the first if none)
+  @test unit: while open, ArrowDown/ArrowUp move the active option, stopping at the last/first; Enter or Space picks it; Escape closes without changing v-model
+  @test unit: focus leaving the component closes the list; focus moving to one of its options does not
+  @test unit: when disabled, the toggle is disabled and neither clicks nor keys open the list
+-->
 <template>
   <div
     ref="rootRef"

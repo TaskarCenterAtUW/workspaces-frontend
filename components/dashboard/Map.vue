@@ -1,3 +1,14 @@
+<!--
+  Test outline → generated in test/unit/components/DashboardMap.test.ts and test/e2e/dashboard.spec.ts
+  @test e2e: a workspace with importStatus "in-progress" shows "Workspace setup is in progress." and requests no bbox
+  @test e2e: when the bbox API returns no data (204 or null coordinates), shows "This workspace is empty." and hides the map, even if the metadata names a dataset_area
+  @test unit: when importStatus changes from "in-progress" to done, the bbox is fetched and the area shown
+  @test unit: while the bbox request is pending, a spinner shows and the map surface is hidden
+  @test unit: when the bbox request fails or the map can't be created, shows "The map preview could not be loaded."
+  @test unit: with data, outlines the metadata's dataset_area if its bounds are valid, else the bbox rectangle (also when metadata fails to load), and fits the view to it
+  @test unit: after fitting the view, emits centerLoaded with its latitude, longitude and zoom
+  @test unit: switching workspace before the first's bbox returns shows only the latest workspace's result
+-->
 <template>
   <div class="map-container">
     <div

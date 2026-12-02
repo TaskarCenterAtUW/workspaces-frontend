@@ -1,3 +1,11 @@
+// Test outline → generated in test/unit/services/project-wizard-review.test.ts
+// @test unit: projectName and projectDescription are trimmed, or "Not provided" when blank
+// @test unit: non-blank custom imagery gives hasImageryUrl true and "Working"; blank gives false and "Not provided"
+// @test unit: lockTimeoutLabel is "1 Hour" for 1 and "<n> Hours" otherwise; reviewRequiredLabel is "Yes" or "No"
+// @test unit: instructionsHtml is sanitized, and instructionsProvided is false when instructions are blank
+// @test unit: aoiAreaLabel is the AOI's area in the chosen unit (km² by default, mi² on request), or zero when there's no AOI
+// @test unit: selectedValidators is passed through unchanged
+
 import { calculateProjectWizardAoiAreaSquareKilometers } from '~/services/project-wizard-aoi';
 import { formatArea, type AreaDisplayUnit } from '~/util/area';
 import { sanitizeRichTextHtml } from '~/util/rich-text';

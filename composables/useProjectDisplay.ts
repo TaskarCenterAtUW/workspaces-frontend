@@ -1,3 +1,9 @@
+// Test outline → generated in test/unit/composables/useProjectDisplay.test.ts
+// @test unit: taskSummary is "Not Started" at 0% and "<done>/<total> Tasks Executed" otherwise (10 tasks at 40% → "4/10 Tasks Executed")
+// @test unit: completedTaskCount is taskCount × percentCompleted / 100 rounded to a whole task; progressPercent mirrors percentCompleted
+// @test unit: createdDate formats createdAt as a short day/month/year date (e.g. "Mar 5, 2026" in en-US)
+// @test unit: accepts a plain project or a ref, and recomputes every value when the ref's project changes
+
 import { isRef, ref, computed } from 'vue';
 import type { Ref } from 'vue';
 import type { WorkspaceProject } from '~/types/projects';

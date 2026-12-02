@@ -1,3 +1,11 @@
+// Test outline → generated in test/unit/util/geojson.test.ts
+// @test unit: bboxToPolygon(minLat, minLon, maxLat, maxLon) returns a Polygon Feature with a closed ring in [lon, lat] order; featureCollection wraps features
+// @test unit: polygonToBbox returns [minLat, minLon, maxLat, maxLon] of the outer ring and throws for non-Polygon geometry or a polygon with no coordinates
+// @test unit: getGeoJsonBounds returns [[minLon, minLat], [maxLon, maxLat]] for a FeatureCollection, Feature, GeometryCollection or bare geometry of any type
+// @test unit: getGeoJsonBounds returns null for null input or GeoJSON with no coordinates
+// @test unit: isValidGeoJsonBounds accepts in-range lon/lat bounds and rejects non-finite, out-of-range, inverted or lat/lon-swapped bounds
+// @test unit: shapeToCenter returns the [lat, lon] center of a Polygon's bbox and throws for other shapes
+
 export function featureCollection(features: any[]) {
   return { type: 'FeatureCollection', features }
 }

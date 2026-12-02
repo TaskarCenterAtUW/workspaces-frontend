@@ -1,3 +1,14 @@
+// Test outline → generated in test/unit/services/project-wizard.test.ts
+// @test unit: every request sends Authorization: Bearer <token> obtained through tdeiClient.sendProtectedRequest
+// @test unit: checkProjectNameAvailability resolves { available: false, message: 'Enter at least 3 characters' } for a trimmed name under 3 characters, without a request
+// @test unit: checkProjectNameAvailability GETs tasking/projects/validate-name?name=<trimmed>; exists true → { available: false, 'Project name already exists' }, false → { available: true, 'Name available' }
+// @test unit: createProject POSTs buildProjectWizardCreatePayload(draft) to workspaces/{id}/tasking/projects and resolves { projectId: <id as string>, status: 'draft' }, reading projectId, project_id or id
+// @test unit: createProject rejects with "Project creation response did not include a project id." when the response has none
+// @test unit: generateProjectTasks POSTs tasks/grid?cell_size_meters=<side of normalized area>; returns the response as taskGrid, totalTasks = its Polygon features, the normalized requested area, the area implied by the cell size, and the AOI signature
+// @test unit: saveProjectTasks POSTs { source: 'grid', feature_collection } to tasks/save and maps idempotencyKey, replayed, taskBoundaryType, taskCount, and taskGrid features carrying taskId, taskNumber, status, areaSqkm, updatedAt
+// @test unit: a non-2xx response rejects with an error exposing the Response
+// @test unit: clone(signal) keeps the base URL and auth and aborts requests with the new signal
+
 import {
   BaseHttpClient,
   BaseHttpClientError,

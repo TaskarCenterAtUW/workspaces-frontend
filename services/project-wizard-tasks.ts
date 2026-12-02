@@ -1,3 +1,15 @@
+// Test outline → generated in test/unit/services/project-wizard-tasks.test.ts
+// @test unit: normalizeTaskAreaSquareKilometers clamps to 0.25–1 and rounds to the nearest 0.05 (-1 → 0.25, 0.47 → 0.45, 5 → 1)
+// @test unit: convertTaskAreaSquareKilometersToCellSizeMeters returns the rounded side in metres of the normalized area (0.45 → 671, 0.1 → 500); convertCellSizeMetersToSquareKilometers converts back to 2 decimals (671 → 0.45)
+// @test unit: getPolygonAreaSquareKilometers is ≈1 for a 1 km square at mid-latitude and subtracts holes
+// @test unit: getPolygonAreaSquareKilometers returns 0 when the outer ring has fewer than four positions
+// @test unit: partitionSmallTasks puts tasks under 0.002 km² (or a custom threshold) in smallTasks and the rest in regularTasks, preserving order
+// @test unit: partitionSmallTasks returns two empty lists for a null grid
+// @test unit: getProjectWizardTaskPreviewSummary counts rows × columns of normalized-area cells covering the AOI's bounding box (2.5 km × 1.5 km at 1 km² → 6) and reports the normalized area
+// @test unit: buildProjectWizardTaskPreviewFeatureCollection returns one grid-fill polygon plus columns+1 and rows+1 grid-line LineStrings, each tagged with the normalized area
+// @test unit: a null AOI, one with fewer than three vertices, or one with zero width or height gives no features and 0 tasks
+// @test unit: createProjectWizardTaskAoiSignature is identical for identical coordinates, changes when any coordinate changes, and is '' for null
+
 import type { Feature, Polygon, Position } from 'geojson';
 
 import { getProjectWizardAoiVertices } from '~/services/project-wizard-aoi';

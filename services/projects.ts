@@ -1,3 +1,17 @@
+// Test outline → generated in test/unit/services/projects.test.ts
+// @test unit: every request sends a Bearer token; a non-2xx response rejects with WorkspaceProjectsClientError carrying the Response
+// @test unit: getSortQuery maps latest (and unknown) → created_at DESC, oldest → created_at ASC, name_asc → name ASC, name_desc → name DESC; getPageSize is 10
+// @test unit: getWorkspaceProjects GETs tasking/projects with page, page_size, order_by, order_by_type, adding status and text_search only when set
+// @test unit: getWorkspaceProjects normalizes status (open → in_progress, done → completed, draft/unknown → draft), null description → undefined, null created_by_name → '', dates to Date, page_size → pageSize
+// @test unit: getWorkspaceProjectDetail and activateWorkspaceProject (POST …/activate) return the normalized detail, defaulting instructions to '', custom_imagery to null, percent_completed to 0
+// @test unit: updateWorkspaceProject PATCHes the snake_case fields given (omitting undefined ones) and resolves with the re-fetched detail; close/reset POST …/close and …/reset; delete DELETEs the project
+// @test unit: getWorkspaceProjectAoi returns a Feature with the response geometry and properties defaulting to {}
+// @test unit: getWorkspaceProjectTasks requests page 1 at page_size 1000, then the remaining pages at most 4 at a time, concatenated in page order
+// @test unit: tasks normalize to a string id, label "Task #N", status (to_validate/to_review → ready_for_validation, more_mapping_needed/to_remap → needs_more_mapping, done/completed → completed, else ready_for_mapping), locked = lock present, mapperName = last mapper or 'Unassigned', updatedAt as a locale date (raw string if unparsable)
+// @test unit: getWorkspaceProjectTaskDetail adds areaSquareKilometers, createdAt, lastMapperName (null if none), updatedAtIso and normalized feedback ([] when absent)
+// @test unit: getWorkspaceProjectRoles maps results to { id, name, role, updatedAt }; getWorkspaceProjectUserRole resolves the role, null on 404, rethrows other errors; add POSTs { user_id, role }, update PUTs { role }, delete DELETEs roles/{userId}
+// @test unit: lock POSTs tasks/{n}/lock and returns the normalized task; unlock DELETEs tasks/{n}/lock?force=false (true when forced); submit POSTs { done, feedback: { notes, reason_category } } (feedback omitted when absent); submit-changeset POSTs { osm_changeset_id }
+
 import { BaseHttpClient, BaseHttpClientError, withBearerToken, type FetchConfig, type HttpBody } from '~/services/http';
 import { getMockWorkspaceProjectsResponse } from '~/services/mock-workspace-projects';
 

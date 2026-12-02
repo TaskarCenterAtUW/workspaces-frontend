@@ -1,3 +1,10 @@
+// Test outline → generated in test/unit/services/project-wizard-definitions.test.ts
+// @test unit: PROJECT_WIZARD_STEPS lists details, area, settings, review in that order
+// @test unit: getProjectWizardStepDefinition returns each step's definition with a non-empty title, and throws for an unknown step id
+// @test unit: createDefaultProjectWizardDraft returns blank details, no AOI, empty instructions, review not required, a 2-hour lock timeout, no role assignments and an unacknowledged review
+// @test unit: createDefaultProjectWizardDraft returns a fresh object each call, so mutating one draft doesn't affect the next
+// @test unit: importing the module throws a descriptive error when the step config isn't an array, or a step has an unknown id or a blank title
+
 import stepConfig from '~/data/project-wizard-step-config.json';
 
 import type {

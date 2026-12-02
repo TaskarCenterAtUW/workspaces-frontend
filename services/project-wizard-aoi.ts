@@ -1,3 +1,17 @@
+// Test outline → generated in test/unit/services/project-wizard-aoi.test.ts
+// @test unit: parseProjectWizardAoiFileContent rejects non-JSON content with "Upload a valid JSON file."
+// @test unit: a bare Polygon, a Polygon Feature, or a FeatureCollection (its first polygonal feature) yields a closed single-ring Polygon Feature plus its area in km², keeping the source feature's properties
+// @test unit: finds a polygon nested under arbitrary keys or in an untyped { coordinates } object
+// @test unit: a MultiPolygon is reduced to its largest exterior ring
+// @test unit: an unclosed ring is closed and non-finite positions are dropped
+// @test unit: a ring with fewer than three usable vertices rejects with "The uploaded polygon must contain at least three points."
+// @test unit: JSON with no polygon (Point/LineString feature, empty FeatureCollection) rejects with "Upload a valid JSON file containing polygon geometry."; a Feature with null geometry rejects with "The uploaded GeoJSON feature is missing geometry."
+// @test unit: malformed GeoJSON (FeatureCollection without features, non-array coordinates) rejects with a friendly upload message, not a TypeError
+// @test unit: buildProjectWizardAoiFeatureFromVertices closes the ring, ignores a repeated closing vertex and non-finite vertices, and returns null below three vertices
+// @test unit: getProjectWizardAoiVertices returns the ring without its closing vertex, and [] for null
+// @test unit: calculateProjectWizardAoiAreaSquareKilometers is ≈1 for a 1 km square at mid-latitude regardless of winding, and 0 below three vertices
+// @test unit: getProjectWizardAoiBounds returns [[minLon, minLat], [maxLon, maxLat]], or null for null
+
 import type {
   Feature,
   FeatureCollection,

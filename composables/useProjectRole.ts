@@ -1,3 +1,11 @@
+// Test outline → generated in test/unit/composables/useProjectRole.test.ts
+// @test unit: useWorkspaceProjectPermissions grants create/delete/edit-metadata/lifecycle to a workspace lead or a project-group POC, and to no one else
+// @test unit: useWorkspaceProjectPermissions updates when the workspace-role ref/getter or the TDEI roles change
+// @test unit: useProjectRole gives a workspace lead effectiveRole "lead" and every permission without requesting the project role
+// @test unit: useProjectRole fetches the project role and lets it raise access (contributor + project validator → canValidate; project lead → canManageContributors and isExplicitProjectLead)
+// @test unit: with no project role (null), or no current user (no request made), the workspace role applies; with neither, effectiveRole is null and canMap is false
+// @test unit: a failed role request sets roleLoadError, grants no project-level access, and promise still resolves
+
 import { workspaceProjectsClient } from '~/services/index';
 import type { MaybeRefOrGetter } from 'vue';
 import type { WorkspaceProjectContributorRole } from '~/types/projects';
