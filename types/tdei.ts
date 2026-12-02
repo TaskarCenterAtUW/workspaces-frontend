@@ -96,6 +96,28 @@ export interface TdeiProjectGroup extends TdeiProjectGroupItem {
   roles: TdeiRoleAssignment[];
 }
 
+/** A row of GET project-group/{id}/referral-codes (POCs only). TDEI calls
+ * campaigns "referral codes". */
+export interface TdeiReferralCodeApiResponse {
+  id: string;
+  code: string;
+  name?: string | null;
+  is_active?: boolean;
+  valid_from?: string | null;
+  valid_to?: string | null;
+}
+
+/** A project group's TDEI campaign, as the team campaign picker lists it. */
+export interface TdeiCampaign {
+  id: string;
+  code: string;
+  name: string;
+  /** Active and not past validTo: the backend accepts only these for a team. */
+  usable: boolean;
+  validFrom: string | null;
+  validTo: string | null;
+}
+
 /** Shape returned by the TDEI service API */
 export interface TdeiServiceApiResponse {
   tdei_service_id: string;

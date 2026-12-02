@@ -292,6 +292,40 @@ describe('TdeiUserClient', () => {
   });
 });
 
+// @test unit: getProjectGroupCampaigns maps TDEI referral codes to campaigns, flagging inactive and past-validTo ones as unusable
+describe('TdeiUserClient.getProjectGroupCampaigns', () => {
+  it('lists the project group\'s referral codes as campaigns', async () => {
+    const tdeiClient = new TdeiClient(TDEI_API_URL, authenticatedStore());
+    const client = new TdeiUserClient(TDEI_USER_API_URL, tdeiClient);
+    let url = '';
+    server.use(
+      http.get(`${TDEI_USER_API_URL}project-group/:pg/referral-codes`, ({ request }) => {
+        url = request.url;
+        return HttpResponse.json({
+          total_items: 4,
+          data: [
+            { id: 'c1', code: 'AVI-DNV-AVQC-CA', name: 'Spring drive', is_active: true, valid_from: '2026-01-01T00:00:00Z', valid_to: null },
+            { id: 'c2', code: 'OLD-ONE', name: 'Old drive', is_active: true, valid_to: '2026-06-01T00:00:00Z' },
+            { id: 'c3', code: 'OFF', name: '', is_active: false, valid_to: null },
+            { id: 'c4', code: 'LATER', name: 'Later', is_active: true, valid_to: '2027-01-01T00:00:00Z' }
+          ]
+        });
+      })
+    );
+
+    const campaigns = await client.getProjectGroupCampaigns('pg-1', new Date('2026-12-02T00:00:00Z'));
+
+    expect(new URL(url).pathname).toBe('/tdei-user/project-group/pg-1/referral-codes');
+    expect(campaigns).toEqual([
+      { id: 'c1', code: 'AVI-DNV-AVQC-CA', name: 'Spring drive', usable: true, validFrom: '2026-01-01T00:00:00Z', validTo: null },
+      { id: 'c2', code: 'OLD-ONE', name: 'Old drive', usable: false, validFrom: null, validTo: '2026-06-01T00:00:00Z' },
+      { id: 'c3', code: 'OFF', name: 'OFF', usable: false, validFrom: null, validTo: null },
+      { id: 'c4', code: 'LATER', name: 'Later', usable: true, validFrom: null, validTo: '2027-01-01T00:00:00Z' }
+    ]);
+    tdeiClient.logout();
+  });
+});
+
 describe('TdeiClient.getReferenceData', () => {
   it('fetches a TDEI API path with the user\'s sign-in', async () => {
     const client = new TdeiClient(TDEI_API_URL, authenticatedStore());

@@ -10,9 +10,10 @@
 // @test e2e: clicking Join Team posts the campaign code, then shows the success actions; on desktop the primary action opens /dashboard?workspace={id} (playwright snapshot this)
 // @test e2e: on a phone, success offers Open in AVIV ScoutRoute when a deep link is configured, with the browser as a fallback
 // @test e2e: a user already on the team sees "You're already on this team" with the success actions and no Join Team button
-// @test e2e: an expired campaign for a user outside the project group shows "This invite has expired" and no Join Team button
-// @test e2e: the invite endpoint's 404 / 403 responses show "This team no longer exists" / "This invite link isn't valid"
-// @test e2e: a failed join shows an error with Try again, and retrying sends the same request
+// @test e2e: an inactive campaign (campaignActive false) for a user outside the project group shows "This invite has expired" and no Join Team button; a project-group member can still join
+// @test e2e: the invite endpoint's 404 shows "We couldn't find this invite", and its 502 shows "Couldn't load this invite" with Try again
+// @test e2e: a join answered 403 (TDEI refused the code) shows "This invite has expired"
+// @test e2e: a failed join (502) shows an error with Try again, and retrying sends the same request
 // @test e2e: the page shows who is signed in, and Switch account signs out and keeps this page for the next sign-in
 
 <template>
@@ -80,24 +81,29 @@
           <dl class="mb-0 invite-details">
             <dt>Team</dt>
             <dd class="h5">
-              {{ invite.team.name }}
+              {{ invite.teamName }}
             </dd>
             <dt>Workspace</dt>
-            <dd>{{ invite.workspace.title }}</dd>
-            <dt>Project group</dt>
-            <dd class="mb-0">
-              {{ invite.projectGroup.name }}
-            </dd>
+            <dd>{{ invite.workspaceTitle }}</dd>
+            <template v-if="invite.projectGroupName">
+              <dt>Project group</dt>
+              <dd>{{ invite.projectGroupName }}</dd>
+            </template>
           </dl>
         </b-card>
 
         <template v-if="state === 'confirm'">
           <p
-            v-if="!invite.inProjectGroup"
+            v-if="!invite.alreadyInProjectGroup"
             class="small text-body-secondary"
           >
-            Joining also adds you to the project group
-            <strong>{{ invite.projectGroup.name }}</strong>.
+            <template v-if="invite.projectGroupName">
+              Joining also adds you to the project group
+              <strong>{{ invite.projectGroupName }}</strong>.
+            </template>
+            <template v-else>
+              Joining also adds you to the project group that owns this workspace.
+            </template>
           </p>
 
           <b-alert
@@ -198,12 +204,12 @@ const PROBLEM_COPY: Record<InviteProblem, { icon: string; title: string; body: s
   'expired': {
     icon: 'event_busy',
     title: 'This invite has expired',
-    body: 'Ask your workspace lead for a new QR code.'
+    body: 'Its campaign has ended or was turned off. Ask your workspace lead for a new QR code.'
   },
   'not-found': {
-    icon: 'sentiment_dissatisfied',
-    title: 'This team no longer exists',
-    body: 'The team or workspace may have been deleted. Ask your workspace lead for a new QR code.'
+    icon: 'search_off',
+    title: 'We couldn\'t find this invite',
+    body: 'The team may have been deleted or given a new QR code. Ask your workspace lead for a new one.'
   },
   'unavailable': {
     icon: 'cloud_off',
@@ -255,16 +261,17 @@ async function load() {
     invite.value = await workspacesClient.getTeamInvite(params.workspaceId, params.teamId, params.code);
   }
   catch (e: unknown) {
-    showProblem(inviteProblemForStatus(statusOf(e)));
+    showProblem(inviteProblemForStatus(statusOf(e), 'invite'));
     return;
   }
 
-  if (invite.value.onTeam) {
+  if (invite.value.alreadyOnTeam) {
     alreadyOnTeam.value = true;
     state.value = 'success';
   }
-  else if (invite.value.campaign.expired && !invite.value.inProjectGroup) {
-    // Project-group members don't need the campaign to join a team.
+  else if (!invite.value.campaignActive && !invite.value.alreadyInProjectGroup) {
+    // Project-group members don't need the campaign: the backend skips TDEI
+    // for them, so their join still works.
     showProblem('expired');
   }
   else {
@@ -284,7 +291,7 @@ async function join() {
     await workspacesClient.joinTeam(params.workspaceId, params.teamId, params.code);
   }
   catch (e: unknown) {
-    const p = inviteProblemForStatus(statusOf(e));
+    const p = inviteProblemForStatus(statusOf(e), 'join');
     if (p === 'unavailable') {
       joinError.value = 'Couldn\'t join right now. Please try again.';
     }
@@ -297,9 +304,9 @@ async function join() {
     joining.value = false;
   }
 
-  if (!invite.value.inProjectGroup) {
-    // The token predates the new project-group membership; refresh it so the
-    // workspace (and the app) see the new role.
+  if (!invite.value.alreadyInProjectGroup) {
+    // The backend drops its cached copy of the user's project groups; refresh
+    // the TDEI session too so this app sees the new membership.
     try {
       await tdeiClient.refreshToken();
     }
@@ -333,6 +340,10 @@ onMounted(load);
 
   dd {
     margin-bottom: 0.75rem;
+
+    &:last-child {
+      margin-bottom: 0;
+    }
   }
 }
 </style>
