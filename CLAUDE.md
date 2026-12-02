@@ -39,7 +39,9 @@ CI's coverage table is **line** coverage of the unit and e2e runs combined.
 ([scripts/merge-coverage.mjs](scripts/merge-coverage.mjs)): Vitest (V8) and the
 e2e build (istanbul) number statements differently, so merging statements drops
 or double-counts hits. Unit coverage counts `services/`, `util/`, `composables/`
-and `components/`.
+and `components/`. CI fails if total line coverage drops below `FLOOR` in
+[scripts/coverage-report.mjs](scripts/coverage-report.mjs); raise it when a
+change raises coverage.
 
 The e2e suite is written **to the `@test` outline comments (the spec), not the
 current code**, so a new e2e failure flags a real app/spec divergence. It
