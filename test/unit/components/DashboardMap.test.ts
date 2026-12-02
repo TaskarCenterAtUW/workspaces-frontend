@@ -128,6 +128,7 @@ const OTHER_BBOX: BoundingBox = { min_lon: -71.25, min_lat: 42.25, max_lon: -71,
 function rectangle({ min_lon, min_lat, max_lon, max_lat }: BoundingBox) {
   return {
     type: 'Feature',
+    properties: {},
     geometry: {
       type: 'Polygon',
       coordinates: [[
