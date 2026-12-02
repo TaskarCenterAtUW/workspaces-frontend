@@ -3,6 +3,8 @@ import { createDefaultProjectWizardDraft } from '~/services/project-wizard-defin
 import { buildProjectWizardReviewSummary } from '~/services/project-wizard-review';
 import { formatArea } from '~/util/area';
 
+import type { ProjectWizardImageryValidation } from '~/services/project-wizard-review';
+
 import type {
   ProjectWizardAreaFeature,
   ProjectWizardDraft,
@@ -22,6 +24,8 @@ beforeEach(() => {
 });
 
 const EARTH_RADIUS_METERS = 6_371_008.8;
+// Custom imagery that passed validation, or that was never entered.
+const VALIDATED: ProjectWizardImageryValidation = { error: null, pending: false };
 const imagery = JSON.stringify({
   id: 'example-source',
   name: 'Example Source',
@@ -55,13 +59,16 @@ function draftWith(mutate: (draft: ProjectWizardDraft) => void = () => {}): Proj
   return draft;
 }
 
-function summaryOf(mutate: (draft: ProjectWizardDraft) => void, imageryValidationError: string | null = null) {
-  return buildProjectWizardReviewSummary(draftWith(mutate), [], imageryValidationError);
+function summaryOf(
+  mutate: (draft: ProjectWizardDraft) => void,
+  imageryValidation: ProjectWizardImageryValidation = VALIDATED
+) {
+  return buildProjectWizardReviewSummary(draftWith(mutate), [], imageryValidation);
 }
 
 describe('buildProjectWizardReviewSummary', () => {
   it('summarizes a blank draft', () => {
-    expect(buildProjectWizardReviewSummary(createDefaultProjectWizardDraft(), [], null)).toEqual({
+    expect(buildProjectWizardReviewSummary(createDefaultProjectWizardDraft(), [], VALIDATED)).toEqual({
       projectName: 'Not provided',
       projectDescription: 'Not provided',
       imageryWorking: false,
@@ -101,19 +108,30 @@ describe('buildProjectWizardReviewSummary name and description', () => {
 describe('buildProjectWizardReviewSummary imagery status', () => {
   it('shows "Not provided" for blank custom imagery', () => {
     for (const imageryUrl of ['', '  \n ']) {
-      const summary = summaryOf((draft) => {
-        draft.details.imageryUrl = imageryUrl;
-      });
+      for (const imageryValidation of [VALIDATED, { error: null, pending: true }]) {
+        const summary = summaryOf((draft) => {
+          draft.details.imageryUrl = imageryUrl;
+        }, imageryValidation);
 
-      expect(summary.imageryStatusLabel).toBe('Not provided');
-      expect(summary.imageryWorking).toBe(false);
+        expect(summary.imageryStatusLabel).toBe('Not provided');
+        expect(summary.imageryWorking).toBe(false);
+      }
     }
+  });
+
+  it('shows "Checking…" while the custom imagery is still being validated', () => {
+    const summary = summaryOf((draft) => {
+      draft.details.imageryUrl = imagery;
+    }, { error: null, pending: true });
+
+    expect(summary.imageryStatusLabel).toBe('Checking…');
+    expect(summary.imageryWorking).toBe(false);
   });
 
   it('shows "Working" for custom imagery that passed validation', () => {
     const summary = summaryOf((draft) => {
       draft.details.imageryUrl = imagery;
-    }, null);
+    }, VALIDATED);
 
     expect(summary.imageryStatusLabel).toBe('Working');
     expect(summary.imageryWorking).toBe(true);
@@ -129,7 +147,7 @@ describe('buildProjectWizardReviewSummary imagery status', () => {
     for (const error of errors) {
       const summary = summaryOf((draft) => {
         draft.details.imageryUrl = '{"id": "example-source"}';
-      }, error);
+      }, { error, pending: false });
 
       expect(summary.imageryStatusLabel).toBe('Not valid');
       expect(summary.imageryWorking).toBe(false);
@@ -200,7 +218,7 @@ describe('buildProjectWizardReviewSummary area of interest', () => {
       draft.area.aoi = squareKilometerAoi();
     });
 
-    const summary = buildProjectWizardReviewSummary(draft, [], null);
+    const summary = buildProjectWizardReviewSummary(draft, [], VALIDATED);
 
     expect(summary.aoiAreaLabel).toBe(formatArea(1, 'square_kilometers'));
     expect(summary.aoiAreaLabel).toMatch(/ km²$/);
@@ -211,7 +229,7 @@ describe('buildProjectWizardReviewSummary area of interest', () => {
       draft.area.aoi = squareKilometerAoi();
     });
 
-    const summary = buildProjectWizardReviewSummary(draft, [], null, 'square_miles');
+    const summary = buildProjectWizardReviewSummary(draft, [], VALIDATED, 'square_miles');
 
     expect(summary.aoiAreaLabel).toBe(formatArea(1, 'square_miles'));
     expect(summary.aoiAreaLabel).toMatch(/ mi²$/);
@@ -220,8 +238,8 @@ describe('buildProjectWizardReviewSummary area of interest', () => {
   it('labels the area zero when there is no AOI', () => {
     const draft = createDefaultProjectWizardDraft();
 
-    expect(buildProjectWizardReviewSummary(draft, [], null).aoiAreaLabel).toBe(formatArea(0, 'square_kilometers'));
-    expect(buildProjectWizardReviewSummary(draft, [], null, 'square_miles').aoiAreaLabel)
+    expect(buildProjectWizardReviewSummary(draft, [], VALIDATED).aoiAreaLabel).toBe(formatArea(0, 'square_kilometers'));
+    expect(buildProjectWizardReviewSummary(draft, [], VALIDATED, 'square_miles').aoiAreaLabel)
       .toBe(formatArea(0, 'square_miles'));
   });
 });
@@ -234,14 +252,14 @@ describe('buildProjectWizardReviewSummary validators and tasks', () => {
     ] as ProjectWizardWorkspaceUser[];
     const snapshot = structuredClone(validators);
 
-    const summary = buildProjectWizardReviewSummary(createDefaultProjectWizardDraft(), validators, null);
+    const summary = buildProjectWizardReviewSummary(createDefaultProjectWizardDraft(), validators, VALIDATED);
 
     expect(summary.selectedValidators).toBe(validators);
     expect(summary.selectedValidators).toEqual(snapshot);
   });
 
   it('has no number of tasks, since tasks are generated later on the project\'s Tasks tab', () => {
-    const summary = buildProjectWizardReviewSummary(createDefaultProjectWizardDraft(), [], null);
+    const summary = buildProjectWizardReviewSummary(createDefaultProjectWizardDraft(), [], VALIDATED);
 
     expect(summary).not.toHaveProperty('numberOfTasksLabel');
     expect(Object.keys(summary).some(key => /task/i.test(key))).toBe(false);

@@ -1,6 +1,6 @@
 // Test outline → generated in test/unit/services/project-wizard-review.test.ts
 // @test unit: projectName and projectDescription are trimmed, or "Not provided" when blank
-// @test unit: the imagery status follows the custom imagery's validation result, passed in by the caller: blank → "Not provided", a validation error → "Not valid", otherwise "Working"; imageryWorking is true only for "Working"
+// @test unit: the imagery status follows the custom imagery's validation, passed in by the caller: blank → "Not provided", still validating → "Checking…", a validation error → "Not valid", otherwise "Working"; imageryWorking is true only for "Working"
 // @test unit: lockTimeoutLabel is "1 Hour" for 1 and "<n> Hours" otherwise; reviewRequiredLabel is "Yes" or "No"
 // @test unit: instructionsHtml is sanitized, and instructionsProvided is false when instructions are blank
 // @test unit: aoiAreaLabel is the AOI's area in the chosen unit (km² by default, mi² on request), or zero when there's no AOI
@@ -29,25 +29,41 @@ export interface ProjectWizardReviewSummary {
   selectedValidators: ProjectWizardWorkspaceUser[];
 }
 
-/**
- * @param imageryValidationError The custom imagery's validation error, as
- *   validateProjectCustomImagery reports it, or null when the imagery passed.
- */
+/** Where the custom imagery's validation stands, as the create page tracks it. */
+export interface ProjectWizardImageryValidation {
+  /** The error validateProjectCustomImagery reported, or null when the imagery passed. */
+  error: string | null;
+  /** True while the imagery is still being validated. */
+  pending: boolean;
+}
+
+function imageryStatusLabel(hasImageryUrl: boolean, imageryValidation: ProjectWizardImageryValidation) {
+  if (!hasImageryUrl) {
+    return 'Not provided';
+  }
+
+  if (imageryValidation.pending) {
+    return 'Checking…';
+  }
+
+  return imageryValidation.error === null ? 'Working' : 'Not valid';
+}
+
 export function buildProjectWizardReviewSummary(
   draft: ProjectWizardDraft,
   selectedValidators: ProjectWizardWorkspaceUser[],
-  imageryValidationError: string | null,
+  imageryValidation: ProjectWizardImageryValidation,
   areaDisplayUnit: AreaDisplayUnit = 'square_kilometers'
 ): ProjectWizardReviewSummary {
   const hasImageryUrl = draft.details.imageryUrl.trim().length > 0;
-  const imageryWorking = hasImageryUrl && imageryValidationError === null;
+  const imageryStatus = imageryStatusLabel(hasImageryUrl, imageryValidation);
   const instructionsHtml = sanitizeRichTextHtml(draft.settings.instructions);
 
   return {
     projectName: draft.details.name.trim() || 'Not provided',
     projectDescription: draft.details.description.trim() || 'Not provided',
-    imageryWorking,
-    imageryStatusLabel: imageryWorking ? 'Working' : hasImageryUrl ? 'Not valid' : 'Not provided',
+    imageryWorking: imageryStatus === 'Working',
+    imageryStatusLabel: imageryStatus,
     lockTimeoutLabel: `${draft.settings.lockTimeoutHours} ${draft.settings.lockTimeoutHours === 1 ? 'Hour' : 'Hours'}`,
     reviewRequiredLabel: draft.settings.reviewRequired ? 'Yes' : 'No',
     selectedValidators,
