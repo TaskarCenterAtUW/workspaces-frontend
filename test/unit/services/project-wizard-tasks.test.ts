@@ -260,6 +260,21 @@ describe('getProjectWizardTaskPreviewSummary', () => {
     expect(getProjectWizardTaskPreviewSummary(aoi, 1).totalTasks).toBe(3);
   });
 
+  it('leaves out a cell that a point of the boundary only touches, on the cell\'s edge', () => {
+    // The bottom boundary dips to a point on the line between rows 0 and 1, leaving the cell
+    // below that point outside; row 0 keeps only the leg's cell: 1 + 3 + 3.
+    const dip = cellAoi(1000, [
+      [0, 0], [0.5, 0], [0.5, 1.2], [1.2, 1.2], [1.5, 1], [1.8, 1.2], [2.5, 1.2], [2.5, 2.5], [0, 2.5]
+    ]);
+    // The top boundary peaks at a point on that line, leaving the cell above it outside: 3 + 1.
+    const peak = cellAoi(1000, [
+      [0, 0], [2.5, 0], [2.5, 0.8], [1.8, 0.8], [1.5, 1], [1.2, 0.8], [0.5, 0.8], [0.5, 1.5], [0, 1.5]
+    ]);
+
+    expect(getProjectWizardTaskPreviewSummary(dip.aoi, 1).totalTasks).toBe(7);
+    expect(getProjectWizardTaskPreviewSummary(peak.aoi, 1).totalTasks).toBe(4);
+  });
+
   it('counts a cell the AOI cuts into separate pieces once, though the server counts each piece', () => {
     // A U whose two arms reach into the top cell as separate pieces: the server makes 4 tasks.
     const { aoi } = cellAoi(1000, [
@@ -275,7 +290,113 @@ describe('getProjectWizardTaskPreviewSummary', () => {
 
     expect(getProjectWizardTaskPreviewSummary(aoi, 0.25).totalTasks).toBe(50_000);
   });
+
+  it('counts a jagged many-vertex boundary as a cell-by-cell check does', () => {
+    let seed = 7;
+    const random = () => {
+      seed = (seed * 16_807) % 2_147_483_647;
+      return seed / 2_147_483_647;
+    };
+
+    for (const [longitude, latitude] of [[-122.3, 47.6], [151.2, -33.9], [18.4, 69.6]] as const) {
+      const aoi = jaggedAoi(random, longitude, latitude);
+
+      for (const area of [0.25, 1]) {
+        expect(getProjectWizardTaskPreviewSummary(aoi, area).totalTasks).toBe(countCellByCell(aoi, area));
+      }
+    }
+  });
 });
+
+/** A closed ring of 300 vertices about 3 km (± 60%) from a centre, as an AOI. */
+function jaggedAoi(random: () => number, longitude: number, latitude: number): ProjectWizardAreaFeature {
+  const ring: Position[] = Array.from({ length: 300 }, (_, index) => {
+    const angle = (2 * Math.PI * index) / 300;
+    const radiusMeters = 3000 * (0.4 + (1.2 * random()));
+
+    return [
+      longitude + ((radiusMeters * Math.cos(angle)) / (METERS_PER_DEGREE_LATITUDE * Math.cos(latitude * Math.PI / 180))),
+      latitude + ((radiusMeters * Math.sin(angle)) / METERS_PER_DEGREE_LATITUDE)
+    ];
+  });
+
+  return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [[...ring, ring[0]!]] }, properties: {} };
+}
+
+/**
+ * The cells of the preview grid that the boundary passes inside, or whose centre lies in the AOI,
+ * tested one cell at a time against every boundary segment.
+ */
+function countCellByCell(aoi: ProjectWizardAreaFeature, area: number): number {
+  const gridLines = buildProjectWizardTaskPreviewFeatureCollection(aoi, area).features
+    .filter(feature => feature.properties.featureKind === 'grid-line')
+    .map(feature => feature.geometry.coordinates as Position[]);
+  const columnEdges = gridLines.filter(([south, north]) => south![0] === north![0]).map(([south]) => south![0]!);
+  const rowEdges = gridLines.filter(([west, east]) => west![1] === east![1]).map(([west]) => west![1]!);
+  const ring = aoi.geometry.coordinates[0]!.slice(0, -1);
+  const segments = ring.map((start, index) => [start, ring[(index + 1) % ring.length]!] as const);
+  let count = 0;
+
+  for (let row = 0; row < rowEdges.length - 1; row += 1) {
+    for (let column = 0; column < columnEdges.length - 1; column += 1) {
+      const cell = { west: columnEdges[column]!, east: columnEdges[column + 1]!, south: rowEdges[row]!, north: rowEdges[row + 1]! };
+      const centre: Position = [(cell.west + cell.east) / 2, (cell.south + cell.north) / 2];
+
+      if (segments.some(([start, end]) => segmentEntersCell(start, end, cell)) || ringContains(ring, centre)) {
+        count += 1;
+      }
+    }
+  }
+
+  return count;
+}
+
+/** Whether a segment passes through a cell's inside: clip it to the cell, then test the middle of what is left. */
+function segmentEntersCell(
+  [startX, startY]: Position,
+  [endX, endY]: Position,
+  { west, east, south, north }: { west: number; east: number; south: number; north: number }
+): boolean {
+  const dx = endX! - startX!;
+  const dy = endY! - startY!;
+  let enter = 0;
+  let exit = 1;
+
+  for (const [direction, distance] of [[-dx, startX! - west], [dx, east - startX!], [-dy, startY! - south], [dy, north - startY!]]) {
+    if (direction === 0) {
+      if (distance! < 0) {
+        return false;
+      }
+    }
+    else if (direction! < 0) {
+      enter = Math.max(enter, distance! / direction!);
+    }
+    else {
+      exit = Math.min(exit, distance! / direction!);
+    }
+  }
+
+  const middle = (enter + exit) / 2;
+  const x = startX! + (middle * dx);
+  const y = startY! + (middle * dy);
+
+  return enter <= exit && west < x && x < east && south < y && y < north;
+}
+
+/** Even-odd test of a point against a ring without its closing vertex. */
+function ringContains(ring: Position[], [x, y]: Position): boolean {
+  let inside = false;
+
+  ring.forEach(([startX, startY], index) => {
+    const [endX, endY] = ring[(index + 1) % ring.length]!;
+
+    if ((startY! > y!) !== (endY! > y!) && startX! + (((y! - startY!) * (endX! - startX!)) / (endY! - startY!)) < x!) {
+      inside = !inside;
+    }
+  });
+
+  return inside;
+}
 
 describe('an AOI the preview cannot grid', () => {
   const empty = { totalTasks: 0, approximateTaskAreaSquareKilometers: 0.45 };

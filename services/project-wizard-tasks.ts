@@ -7,7 +7,9 @@
 // @test unit: partitionSmallTasks returns two empty lists for a null grid
 // @test unit: the preview lays the server's grid (workspaces-backend _generate_grid_over_aoi): cells of the rounded cell size from the AOI's south-west bounding-box corner, lat step = cell m / 111 320 and lon step = cell m / (111 320 · max(cos(bounding-box centre latitude), 0.01))
 // @test unit: getProjectWizardTaskPreviewSummary counts only the grid cells that meet the AOI with some area, as the server keeps (a 2.5 km × 1.5 km rectangle at 1 km² → 6; an L-shape or triangle leaves out the cells outside it), at most the server's 50 000, and reports the normalized area
+// @test unit: a cell that a point of the boundary only touches, on the cell's edge, is left out
 // @test unit: a cell that the AOI cuts into separate pieces counts once, though the server counts each piece (a known difference)
+// @test unit: a jagged many-vertex boundary gives the count a cell-by-cell check does (each cell the boundary passes inside, or whose centre is in the AOI)
 // @test unit: buildProjectWizardTaskPreviewFeatureCollection returns one grid-fill polygon plus columns+1 and rows+1 grid-line LineStrings, each tagged with the normalized area
 // @test unit: a null AOI, one with fewer than three vertices, or one with zero width or height gives no features and 0 tasks
 // @test unit: createProjectWizardTaskAoiSignature is identical for identical coordinates, changes when any coordinate changes, and is '' for null
@@ -237,20 +239,80 @@ function buildGridFeatures(
 /**
  * Count the cells whose inside meets the AOI's, which are the cells the server keeps. A cell the
  * AOI cuts into separate pieces counts once here, though the server counts each piece.
+ *
+ * Each boundary segment is filed under the rows it passes through, so a row looks only at the
+ * segments crossing it: the time grows with the boundary plus the grid, not with their product,
+ * which keeps detailed boundaries quick as the task size changes.
  */
 function countCellsMeetingAoi({ columnEdges, ring, rowEdges }: ProjectWizardTaskGrid): number {
+  const longitudes = Float64Array.from(ring, ([longitude]) => longitude);
+  const latitudes = Float64Array.from(ring, ([, latitude]) => latitude);
+  const { rowStarts, segments } = fileSegmentsByRow(latitudes, rowEdges);
+  const columnCount = columnEdges.length - 1;
+  const crossedColumns = new Uint8Array(columnCount);
+  const middleCrossings: number[] = [];
   let count = 0;
 
-  for (let row = 0; row < rowEdges.length - 1; row += 1) {
+  for (let row = 0; row < rowEdges.length - 1 && count < SERVER_GRID_CELL_CAP; row += 1) {
     const south = rowEdges[row]!;
     const north = rowEdges[row + 1]!;
-    const crossedColumns = findColumnsBoundaryCrosses(ring, columnEdges, south, north);
-    // Where the AOI's boundary crosses the row's middle line, in order: the cells it does not
-    // pass through lie wholly inside the AOI or wholly outside, as their centres do.
-    const middleCrossings = findBoundaryCrossings(ring, (south + north) / 2);
+    const middle = (south + north) / 2;
+
+    crossedColumns.fill(0);
+    middleCrossings.length = 0;
+
+    for (let entry = rowStarts[row]!; entry < rowStarts[row + 1]!; entry += 1) {
+      const start = segments[entry]!;
+      const end = start + 1 === ring.length ? 0 : start + 1;
+      const startLongitude = longitudes[start]!;
+      const startLatitude = latitudes[start]!;
+      const endLongitude = longitudes[end]!;
+      const endLatitude = latitudes[end]!;
+      let spanWest: number;
+      let spanEast: number;
+
+      // The longitudes the segment covers strictly between the row's south and north edges.
+      if (startLatitude === endLatitude) {
+        spanWest = Math.min(startLongitude, endLongitude);
+        spanEast = Math.max(startLongitude, endLongitude);
+      }
+      else {
+        const southFraction = (south - startLatitude) / (endLatitude - startLatitude);
+        const northFraction = (north - startLatitude) / (endLatitude - startLatitude);
+        const firstLongitude = longitudeAlong(
+          startLongitude, endLongitude, Math.max(0, Math.min(southFraction, northFraction)));
+        const lastLongitude = longitudeAlong(
+          startLongitude, endLongitude, Math.min(1, Math.max(southFraction, northFraction)));
+
+        spanWest = Math.min(firstLongitude, lastLongitude);
+        spanEast = Math.max(firstLongitude, lastLongitude);
+      }
+
+      // Flag the cells whose inside it passes through. A cell's inside is the open interval
+      // between its edges, so the span must reach past them.
+      for (
+        let column = Math.max(0, findFirstEdgeAbove(columnEdges, spanWest) - 1);
+        column < columnCount && columnEdges[column]! < spanEast;
+        column += 1
+      ) {
+        crossedColumns[column] = 1;
+      }
+
+      // Where it crosses the row's middle line. A vertex on the line counts with the segment
+      // above it only, so a crossing counts once.
+      if ((startLatitude > middle) !== (endLatitude > middle)) {
+        middleCrossings.push(startLongitude
+          + (((middle - startLatitude) * (endLongitude - startLongitude)) / (endLatitude - startLatitude)));
+      }
+    }
+
+    // The cells the boundary does not pass through lie wholly inside the AOI or wholly outside,
+    // as their centres do: inside when an odd number of crossings lie west of the centre.
+    middleCrossings.sort((left, right) => left - right);
+
     let crossingsWestOfCenter = 0;
 
-    for (let column = 0; column < crossedColumns.length; column += 1) {
+    for (let column = 0; column < columnCount; column += 1) {
       const center = (columnEdges[column]! + columnEdges[column + 1]!) / 2;
 
       while (crossingsWestOfCenter < middleCrossings.length && middleCrossings[crossingsWestOfCenter]! < center) {
@@ -261,99 +323,91 @@ function countCellsMeetingAoi({ columnEdges, ring, rowEdges }: ProjectWizardTask
         count += 1;
       }
     }
+  }
 
-    if (count >= SERVER_GRID_CELL_CAP) {
-      return SERVER_GRID_CELL_CAP;
+  return Math.min(count, SERVER_GRID_CELL_CAP);
+}
+
+/**
+ * The boundary segments passing through each row's inside, each given by the index of its first
+ * vertex: row r's are segments[rowStarts[r]] up to segments[rowStarts[r + 1]].
+ */
+function fileSegmentsByRow(latitudes: Float64Array, rowEdges: number[]) {
+  const rowCount = rowEdges.length - 1;
+  const firstRows = new Int32Array(latitudes.length);
+  const endRows = new Int32Array(latitudes.length);
+  const rowStarts = new Int32Array(rowCount + 1);
+
+  for (let start = 0; start < latitudes.length; start += 1) {
+    const startLatitude = latitudes[start]!;
+    const endLatitude = latitudes[start + 1 === latitudes.length ? 0 : start + 1]!;
+    // The rows whose north edge is north of the segment's south end and whose south edge is
+    // south of its north end.
+    const firstRow = Math.max(0, findFirstEdgeAbove(rowEdges, Math.min(startLatitude, endLatitude)) - 1);
+    const endRow = Math.min(rowCount, findFirstEdgeAtOrAbove(rowEdges, Math.max(startLatitude, endLatitude)));
+
+    firstRows[start] = firstRow;
+    endRows[start] = endRow;
+
+    for (let row = firstRow; row < endRow; row += 1) {
+      rowStarts[row + 1]! += 1;
     }
   }
 
-  return count;
-}
-
-/** Flag (with 1) the cells of one row whose inside the AOI's boundary passes through. */
-function findColumnsBoundaryCrosses(ring: Coordinate[], columnEdges: number[], south: number, north: number): Uint8Array {
-  const crossedColumns = new Uint8Array(columnEdges.length - 1);
-
-  ring.forEach((start, index) => {
-    const span = findLongitudeSpanInsideRow(start, ring[(index + 1) % ring.length]!, south, north);
-
-    if (!span) {
-      return;
-    }
-
-    const [spanWest, spanEast] = span;
-
-    // A cell's inside is the open interval between its edges, so the span must reach past them.
-    for (
-      let column = Math.max(0, findFirstEdgeEastOf(columnEdges, spanWest) - 1);
-      column < crossedColumns.length && columnEdges[column]! < spanEast;
-      column += 1
-    ) {
-      crossedColumns[column] = 1;
-    }
-  });
-
-  return crossedColumns;
-}
-
-/** The longitudes a boundary segment covers strictly between a row's south and north edges, or null. */
-function findLongitudeSpanInsideRow(
-  [startLongitude, startLatitude]: Coordinate,
-  [endLongitude, endLatitude]: Coordinate,
-  south: number,
-  north: number
-): [number, number] | null {
-  if (Math.min(startLatitude, endLatitude) >= north || Math.max(startLatitude, endLatitude) <= south) {
-    return null;
+  for (let row = 0; row < rowCount; row += 1) {
+    rowStarts[row + 1]! += rowStarts[row]!;
   }
 
-  if (startLatitude === endLatitude) {
-    return [Math.min(startLongitude, endLongitude), Math.max(startLongitude, endLongitude)];
+  const segments = new Int32Array(rowStarts[rowCount]!);
+  const filled = rowStarts.slice(0, rowCount);
+
+  for (let start = 0; start < latitudes.length; start += 1) {
+    for (let row = firstRows[start]!; row < endRows[start]!; row += 1) {
+      segments[filled[row]!] = start;
+      filled[row]! += 1;
+    }
   }
 
-  const southFraction = (south - startLatitude) / (endLatitude - startLatitude);
-  const northFraction = (north - startLatitude) / (endLatitude - startLatitude);
-  const firstFraction = Math.max(0, Math.min(southFraction, northFraction));
-  const lastFraction = Math.min(1, Math.max(southFraction, northFraction));
-  const longitudeAt = (fraction: number) => {
-    if (fraction === 0) {
-      return startLongitude;
-    }
-
-    return fraction === 1 ? endLongitude : startLongitude + (fraction * (endLongitude - startLongitude));
-  };
-  const firstLongitude = longitudeAt(firstFraction);
-  const lastLongitude = longitudeAt(lastFraction);
-
-  return [Math.min(firstLongitude, lastLongitude), Math.max(firstLongitude, lastLongitude)];
+  return { rowStarts, segments };
 }
 
-/** The longitudes, west to east, where the AOI's boundary crosses a line of latitude. */
-function findBoundaryCrossings(ring: Coordinate[], latitude: number): number[] {
-  const crossings: number[] = [];
+/** The longitude a fraction of the way along a segment, exact at its ends. */
+function longitudeAlong(startLongitude: number, endLongitude: number, fraction: number): number {
+  if (fraction === 0) {
+    return startLongitude;
+  }
 
-  ring.forEach(([startLongitude, startLatitude], index) => {
-    const [endLongitude, endLatitude] = ring[(index + 1) % ring.length]!;
-
-    // Count a vertex on the line with the segment above it only, so a crossing counts once.
-    if ((startLatitude > latitude) !== (endLatitude > latitude)) {
-      crossings.push(startLongitude
-        + (((latitude - startLatitude) * (endLongitude - startLongitude)) / (endLatitude - startLatitude)));
-    }
-  });
-
-  return crossings.sort((left, right) => left - right);
+  return fraction === 1 ? endLongitude : startLongitude + (fraction * (endLongitude - startLongitude));
 }
 
-/** The index of the first edge east of a longitude, or the edge count if none is. */
-function findFirstEdgeEastOf(edges: number[], longitude: number): number {
+/** The index of the first edge greater than a value, or the edge count if none is. */
+function findFirstEdgeAbove(edges: number[], value: number): number {
   let low = 0;
   let high = edges.length;
 
   while (low < high) {
-    const middle = Math.floor((low + high) / 2);
+    const middle = (low + high) >>> 1;
 
-    if (edges[middle]! > longitude) {
+    if (edges[middle]! > value) {
+      high = middle;
+    }
+    else {
+      low = middle + 1;
+    }
+  }
+
+  return low;
+}
+
+/** The index of the first edge at least a value, or the edge count if none is. */
+function findFirstEdgeAtOrAbove(edges: number[], value: number): number {
+  let low = 0;
+  let high = edges.length;
+
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+
+    if (edges[middle]! >= value) {
       high = middle;
     }
     else {

@@ -103,3 +103,25 @@ describe('TaskSetupPanel small tasks', () => {
     expect(wrapper.find('[data-testid="small-task-warning"]').exists()).toBe(false);
   });
 });
+
+describe('TaskSetupPanel task count estimate', () => {
+  const estimate = (wrapper: Awaited<ReturnType<typeof mountPanel>>) =>
+    wrapper.find('[data-testid="task-count-estimate"]');
+
+  it('shows about how many tasks the slider\'s size gives', async () => {
+    const wrapper = await mountPanel({ previewTaskCount: 1234 });
+
+    expect(estimate(wrapper).text()).toBe('About 1,234 tasks at this size');
+  });
+
+  it('counts a single task in the singular', async () => {
+    const wrapper = await mountPanel({ previewTaskCount: 1 });
+
+    expect(estimate(wrapper).text()).toBe('About 1 task at this size');
+  });
+
+  it('shows no estimate without an area or tasks', async () => {
+    expect(estimate(await mountPanel({ hasAoi: false })).exists()).toBe(false);
+    expect(estimate(await mountPanel({ previewTaskCount: 0 })).exists()).toBe(false);
+  });
+});

@@ -67,6 +67,13 @@
       <p class="project-task-setup-range-copy">
         Each task will be generated for <strong>{{ formattedTaskArea }}</strong>
       </p>
+      <p
+        v-if="hasAoi && previewTaskCount > 0"
+        class="project-task-setup-range-copy"
+        data-testid="task-count-estimate"
+      >
+        About <strong>{{ formattedPreviewTaskCount }}</strong> at this size
+      </p>
     </div>
 
     <div class="project-task-setup-actions">
@@ -318,7 +325,11 @@ interface Props {
   maximumTaskAreaSquareKilometers: number;
   /** Lower bound of the slider range (km²). */
   minimumTaskAreaSquareKilometers: number;
-  /** The estimated number of tasks that would be created at the current area setting. */
+  /**
+   * The estimated number of tasks at the current area setting, shown as "About N tasks". It can
+   * run a little low: a cell the boundary cuts into pieces counts once, where the server makes a
+   * task of each piece.
+   */
   previewTaskCount: number;
   projectName: string;
   /** Set by the composable once tasks have been saved to the API. Null before saving. */
@@ -367,6 +378,9 @@ const formattedMaximumTaskArea = computed(() =>
 );
 const formattedTaskArea = computed(() =>
   formatArea(props.taskAreaSquareKilometers, areaUnit.value)
+);
+const formattedPreviewTaskCount = computed(() =>
+  `${props.previewTaskCount.toLocaleString('en-US')} ${props.previewTaskCount === 1 ? 'task' : 'tasks'}`
 );
 const smallTaskSummary = computed(() => {
   const threshold = formatArea(
