@@ -10,6 +10,7 @@ import {
 } from '~/services/http';
 import type { ICancelableClient } from '~/services/loading';
 import type {
+  TdeiCampaign,
   TdeiFeedback,
   TdeiFeedbackStatusUpdate,
   TdeiProjectGroupApiResponse,
@@ -19,6 +20,7 @@ import type {
   TdeiService,
   TdeiDatasetSummary,
   TdeiDatasetMetadata,
+  TdeiReferralCodeApiResponse,
   TdeiUserItem,
 } from '~/types/tdei.ts';
 import {
@@ -878,6 +880,29 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
 
     return (await response.json() as TdeiServiceApiResponse[])
       .map(s => ({ id: s.tdei_service_id, name: s.service_name }));
+  }
+
+  /**
+   * A project group's campaigns (TDEI referral codes), for linking one to a
+   * team. TDEI answers this only for the group's POCs. Unusable campaigns are
+   * kept, flagged, so the picker can show them disabled.
+   */
+  async getProjectGroupCampaigns(projectGroupId: string, now: Date = new Date()): Promise<TdeiCampaign[]> {
+    const params = new URLSearchParams({ page_no: '1', page_size: '100' });
+    const response = await this._get(`project-group/${projectGroupId}/referral-codes?${params}`);
+    const body = await response.json() as { data?: TdeiReferralCodeApiResponse[] };
+
+    return (body.data ?? []).map((row) => {
+      const validTo = row.valid_to ?? null;
+      return {
+        id: row.id,
+        code: row.code,
+        name: row.name || row.code,
+        usable: row.is_active === true && (validTo === null || new Date(validTo) >= now),
+        validFrom: row.valid_from ?? null,
+        validTo
+      };
+    });
   }
 
   async getProjectGroupUsers(

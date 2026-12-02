@@ -62,17 +62,25 @@ export function buildScoutRouteLink(template: string | undefined, workspaceId: n
 
 export type InviteProblem = 'invalid' | 'expired' | 'not-found' | 'unavailable';
 
-// Maps an invite/join HTTP status to what the participant is told.
-// PROVISIONAL until the backend fixes its error codes.
-// @test unit: inviteProblemForStatus maps 404 to not-found, 410 to expired, 400/403/422 to invalid, and anything else (including no status) to unavailable
-export function inviteProblemForStatus(status: number | undefined): InviteProblem {
+// Which call failed: reading the invite (GET …/invite) or joining (POST …/members).
+export type InviteStep = 'invite' | 'join';
+
+// Maps an invite/join HTTP status to what the participant is told, per the
+// backend's team routes:
+// - 404: wrong code, team gone or in another workspace, or no campaign. The
+//   backend answers all of these alike so nobody can probe which it was.
+// - 403 on join: TDEI refused the code (expired or inactive).
+// - 400/422: the request itself was malformed.
+// - 502 and anything else: TDEI or the backend is unreachable; worth a retry.
+// (An expired code on the invite read is a 200 with campaignActive false.)
+// @test unit: inviteProblemForStatus maps 404 to not-found, 403 on join to expired, 400/422 to invalid, and anything else (including 403 on the invite read, 502 and no status) to unavailable
+export function inviteProblemForStatus(status: number | undefined, step: InviteStep): InviteProblem {
   switch (status) {
     case 404:
       return 'not-found';
-    case 410:
-      return 'expired';
-    case 400:
     case 403:
+      return step === 'join' ? 'expired' : 'unavailable';
+    case 400:
     case 422:
       return 'invalid';
     default:

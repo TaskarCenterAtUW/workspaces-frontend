@@ -1,14 +1,16 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
+import { recordContract } from './contract';
 import { TEST_API_BASE } from '../mocks/fixtures';
 
 // Generated from the @test outline in pages/join/[workspaceId].vue (the
 // workspace invite QR landing page).
 //
-// The page calls two Workspaces endpoints:
-//   - getTeamInvite -> GET  workspaces/{id}/teams/{teamId}/invite?code=…  (PROVISIONAL, not in openapi.json yet)
+// The page calls two Workspaces endpoints (workspaces-backend
+// feature-4680-reduce-qr-codes; both are in test/contract/openapi.json):
+//   - getTeamInvite -> GET  workspaces/{id}/teams/{teamId}/invite?code=…  (WorkspaceTeamInvite)
 //   - joinTeam      -> POST workspaces/{id}/teams/{teamId}/members  { campaignCode }
 // and, after a join that added the user to the project group, TDEI
-// refresh-token. No contract check here until the invite endpoint is in the spec.
+// refresh-token.
 
 type Page = import('@playwright/test').Page;
 
@@ -19,18 +21,27 @@ const joinPath = `/join/${WORKSPACE_ID}?team=${TEAM_ID}&code=${CODE}`;
 const inviteUrl = `${TEST_API_BASE}workspaces/${WORKSPACE_ID}/teams/${TEAM_ID}/invite**`;
 const membersUrl = `${TEST_API_BASE}workspaces/${WORKSPACE_ID}/teams/${TEAM_ID}/members`;
 
-function anInvite(overrides: { inProjectGroup?: boolean; onTeam?: boolean; expired?: boolean } = {}) {
+// A WorkspaceTeamInvite. An inactive campaign comes back as a 200 with
+// campaignActive false and no campaign details.
+function anInvite(overrides: { inProjectGroup?: boolean; onTeam?: boolean; active?: boolean; projectGroupName?: string | null } = {}) {
+  const active = overrides.active ?? true;
   return {
-    workspace: { id: WORKSPACE_ID, title: 'Seattle Sidewalks' },
-    team: { id: TEAM_ID, name: 'Team A' },
-    projectGroup: { id: 'pg-a-uuid', name: 'City of Seattle' },
-    campaign: { name: 'Team A onboarding', validUntil: '2099-01-01T00:00:00Z', expired: overrides.expired ?? false },
-    inProjectGroup: overrides.inProjectGroup ?? false,
-    onTeam: overrides.onTeam ?? false
+    workspaceId: WORKSPACE_ID,
+    workspaceTitle: 'Seattle Sidewalks',
+    teamId: TEAM_ID,
+    teamName: 'Team A',
+    projectGroupId: '0b6c1f9e-2222-4222-8222-222222222222',
+    projectGroupName: overrides.projectGroupName === undefined ? 'City of Seattle' : overrides.projectGroupName,
+    campaignActive: active,
+    campaignName: active ? 'Team A onboarding' : null,
+    campaignValidFrom: active ? '2026-11-11T18:30:00Z' : null,
+    campaignValidTo: null,
+    alreadyInProjectGroup: overrides.inProjectGroup ?? false,
+    alreadyOnTeam: overrides.onTeam ?? false
   };
 }
 
-const joinedUser = { id: 9, auth_uid: 'tester-uid', email: 'tester@example.com', display_name: 'Tester' };
+const joinedUser = { id: 9, auth_uid: '0b6c1f9e-3333-4333-8333-333333333333', email: 'tester@example.com', display_name: 'Tester' };
 
 async function stubInvite(page: Page, invite: object) {
   await page.route(inviteUrl, route => route.fulfill({ json: invite }));
@@ -105,6 +116,7 @@ test('a project-group member is not told about joining the project group', async
 
 // @test e2e: clicking Join Team posts the campaign code, then shows the success actions; on desktop the primary action opens /dashboard?workspace={id} (playwright snapshot this)
 test('joining posts the code and offers to open the workspace on desktop', async ({ page }) => {
+  const contract = recordContract(page);
   await seedAuthenticatedSession(page);
   await stubInvite(page, anInvite({ inProjectGroup: false }));
   const bodies = await stubJoin(page);
@@ -131,6 +143,18 @@ test('joining posts the code and offers to open the workspace on desktop', async
   await expect(open).toHaveAttribute('href', `/dashboard?workspace=${WORKSPACE_ID}`);
   await expect(page.getByRole('link', { name: /scoutroute/i })).toHaveCount(0);
   await expect(card(page)).toMatchAriaSnapshot();
+  expect(contract.violations()).toEqual([]);
+});
+
+// The backend leaves projectGroupName null when TDEI can't name the group.
+test('an unnamed project group is described without a name', async ({ page }) => {
+  await seedAuthenticatedSession(page);
+  await stubInvite(page, anInvite({ inProjectGroup: false, projectGroupName: null }));
+
+  await page.goto(joinPath);
+
+  await expect(card(page).getByText(/joining also adds you to the project group that owns this workspace/i)).toBeVisible();
+  await expect(card(page).getByText('Project group', { exact: true })).toHaveCount(0);
 });
 
 // @test e2e: on a phone, success offers Open in AVIV ScoutRoute when a deep link is configured, with the browser as a fallback
@@ -171,10 +195,10 @@ test('a user already on the team skips straight to the success actions', async (
   expect(bodies).toHaveLength(0);
 });
 
-// @test e2e: an expired campaign for a user outside the project group shows "This invite has expired" and no Join Team button
+// @test e2e: an inactive campaign (campaignActive false) for a user outside the project group shows "This invite has expired" and no Join Team button; a project-group member can still join
 test('an expired campaign blocks a user outside the project group', async ({ page }) => {
   await seedAuthenticatedSession(page);
-  await stubInvite(page, anInvite({ inProjectGroup: false, expired: true }));
+  await stubInvite(page, anInvite({ inProjectGroup: false, active: false }));
 
   await page.goto(joinPath);
 
@@ -184,35 +208,57 @@ test('an expired campaign blocks a user outside the project group', async ({ pag
 
 test('an expired campaign still lets a project-group member join the team', async ({ page }) => {
   await seedAuthenticatedSession(page);
-  await stubInvite(page, anInvite({ inProjectGroup: true, expired: true }));
+  await stubInvite(page, anInvite({ inProjectGroup: true, active: false }));
 
   await page.goto(joinPath);
 
   await expect(joinButton(page)).toBeVisible();
 });
 
-// @test e2e: the invite endpoint's 404 / 403 responses show "This team no longer exists" / "This invite link isn't valid"
-for (const [status, heading] of [
-  [404, /team no longer exists/i],
-  [403, /invite link isn't valid/i]
-] as const) {
-  test(`an invite ${status} shows the right message`, async ({ page }) => {
-    await seedAuthenticatedSession(page);
-    await page.route(inviteUrl, route => route.fulfill({ status, json: {} }));
+// @test e2e: the invite endpoint's 404 shows "We couldn't find this invite", and its 502 shows "Couldn't load this invite" with Try again
+test('an invite 404 shows that the invite was not found', async ({ page }) => {
+  await seedAuthenticatedSession(page);
+  await page.route(inviteUrl, route => route.fulfill({ status: 404, json: { detail: 'Invite not found' } }));
 
-    await page.goto(joinPath);
+  await page.goto(joinPath);
 
-    await expect(page.getByRole('heading', { name: heading })).toBeVisible();
-    await expect(joinButton(page)).toHaveCount(0);
-  });
-}
+  await expect(page.getByRole('heading', { name: /couldn't find this invite/i })).toBeVisible();
+  await expect(joinButton(page)).toHaveCount(0);
+});
 
-// @test e2e: a failed join shows an error with Try again, and retrying sends the same request
+test('an invite 502 can be retried', async ({ page }) => {
+  await seedAuthenticatedSession(page);
+  let attempt = 0;
+  await page.route(inviteUrl, route => (++attempt === 1
+    ? route.fulfill({ status: 502, json: { detail: 'Could not reach TDEI' } })
+    : route.fulfill({ json: anInvite() })));
+
+  await page.goto(joinPath);
+  await expect(page.getByRole('heading', { name: /couldn't load this invite/i })).toBeVisible();
+  await page.getByRole('button', { name: /try again/i }).click();
+
+  await expect(joinButton(page)).toBeVisible();
+});
+
+// @test e2e: a join answered 403 (TDEI refused the code) shows "This invite has expired"
+test('a join refused by TDEI shows that the invite has expired', async ({ page }) => {
+  await seedAuthenticatedSession(page);
+  await stubInvite(page, anInvite({ inProjectGroup: false }));
+  await stubJoin(page, () => ({ status: 403, json: { detail: 'This invite has expired. Ask your lead for a new QR code.' } }));
+
+  await page.goto(joinPath);
+  await joinButton(page).click();
+
+  await expect(page.getByRole('heading', { name: /invite has expired/i })).toBeVisible();
+  await expect(joinButton(page)).toHaveCount(0);
+});
+
+// @test e2e: a failed join (502) shows an error with Try again, and retrying sends the same request
 test('a failed join can be retried', async ({ page }) => {
   await seedAuthenticatedSession(page);
   await stubInvite(page, anInvite({ inProjectGroup: true }));
   let attempt = 0;
-  const bodies = await stubJoin(page, () => (++attempt === 1 ? { status: 503, json: {} } : { json: joinedUser }));
+  const bodies = await stubJoin(page, () => (++attempt === 1 ? { status: 502, json: { detail: 'TDEI unreachable' } } : { json: joinedUser }));
 
   await page.goto(joinPath);
   await joinButton(page).click();

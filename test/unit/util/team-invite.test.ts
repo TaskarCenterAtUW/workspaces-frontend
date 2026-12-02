@@ -104,15 +104,18 @@ describe('buildScoutRouteLink', () => {
 
 describe('inviteProblemForStatus', () => {
   it.each([
-    [404, 'not-found'],
-    [410, 'expired'],
-    [400, 'invalid'],
-    [403, 'invalid'],
-    [422, 'invalid'],
-    [500, 'unavailable'],
-    [503, 'unavailable'],
-    [undefined, 'unavailable']
-  ])('maps %s to %s', (status, expected) => {
-    expect(inviteProblemForStatus(status)).toBe(expected);
+    [404, 'invite', 'not-found'],
+    [404, 'join', 'not-found'],
+    [403, 'join', 'expired'],
+    [403, 'invite', 'unavailable'],
+    [400, 'join', 'invalid'],
+    [422, 'invite', 'invalid'],
+    [422, 'join', 'invalid'],
+    [502, 'invite', 'unavailable'],
+    [502, 'join', 'unavailable'],
+    [500, 'join', 'unavailable'],
+    [undefined, 'invite', 'unavailable']
+  ] as const)('maps %s on %s to %s', (status, step, expected) => {
+    expect(inviteProblemForStatus(status, step)).toBe(expected);
   });
 });

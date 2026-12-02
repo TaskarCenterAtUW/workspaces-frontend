@@ -28,6 +28,7 @@ import type {
   WorkspacePatch,
   WorkspaceRole,
   WorkspaceTeam,
+  WorkspaceTeamCampaign,
   WorkspaceTitleAvailability,
   WorkspaceTitleAvailabilityRequest,
   WorkspaceCreateCheck,
@@ -303,16 +304,26 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     return await response.json();
   }
 
-  async createTeam(id: WorkspaceId, name: string): Promise<number> {
+  // campaign: link a TDEI campaign (POC of the project group only). Left out,
+  // the team has none.
+  async createTeam(id: WorkspaceId, name: string, campaign?: WorkspaceTeamCampaign): Promise<number> {
     const response = await this._post(`workspaces/${id}/teams`, {
       name,
+      ...teamCampaignFields(campaign)
     });
 
     return Number(await response.text());
   }
 
-  async updateTeam(id: WorkspaceId, teamId: number, name: string): Promise<void> {
-    await this._put(`workspaces/${id}/teams/${teamId}`, { name });
+  // campaign: undefined keeps the team's campaign, null unlinks it (any lead),
+  // and a value links it (POC of the project group only).
+  async updateTeam(
+    id: WorkspaceId,
+    teamId: number,
+    name: string,
+    campaign?: WorkspaceTeamCampaign | null
+  ): Promise<void> {
+    await this._put(`workspaces/${id}/teams/${teamId}`, { name, ...teamCampaignFields(campaign) });
   }
 
   async deleteTeam(id: WorkspaceId, teamId: number): Promise<void> {
@@ -326,8 +337,9 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
       .sort(compareStringAsc<User>(u => u.display_name));
   }
 
-  // campaignCode comes from a workspace invite QR. Members of the project group
-  // join without one; see the Workspace Invite QR design.
+  // campaignCode comes from a team invite QR. With it, a user outside the
+  // project group is added to the group (through TDEI) and then the team.
+  // Without it, only project-group members may join. Safe to repeat.
   async joinTeam(id: WorkspaceId, teamId: number, campaignCode?: string): Promise<User> {
     const response = await this._post(
       `workspaces/${id}/teams/${teamId}/members`,
@@ -337,8 +349,8 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     return await response.json();
   }
 
-  // PROVISIONAL endpoint (see TeamInvite). Read-only: loading an invite never
-  // changes membership; only joinTeam does, after the user confirms.
+  // Read-only: loading an invite never changes membership; only joinTeam does,
+  // after the user confirms. Authorized by the code, not by membership.
   async getTeamInvite(id: WorkspaceId, teamId: number, campaignCode: string): Promise<TeamInvite> {
     const query = new URLSearchParams({ code: campaignCode });
     const response = await this._get(`workspaces/${id}/teams/${teamId}/invite?${query}`);
@@ -418,4 +430,14 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
 function isCompleteBbox(bbox: BoundingBox): boolean {
   return [bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat]
     .every(Number.isFinite);
+}
+
+// The campaign fields of a team create/update body. Both are sent together,
+// both null to unlink, or neither to leave the team's campaign as it is.
+function teamCampaignFields(campaign: WorkspaceTeamCampaign | null | undefined) {
+  if (campaign === undefined) {
+    return {};
+  }
+
+  return { campaignId: campaign?.id ?? null, campaignCode: campaign?.code ?? null };
 }
