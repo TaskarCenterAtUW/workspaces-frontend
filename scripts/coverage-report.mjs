@@ -57,7 +57,7 @@ if (process.env.GITHUB_STEP_SUMMARY) {
 // Fail the step when total line coverage drops below the floor. Raise the
 // floor as coverage rises, keeping about a point of headroom for run-to-run
 // variation (a flaky e2e test that passes on retry can move it slightly).
-const FLOOR = 59;
+const FLOOR = 63;
 if (data.total.lines.pct < FLOOR) {
   console.error(`Line coverage ${data.total.lines.pct}% is below the ${FLOOR}% floor.`);
   process.exitCode = 1;
