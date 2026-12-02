@@ -30,18 +30,93 @@ function safeReturnTo(returnTo: string): string {
   }
 }
 
+// The return route is kept in localStorage, not sessionStorage, so it survives
+// TDEI sign-up flows that finish in a new tab (e.g. an email-verification
+// link), which would otherwise land on /dashboard and drop a /join invite.
+// It expires so a stale value can't redirect a much later, unrelated login.
+//
+// Test outline → generated in test/unit/services/sso.test.ts
+// @test unit: prepareTdeiSsoLogin stores the return route so a different tab (fresh sessionStorage) still reads it
+// @test unit: the stored return route expires after SSO_RETURN_TO_TTL_MS and falls back to /dashboard
+// @test unit: consumeSsoReturnTo returns the route once, then /dashboard
+// @test unit: off-origin return routes are replaced with /dashboard
+// @test unit: a route saved in sessionStorage by an older build is still honored
+export const SSO_RETURN_TO_TTL_MS = 60 * 60 * 1000;
+
+interface StoredReturnTo {
+  path: string;
+  expiresAt: number;
+}
+
+function readStoredReturnTo(): string | null {
+  try {
+    const raw = localStorage.getItem(SSO_RETURN_TO_KEY);
+    if (raw) {
+      const stored = JSON.parse(raw) as Partial<StoredReturnTo>;
+      if (typeof stored.path === 'string' && typeof stored.expiresAt === 'number'
+        && stored.expiresAt > Date.now()) {
+        return stored.path;
+      }
+    }
+  }
+  catch {
+    // Storage unavailable or malformed value; fall through.
+  }
+
+  // A login started before this change saved a bare path in sessionStorage.
+  try {
+    return sessionStorage.getItem(SSO_RETURN_TO_KEY);
+  }
+  catch {
+    return null;
+  }
+}
+
+function writeStoredReturnTo(path: string): void {
+  const value: StoredReturnTo = { path, expiresAt: Date.now() + SSO_RETURN_TO_TTL_MS };
+
+  try {
+    localStorage.setItem(SSO_RETURN_TO_KEY, JSON.stringify(value));
+  }
+  catch {
+    // localStorage blocked; keep the same-tab behavior.
+    try {
+      sessionStorage.setItem(SSO_RETURN_TO_KEY, path);
+    }
+    catch {
+      // Nowhere to store it; the callback falls back to /dashboard.
+    }
+  }
+}
+
+function clearStoredReturnTo(): void {
+  try {
+    localStorage.removeItem(SSO_RETURN_TO_KEY);
+  }
+  catch {
+    // ignore
+  }
+
+  try {
+    sessionStorage.removeItem(SSO_RETURN_TO_KEY);
+  }
+  catch {
+    // ignore
+  }
+}
+
 export function getStoredSsoReturnTo(): string {
-  return safeReturnTo(sessionStorage.getItem(SSO_RETURN_TO_KEY) || '/dashboard');
+  return safeReturnTo(readStoredReturnTo() || '/dashboard');
 }
 
 export function consumeSsoReturnTo(): string {
   const returnTo = getStoredSsoReturnTo();
-  sessionStorage.removeItem(SSO_RETURN_TO_KEY);
+  clearStoredReturnTo();
   return returnTo;
 }
 
 export function prepareTdeiSsoLogin(returnTo: string = '/dashboard'): string {
-  sessionStorage.setItem(SSO_RETURN_TO_KEY, safeReturnTo(returnTo));
+  writeStoredReturnTo(safeReturnTo(returnTo));
 
   const redirectUrl = tdeiApiEndpoint('sso-redirect');
   redirectUrl.searchParams.set('redirect_uri', callbackUrl('/auth/callback'));
