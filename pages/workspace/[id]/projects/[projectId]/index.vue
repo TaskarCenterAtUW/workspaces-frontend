@@ -338,7 +338,7 @@ const projectContributors = ref<WorkspaceProjectContributor[]>(await loadProject
 const projectGroupUsers = ref<ProjectWizardWorkspaceUser[]>([]);
 const EMPTY_PROJECT_TASKS: WorkspaceProjectTaskListItem[] = [];
 
-// Resolve the user's effective project role (workspace lead always wins).
+// Resolve the user's effective project role (a workspace lead or project-group POC always leads).
 // This is awaited so the tabs and action guards are correct on first render.
 const currentUserIdForRole = workspaceProjectsClient.auth.subject || null;
 const {
@@ -353,6 +353,7 @@ const {
   projectId,
   currentUserIdForRole,
   workspace.role,
+  myTdeiRoles
 );
 await rolePromise;
 const permissionLoadError = computed(() =>
@@ -361,7 +362,7 @@ const permissionLoadError = computed(() =>
 );
 
 /**
- * Project roles can be managed by workspace leads or project leads.
+ * Project roles can be managed by workspace leads, project-group POCs or project leads.
  * All other tabs are always visible.
  */
 const tabs = computed<ProjectDetailTabOption[]>(() => [
