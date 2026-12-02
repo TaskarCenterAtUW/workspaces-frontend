@@ -1,11 +1,13 @@
 <!--
   Test outline → generated in test/unit/components/ReviewDetails.test.ts
   @test unit: a changeset shows Comment, Editor, Source, Imagery and Hashtags from its tags, plus Created By, User ID, Created At and Closed At
-  @test unit: a changeset's Review Status is "Reviewed by <reviewed_by>" if that tag is set, else "Needs Review" if review_requested=yes, else blank
-  @test unit: an open changeset (no closed_at) still shows its details, with no Closed At date
+  @test unit: a changeset's Review Status is "Reviewed by <reviewed_by>" if that tag is set, else "Needs Review" if review_requested=yes, else "N/A"
+  @test unit: an open changeset (no closed_at, which the client parses to an Invalid Date) still shows its details, with "N/A" for Closed At
   @test unit: feedback shows its TDEI dataset and project group names, contact e-mail, due/created/updated dates, status, resolution status, resolution and resolved by
+  @test unit: a feedback with no due date (null, which the client parses to the epoch) shows "N/A" for Due Date
   @test unit: a note shows Created By (the first comment's user, or "Anonymous"), Created At and Status
   @test unit: a fixme shows Element as "<type> <id>" (e.g. "node 5"), Tag (the key as written), Version, Changeset and Last Edited
+  @test unit: any field with no value (missing, null or empty, e.g. an unresolved feedback's resolution) shows "N/A" rather than an empty cell
 -->
 <template>
   <section class="review-details">
@@ -22,7 +24,7 @@
           :key="key"
         >
           <th>{{ key }}</th>
-          <td>{{ value }}</td>
+          <td>{{ display(value) }}</td>
         </tr>
       </tbody>
     </table>
@@ -42,6 +44,24 @@ interface Props {
 
 const props = defineProps<Props>();
 
+/** A field's value as shown: "N/A" rather than an empty cell when it has none. */
+function display(value: unknown) {
+  return value === undefined || value === null || value === '' ? 'N/A' : value;
+}
+
+/**
+ * A date as shown, or none for a date that's missing: the API clients parse
+ * that into an Invalid Date (from undefined, e.g. an open changeset's
+ * closed_at) or the epoch (from null, e.g. a feedback with no due date).
+ */
+function formatDate(date: Date | null | undefined): string | undefined {
+  if (!date || Number.isNaN(date.getTime()) || date.getTime() === 0) {
+    return undefined;
+  }
+
+  return formatShort(date);
+}
+
 const getChangesetMetadata = (changeset: OsmChangeset) => ({
   'Comment': changeset.tags?.comment,
   'Editor': changeset.tags?.created_by,
@@ -55,16 +75,16 @@ const getChangesetMetadata = (changeset: OsmChangeset) => ({
       : undefined,
   'Created By': changeset.user,
   'User ID': changeset.uid,
-  'Created At': formatShort(changeset.created_at),
-  'Closed At': formatShort(changeset.closed_at),
+  'Created At': formatDate(changeset.created_at),
+  'Closed At': formatDate(changeset.closed_at)
 });
 const getFeedbackMetadata = (feedback: TdeiFeedback) => ({
   'TDEI Dataset': feedback.dataset?.name,
   'TDEI Project Group': feedback.project_group?.name,
   'Contact E-mail Address': feedback.customer_email,
-  'Due Date': formatShort(feedback.due_date),
-  'Created At': formatShort(feedback.created_at),
-  'Updated At': formatShort(feedback.updated_at),
+  'Due Date': formatDate(feedback.due_date),
+  'Created At': formatDate(feedback.created_at),
+  'Updated At': formatDate(feedback.updated_at),
   'Status': feedback.status,
   'Resolution Status': feedback.resolution_status,
   'Resolution': feedback.resolution_description,
@@ -72,7 +92,7 @@ const getFeedbackMetadata = (feedback: TdeiFeedback) => ({
 });
 const getNoteMetadata = (note: OsmNote) => ({
   'Created By': note.comments[0]?.user ?? 'Anonymous',
-  'Created At': formatShort(note.created_at),
+  'Created At': formatDate(note.created_at),
   'Status': note.status,
 });
 const getFixmeMetadata = (fixme: OsmFixme) => ({
@@ -80,7 +100,7 @@ const getFixmeMetadata = (fixme: OsmFixme) => ({
   'Tag': fixme.key,
   'Version': fixme.version,
   'Changeset': fixme.changeset,
-  'Last Edited': formatShort(fixme.created_at),
+  'Last Edited': formatDate(fixme.created_at)
 });
 const metadata = computed(() => {
   if (props.item.isChangeset) {
