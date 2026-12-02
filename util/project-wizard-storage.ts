@@ -1,6 +1,7 @@
 // Test outline → generated in test/unit/util/project-wizard-storage.test.ts
 // @test unit: accepts a state built from createDefaultProjectWizardDraft at every wizard step, with createdProject null or a valid draft checkpoint
-// @test unit: rejects non-objects, an unknown currentStep, and a createdProject with blank projectId/projectName or a status other than "draft"
+// @test unit: accepts a createdProject in any project status the API returns (draft, open or done)
+// @test unit: rejects non-objects, an unknown currentStep, and a createdProject with blank projectId/projectName or a status the API doesn't return
 // @test unit: rejects a draft missing a section, or with wrong-typed fields in details, area, settings or review
 // @test unit: accepts an AOI that is a Polygon Feature with numeric positions and null or object properties; rejects other geometry types and non-numeric coordinates
 // @test unit: rejects an AOI polygon without a ring, or with a ring that isn't closed (first position ≠ last) or has fewer than 4 positions
@@ -19,6 +20,12 @@ function isObject(value: unknown): value is Record<string, unknown> {
 
 function isString(value: unknown): value is string {
   return typeof value === 'string';
+}
+
+// The statuses the projects API returns (WorkspaceProjectsApiStatus). A new project is a draft,
+// but the wizard keeps whatever status the API gives it.
+function isProjectStatus(value: unknown) {
+  return value === 'draft' || value === 'open' || value === 'done';
 }
 
 function isWorkspaceRole(value: unknown) {
@@ -75,7 +82,7 @@ function isCreatedProjectCheckpoint(value: unknown) {
       && value.projectId.trim().length > 0
       && isString(value.projectName)
       && value.projectName.trim().length > 0
-      && value.status === 'draft'
+      && isProjectStatus(value.status)
     );
 }
 

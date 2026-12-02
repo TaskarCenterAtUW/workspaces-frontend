@@ -100,6 +100,16 @@ describe('isValidProjectWizardStoredState accepts saved states', () => {
     }
   });
 
+  it('accepts a createdProject in any project status the API returns', () => {
+    for (const status of ['draft', 'open', 'done'] as const) {
+      const state = storedState({
+        createdProject: { projectId: '18', projectName: 'Example Project 1', status }
+      });
+
+      expect(isValidProjectWizardStoredState(state)).toBe(true);
+    }
+  });
+
   it('accepts a filled-in draft after a trip through JSON, as it comes back from localStorage', () => {
     expect(isValidProjectWizardStoredState(JSON.parse(JSON.stringify(filledState())))).toBe(true);
   });
@@ -138,8 +148,8 @@ describe('isValidProjectWizardStoredState rejects malformed states', () => {
     }
   });
 
-  it('rejects a createdProject with a status other than "draft"', () => {
-    for (const status of ['open', 'done', 'Draft', undefined]) {
+  it('rejects a createdProject with a status the API doesn\'t return', () => {
+    for (const status of ['Draft', 'active', '', undefined, null]) {
       expect(isValidProjectWizardStoredState(stateWith((state) => {
         state.createdProject = { projectId: '18', projectName: 'Example Project 1', status };
       }))).toBe(false);
