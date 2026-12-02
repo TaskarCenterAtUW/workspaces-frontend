@@ -73,6 +73,7 @@
     <teams-join-dialog
       ref="joinDialog"
       :team="selectedTeam"
+      @updated="onCampaignChanged"
     />
   </div>
 </template>
@@ -85,7 +86,7 @@ import { workspacesClient } from '~/services/index';
 import type TeamsJoinDialog from '~/components/teams/JoinDialog.vue';
 import type TeamsMembersDialog from '~/components/teams/MembersDialog.vue';
 import type TeamsSettingsDialog from '~/components/teams/SettingsDialog.vue';
-import type { WorkspaceTeam } from '~/types/workspaces';
+import type { WorkspaceTeam, WorkspaceTeamCampaign } from '~/types/workspaces';
 
 const { isLead } = useWorkspaceRole();
 const { create } = useModal();
@@ -121,13 +122,24 @@ function openMembersDialog(team: WorkspaceTeam) {
   membersDialog.value!.show();
 }
 
-function openJoinDialog(team: WorkspaceTeam) {
+async function openJoinDialog(team: WorkspaceTeam) {
   selectedTeam.value = team;
+  // Let the dialog receive the team before it reads it.
+  await nextTick();
   joinTeamDialog.value!.show();
 }
 
 async function onSaved() {
   await refresh();
+}
+
+// Keep the list's copy in step without reloading, so the open dialog keeps
+// its team.
+function onCampaignChanged(teamId: number, campaign: WorkspaceTeamCampaign | null) {
+  const team = teams.value.find(t => t.id === teamId);
+  if (team) {
+    team.campaign = campaign;
+  }
 }
 
 async function remove(team: WorkspaceTeam) {

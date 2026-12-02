@@ -11,8 +11,11 @@
     <div class="text-center">
       <small>Share this link:</small>
     </div>
-    <div class="text-center">
-      <nuxt-link :to="joinRoute">{{ joinUrl }}</nuxt-link>
+    <div class="text-center text-break">
+      <a
+        :href="joinUrl"
+        class="qr-link"
+      >{{ joinUrl }}</a>
     </div>
   </div>
 </template>
@@ -20,15 +23,19 @@
 <script setup lang="ts">
 import VueQrcode from 'vue-qrcode';
 
+import { teamQrLink } from '~/util/team-invite';
+
 interface Props {
   workspaceId: number;
   teamId: number;
+  // The team's campaign code. With one, the QR is the invite link that also
+  // admits people outside the project group.
+  campaignCode?: string | null;
 }
 
 const props = defineProps<Props>();
 const emit = defineEmits(['change']);
-const joinRoute = computed(() => `/workspace/${props.workspaceId}/teams/${props.teamId}`);
-const joinUrl = computed(() => `${window.location.origin}${joinRoute.value}`);
+const joinUrl = computed(() => teamQrLink(window.location.origin, props.workspaceId, props.teamId, props.campaignCode));
 
 function onChange(dataUrl: string) {
   emit('change', dataUrl);

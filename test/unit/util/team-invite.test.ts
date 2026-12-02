@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
   buildScoutRouteLink,
   buildTeamInviteUrl,
+  campaignOptionLabel,
+  campaignPortalUrl,
   inviteProblemForStatus,
   isMobileDevice,
-  parseTeamInviteParams
+  parseTeamInviteParams,
+  teamQrLink
 } from '~/util/team-invite';
 
 // Generated from the @test outlines in util/team-invite.ts.
@@ -117,5 +120,47 @@ describe('inviteProblemForStatus', () => {
     [undefined, 'invite', 'unavailable']
   ] as const)('maps %s on %s to %s', (status, step, expected) => {
     expect(inviteProblemForStatus(status, step)).toBe(expected);
+  });
+});
+
+describe('teamQrLink', () => {
+  it('uses the /join invite link when the team has a campaign code', () => {
+    expect(teamQrLink('https://w.example', 1, 2, 'AVI-DNV'))
+      .toBe('https://w.example/join/1?team=2&code=AVI-DNV');
+  });
+
+  it('uses the team page without a campaign code', () => {
+    expect(teamQrLink('https://w.example', 1, 2)).toBe('https://w.example/workspace/1/teams/2');
+    expect(teamQrLink('https://w.example', 1, 2, null)).toBe('https://w.example/workspace/1/teams/2');
+  });
+});
+
+describe('campaignOptionLabel', () => {
+  const base = { name: 'Spring drive', usable: true, validFrom: '2026-11-11T18:30:00Z', validTo: '2027-01-31T00:00:00Z' };
+
+  it('shows the name and validity dates', () => {
+    expect(campaignOptionLabel(base)).toBe('Spring drive · Nov 11, 2026 – Jan 31, 2027');
+  });
+
+  it('says "no end date" for an open-ended campaign', () => {
+    expect(campaignOptionLabel({ ...base, validTo: null })).toBe('Spring drive · Nov 11, 2026 – no end date');
+    expect(campaignOptionLabel({ ...base, validFrom: null, validTo: null })).toBe('Spring drive · no end date');
+    expect(campaignOptionLabel({ ...base, validFrom: null })).toBe('Spring drive · until Jan 31, 2027');
+  });
+
+  it('marks an unusable campaign', () => {
+    expect(campaignOptionLabel({ ...base, usable: false })).toMatch(/\(expired or inactive\)$/);
+  });
+});
+
+describe('campaignPortalUrl', () => {
+  it('points at the project group\'s new referral code page', () => {
+    expect(campaignPortalUrl('https://portal-dev.tdei.us', 'pg-1'))
+      .toBe('https://portal-dev.tdei.us/pg-1/referralCodes/new');
+  });
+
+  it('is null without a valid portal URL', () => {
+    expect(campaignPortalUrl(undefined, 'pg-1')).toBeNull();
+    expect(campaignPortalUrl('not a url', 'pg-1')).toBeNull();
   });
 });
