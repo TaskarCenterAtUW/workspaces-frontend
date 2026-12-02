@@ -18,6 +18,7 @@ import type { ImagerySettings } from '~/types/imagery';
 import type {
   QuestSettings,
   QuestSettingsPatch,
+  TeamInvite,
   User,
   Workspace,
   WorkspaceCreation,
@@ -325,8 +326,22 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
       .sort(compareStringAsc<User>(u => u.display_name));
   }
 
-  async joinTeam(id: WorkspaceId, teamId: number): Promise<User> {
-    const response = await this._post(`workspaces/${id}/teams/${teamId}/members`);
+  // campaignCode comes from a workspace invite QR. Members of the project group
+  // join without one; see the Workspace Invite QR design.
+  async joinTeam(id: WorkspaceId, teamId: number, campaignCode?: string): Promise<User> {
+    const response = await this._post(
+      `workspaces/${id}/teams/${teamId}/members`,
+      campaignCode ? { campaignCode } : undefined
+    );
+
+    return await response.json();
+  }
+
+  // PROVISIONAL endpoint (see TeamInvite). Read-only: loading an invite never
+  // changes membership; only joinTeam does, after the user confirms.
+  async getTeamInvite(id: WorkspaceId, teamId: number, campaignCode: string): Promise<TeamInvite> {
+    const query = new URLSearchParams({ code: campaignCode });
+    const response = await this._get(`workspaces/${id}/teams/${teamId}/invite?${query}`);
 
     return await response.json();
   }

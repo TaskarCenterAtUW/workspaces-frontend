@@ -108,7 +108,7 @@
 <script setup lang="ts">
 import { LoadingContext } from '~/services/loading'
 import { tdeiClient, osmClient } from '~/services/index'
-import { startTdeiSsoLogin } from '~/services/sso'
+import { getStoredSsoReturnTo, startTdeiSsoLogin } from '~/services/sso'
 
 const ENABLE_PASSWORD_LOGIN = false
 const loading = reactive(new LoadingContext())
@@ -139,10 +139,12 @@ function handleSsoLogin() {
   error.value = ''
   ssoPending.value = true
 
+  // After "Switch account" the page reloads, so window.rememberRoute is gone;
+  // the route kept by startTdeiSsoLogout(returnTo) takes its place.
   const rememberedRoute = window.rememberRoute
   const returnTo = typeof rememberedRoute?.fullPath === 'string'
     ? rememberedRoute.fullPath
-    : '/dashboard'
+    : getStoredSsoReturnTo()
   startTdeiSsoLogin(returnTo)
 }
 

@@ -19,7 +19,8 @@ const E2E_ENV = {
   VITE_IMAGERY_SCHEMA: 'http://api.test/imagery-schema.json',
   VITE_IMAGERY_EXAMPLE_URL: 'http://api.test/imagery-example',
   VITE_LONG_FORM_QUEST_SCHEMA: 'http://api.test/quest-schema.json',
-  VITE_LONG_FORM_QUEST_EXAMPLE_URL: 'http://api.test/quest-example'
+  VITE_LONG_FORM_QUEST_EXAMPLE_URL: 'http://api.test/quest-example',
+  VITE_SCOUTROUTE_WORKSPACE_LINK: 'scoutroute://workspace/{workspaceId}'
 };
 
 // Serve a production build (pre-compiled routes) for coverage and CI runs so the

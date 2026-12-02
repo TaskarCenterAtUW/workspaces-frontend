@@ -117,6 +117,19 @@ export interface WorkspaceTeam {
   member_count: number;
 }
 
+// PROVISIONAL: shape of GET workspaces/{id}/teams/{teamId}/invite?code=…, per
+// the Workspace Invite QR design. Not in the OpenAPI spec yet; align with the
+// backend once it publishes the endpoint.
+export interface TeamInvite {
+  workspace: { id: number; title: string };
+  team: { id: number; name: string };
+  projectGroup: { id: string; name: string };
+  campaign: { name: string; validUntil: string | null; expired: boolean };
+  // Whether the signed-in user is already in the project group / on the team.
+  inProjectGroup: boolean;
+  onTeam: boolean;
+}
+
 export interface User {
   id: number;
   auth_uid: string;
