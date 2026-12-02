@@ -1,6 +1,6 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
-import { aWorkspace } from '../mocks/fixtures';
+import { aWorkspace, PROJECT_GROUP_ID } from '../mocks/fixtures';
 
 // Real e2e spec generated from the @test outline in
 // pages/workspace/[id]/settings/teams/index.vue.
@@ -15,7 +15,9 @@ import { aWorkspace } from '../mocks/fixtures';
 //   - MembersDialog: getTeamMembers -> GET workspaces/1/teams/{teamId}/members
 //   - SettingsDialog create -> POST workspaces/1/teams ; update -> PUT .../teams/{teamId}
 //   - delete flow -> DELETE workspaces/1/teams/{teamId}
-//   - JoinDialog: shows a QR code only (no API call)
+//   - JoinDialog (invite QR): for a lead, TDEI project-group-roles to check POC;
+//     for a POC, TDEI project-group/{pg}/referral-codes, and picking a campaign
+//     PUTs workspaces/1/teams/{teamId} with campaignId + campaignCode
 // Every endpoint a flow reaches must be stubbed or the page 500s.
 //
 // Access/role: derived via composables/useWorkspaceRole.ts, which reads the
@@ -220,7 +222,7 @@ test.describe('workspace settings — teams', () => {
 
     await page.getByRole('button', { name: 'View QR Code' }).first().click();
 
-    const dialog = page.getByRole('dialog', { name: 'Join this Team' });
+    const dialog = page.getByRole('dialog', { name: /invite to field surveyors/i });
     await expect(dialog).toBeVisible();
     // The QR code renders as a canvas/img; the shareable join link is shown.
     await expect(dialog.getByText('Share this link:')).toBeVisible();
@@ -291,5 +293,119 @@ test.describe('workspace settings — teams', () => {
     await members.getByRole('button', { name: 'Close' }).first().click();
 
     await expect.poll(() => contract.violations()).toEqual([]);
+  });
+
+  test.describe('invite QR and campaign', () => {
+    const SPRING = { id: '0b6c1f9e-4444-4444-8444-444444444444', code: 'AVI-DNV-AVQC-CA' };
+    const referralCodes = [
+      { id: SPRING.id, code: SPRING.code, name: 'Spring drive', is_active: true, valid_from: '2026-11-11T18:30:00Z', valid_to: null },
+      { id: '0b6c1f9e-5555-4555-8555-555555555555', code: 'OLD-ONE', name: 'Old drive', is_active: true, valid_from: null, valid_to: '2026-01-01T00:00:00Z' }
+    ];
+
+    async function stubTdeiRoles(page: Page, roles: string[]) {
+      await page.route('**/tdei-user/project-group-roles/**', route => route.fulfill({
+        json: [{ tdei_project_group_id: PROJECT_GROUP_ID, project_group_name: 'Test PG', roles }]
+      }));
+    }
+
+    async function stubReferralCodes(page: Page, data: object[]) {
+      await page.route(`**/tdei-user/project-group/${PROJECT_GROUP_ID}/referral-codes**`, route => route.fulfill({
+        json: { total_items: data.length, data }
+      }));
+    }
+
+    async function openInvite(page: Page) {
+      await page.goto('/workspace/1/settings/teams');
+      await page.getByRole('button', { name: 'View QR Code' }).first().click();
+      const dialog = page.getByRole('dialog', { name: /invite to field surveyors/i });
+      await expect(dialog).toBeVisible();
+      return dialog;
+    }
+
+    // @test e2e: a POC lead picks an active campaign; expired ones are disabled; picking links it to the team (PUT with campaignId + campaignCode) and the QR switches to the /join invite link
+    test('a POC picks a campaign and the QR becomes the invite link', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+      await stubTdeiRoles(page, ['poc']);
+      await stubReferralCodes(page, referralCodes);
+      const contract = recordContract(page);
+      const puts: unknown[] = [];
+      await page.route('**/workspaces/1/teams/10', (route) => {
+        if (route.request().method() === 'PUT') {
+          puts.push(route.request().postDataJSON());
+          return route.fulfill({ status: 204, body: '' });
+        }
+        return route.fallback();
+      });
+
+      const dialog = await openInvite(page);
+      const picker = dialog.getByLabel('Campaign');
+
+      // Before a campaign: the team-page link, members only.
+      await expect(dialog.getByRole('link', { name: /\/workspace\/1\/teams\/10$/ })).toBeVisible();
+      await expect(dialog.getByText(/works only for people already in the project group/i)).toBeVisible();
+      await expect(picker.locator('option', { hasText: 'Spring drive · Nov 11, 2026 – no end date' })).toBeEnabled();
+      await expect(picker.locator('option', { hasText: 'Old drive' })).toBeDisabled();
+
+      await picker.selectOption(SPRING.id);
+
+      await expect(dialog.getByRole('link', { name: /\/join\/1\?team=10&code=AVI-DNV-AVQC-CA$/ })).toBeVisible();
+      await expect(dialog.getByText(/works only for people already in the project group/i)).toHaveCount(0);
+      expect(puts).toEqual([{ name: 'Field Surveyors', campaignId: SPRING.id, campaignCode: SPRING.code }]);
+      expect(contract.violations()).toEqual([]);
+    });
+
+    test('a rejected campaign link shows why and keeps the QR as it was', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+      await stubTdeiRoles(page, ['poc']);
+      await stubReferralCodes(page, referralCodes);
+      await page.route('**/workspaces/1/teams/10', route => (route.request().method() === 'PUT'
+        ? route.fulfill({ status: 422, json: { detail: 'This campaign is expired or inactive' } })
+        : route.fallback()));
+
+      const dialog = await openInvite(page);
+      await dialog.getByLabel('Campaign').selectOption(SPRING.id);
+
+      await expect(dialog.getByText(/that campaign can't be used/i)).toBeVisible();
+      await expect(dialog.getByRole('link', { name: /\/workspace\/1\/teams\/10$/ })).toBeVisible();
+    });
+
+    // @test e2e: a POC lead with no active campaigns is linked to create one in the TDEI portal
+    test('a POC with no active campaigns is sent to the TDEI portal', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+      await stubTdeiRoles(page, ['poc']);
+      await stubReferralCodes(page, [referralCodes[1]!]);
+
+      const dialog = await openInvite(page);
+
+      await expect(dialog.getByRole('link', { name: /create a campaign in the tdei portal/i }))
+        .toHaveAttribute('href', `https://portal.test/${PROJECT_GROUP_ID}/referralCodes/new`);
+    });
+
+    // @test e2e: a lead who isn't a POC sees the linked campaign's invite QR, or, with none linked, a note to ask a POC and the team-page QR
+    test('a lead who is not a POC sees the linked campaign\'s invite QR', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace, [{ ...teams[0]!, campaign: SPRING }, teams[1]!]);
+      await stubTdeiRoles(page, ['member']);
+
+      const dialog = await openInvite(page);
+
+      await expect(dialog.getByRole('link', { name: /\/join\/1\?team=10&code=AVI-DNV-AVQC-CA$/ })).toBeVisible();
+      await expect(dialog.getByLabel('Campaign')).toHaveCount(0);
+    });
+
+    test('a lead who is not a POC is told to ask one when no campaign is linked', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+      await stubTdeiRoles(page, ['member']);
+
+      const dialog = await openInvite(page);
+
+      await expect(dialog.getByText(/ask a poc of the project group/i)).toBeVisible();
+      await expect(dialog.getByRole('link', { name: /\/workspace\/1\/teams\/10$/ })).toBeVisible();
+      await expect(dialog.getByLabel('Campaign')).toHaveCount(0);
+    });
   });
 });

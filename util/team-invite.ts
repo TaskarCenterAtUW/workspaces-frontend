@@ -20,6 +20,18 @@ export function buildTeamInviteUrl(origin: string, params: TeamInviteParams): st
   return url.toString();
 }
 
+// The link a team's QR encodes. With a linked campaign it is the invite link,
+// which also admits people outside the project group; without one it is the
+// team page, where only project-group members can join.
+// @test unit: teamQrLink uses the /join invite link when the team has a campaign code, and the team page otherwise
+export function teamQrLink(origin: string, workspaceId: number, teamId: number, campaignCode?: string | null): string {
+  if (campaignCode) {
+    return buildTeamInviteUrl(origin, { workspaceId, teamId, code: campaignCode });
+  }
+
+  return new URL(`/workspace/${workspaceId}/teams/${teamId}`, origin).toString();
+}
+
 // Accepts raw Vue Router values (route.params.workspaceId, route.query.team,
 // route.query.code), which may be strings, arrays or missing.
 export function parseTeamInviteParams(
@@ -86,6 +98,44 @@ export function inviteProblemForStatus(status: number | undefined, step: InviteS
     default:
       return 'unavailable';
   }
+}
+
+// "Spring drive · Nov 11, 2026 – no end date", for the campaign picker. Dates
+// are shown in UTC, as TDEI stores them.
+// @test unit: campaignOptionLabel shows the campaign name with its validity dates, "no end date" when open-ended, and marks unusable campaigns
+export function campaignOptionLabel(campaign: {
+  name: string;
+  usable: boolean;
+  validFrom: string | null;
+  validTo: string | null;
+}): string {
+  const from = campaign.validFrom ? formatCampaignDate(campaign.validFrom) : null;
+  const to = campaign.validTo ? formatCampaignDate(campaign.validTo) : 'no end date';
+  const dates = from ? `${from} – ${to}` : (campaign.validTo ? `until ${to}` : to);
+  const label = `${campaign.name} · ${dates}`;
+
+  return campaign.usable ? label : `${label} (expired or inactive)`;
+}
+
+// Where a POC creates a campaign: the project group's referral codes page in
+// the TDEI portal. Null when the portal URL isn't configured.
+// @test unit: campaignPortalUrl points at {portal}/{projectGroupId}/referralCodes/new, and is null without a valid portal URL
+export function campaignPortalUrl(portalUrl: string | undefined, projectGroupId: string): string | null {
+  try {
+    return new URL(`/${encodeURIComponent(projectGroupId)}/referralCodes/new`, portalUrl).toString();
+  }
+  catch {
+    return null;
+  }
+}
+
+function formatCampaignDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) {
+    return value;
+  }
+
+  return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 }
 
 function parsePositiveInt(value: unknown): number | null {
