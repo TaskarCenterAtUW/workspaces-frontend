@@ -19,11 +19,13 @@ interface UseProjectWizardAoiOptions {
 
 export function useProjectWizardAoi(options: UseProjectWizardAoiOptions) {
   const areaImportError = ref('');
+  // What the uploaded file held besides the polygon used (other polygons, holes or features).
+  const areaImportWarning = ref('');
   const isAreaDrawMode = ref(false);
 
   const isAreaStepActive = computed(() => options.currentStep.value === 'area');
   const displayedAoi = computed(() => options.draft.area.aoi);
-  const areaWarningMessage = computed(() => {
+  const areaSizeWarningMessage = computed(() => {
     if (!options.areaStep.value || !options.draft.area.aoi) {
       return '';
     }
@@ -35,6 +37,10 @@ export function useProjectWizardAoi(options: UseProjectWizardAoiOptions) {
       ? options.areaStep.value.content.uploadWarningText
       : '';
   });
+  // The step shows each warning on its own line.
+  const areaWarningMessage = computed(() =>
+    [areaImportWarning.value, areaSizeWarningMessage.value].filter(Boolean).join('\n')
+  );
 
   watch(
     () => options.currentStep.value,
@@ -50,6 +56,7 @@ export function useProjectWizardAoi(options: UseProjectWizardAoiOptions) {
     options.draft.area.aoi = feature;
     options.draft.area.importedFileName = '';
     areaImportError.value = '';
+    areaImportWarning.value = '';
   }
 
   function updateAreaDrawMode(value: boolean) {
@@ -63,6 +70,7 @@ export function useProjectWizardAoi(options: UseProjectWizardAoiOptions) {
     options.draft.area.aoi = null;
     options.draft.area.importedFileName = '';
     areaImportError.value = '';
+    areaImportWarning.value = '';
     isAreaDrawMode.value = true;
   }
 
@@ -70,6 +78,7 @@ export function useProjectWizardAoi(options: UseProjectWizardAoiOptions) {
     options.draft.area.aoi = null;
     options.draft.area.importedFileName = '';
     areaImportError.value = '';
+    areaImportWarning.value = '';
     isAreaDrawMode.value = false;
   }
 
@@ -79,12 +88,15 @@ export function useProjectWizardAoi(options: UseProjectWizardAoiOptions) {
       // We clear first so the UI cannot retain an older polygon if parsing or later resets happen.
       options.draft.area.aoi = null;
       options.draft.area.importedFileName = '';
+      areaImportWarning.value = '';
       const fileContent = await file.text();
-      const { feature } = parseProjectWizardAoiFileContent(fileContent);
+      const { feature, warning } = parseProjectWizardAoiFileContent(fileContent);
 
       options.draft.area.aoi = feature;
       options.draft.area.importedFileName = file.name;
       areaImportError.value = '';
+      // Parts of the file were left out, but the upload worked: a warning, not an error.
+      areaImportWarning.value = warning ?? '';
       isAreaDrawMode.value = false;
     }
     catch (error) {
