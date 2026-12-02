@@ -39,12 +39,12 @@
             >
               {{ section.label }}
               <app-icon
-                v-if="section.id === 'imagery' && imageryError"
+                v-if="sectionHasError(section.id)"
                 variant="error"
                 size="16"
                 no-margin
                 class="project-edit-nav-item-error-icon"
-                aria-label="Imagery has an error"
+                :aria-label="`${section.label} has an error`"
               />
             </button>
           </nav>
@@ -56,6 +56,14 @@
               role="alert"
             >
               Imagery error is blocking save. Go to the Imagery tab to fix it.
+            </p>
+            <p
+              v-if="descriptionError || instructionsError"
+              class="project-edit-save-warning"
+              role="alert"
+            >
+              {{ descriptionError ? 'Project description' : 'Instructions' }} is too long and is blocking save.
+              Go to the {{ descriptionError ? 'Project details' : 'Instructions' }} tab to fix it.
             </p>
 
             <div class="project-edit-sidebar-footer-actions">
@@ -131,8 +139,19 @@
                   id="project-edit-description"
                   v-model="form.description"
                   class="form-control project-edit-textarea"
+                  :class="{ 'is-invalid': descriptionError }"
+                  :aria-describedby="descriptionError ? 'project-edit-description-error' : undefined"
+                  :aria-invalid="Boolean(descriptionError)"
                   rows="11"
                 />
+                <p
+                  v-if="descriptionError"
+                  id="project-edit-description-error"
+                  class="project-edit-field-error"
+                  role="alert"
+                >
+                  {{ descriptionError }}
+                </p>
               </div>
             </section>
 
@@ -149,6 +168,13 @@
                   v-model="form.instructions"
                 />
               </client-only>
+              <p
+                v-if="instructionsError"
+                class="project-edit-field-error"
+                role="alert"
+              >
+                {{ instructionsError }}
+              </p>
             </section>
 
             <section
@@ -498,6 +524,7 @@ import { useProjectEditActions } from '~/composables/useProjectEditActions';
 import { useProjectEditMembers } from '~/composables/useProjectEditMembers';
 import { tdeiUserClient, workspaceProjectsClient } from '~/services/index';
 import { resolveHttpErrorMessage } from '~/services/http';
+import { projectTextLengthError } from '~/util/project-text';
 import { validateProjectCustomImagery } from '~/services/project-custom-imagery';
 
 import type {
@@ -647,10 +674,15 @@ const configurationLocked = computed(() =>
   project.value.taskCount > 0 || project.value.status !== 'draft',
 );
 
+const descriptionError = computed(() => projectTextLengthError(form.description));
+const instructionsError = computed(() => projectTextLengthError(form.instructions));
+
 const canSave = computed(() =>
   !saving.value
   && !imageryValidating.value
   && !imageryError.value
+  && !descriptionError.value
+  && !instructionsError.value
   && saveableDirty.value
   && leadMemberCount.value > 0,
 );
@@ -744,6 +776,15 @@ onBeforeUnmount(() => {
   }
   imageryValidationRequestId.value += 1;
 });
+
+function sectionHasError(sectionId: ProjectEditSectionId) {
+  switch (sectionId) {
+    case 'details': return Boolean(descriptionError.value);
+    case 'instructions': return Boolean(instructionsError.value);
+    case 'imagery': return Boolean(imageryError.value);
+    default: return false;
+  }
+}
 
 async function openSection(sectionId: ProjectEditSectionId) {
   await navigateTo({
