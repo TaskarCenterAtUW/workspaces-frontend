@@ -261,7 +261,7 @@ export interface ProjectWizardCreatePayload {
   aoi: Polygon;
   custom_imagery: ProjectWizardCustomImagery | null;
   description: string | null;
-  instructions: string;
+  instructions: string | null;
   lock_timeout_hours: number;
   name: string;
   review_required: boolean;

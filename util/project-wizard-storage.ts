@@ -3,6 +3,7 @@
 // @test unit: rejects non-objects, an unknown currentStep, and a createdProject with blank projectId/projectName or a status other than "draft"
 // @test unit: rejects a draft missing a section, or with wrong-typed fields in details, area, settings or review
 // @test unit: accepts an AOI that is a Polygon Feature with numeric positions and null or object properties; rejects other geometry types and non-numeric coordinates
+// @test unit: rejects an AOI polygon without a ring, or with a ring that isn't closed (first position ≠ last) or has fewer than 4 positions
 // @test unit: rejects lockTimeoutHours that is zero, negative or non-finite, and role assignments with a role outside lead/validator/contributor or a missing userId/email/displayName
 
 import { PROJECT_WIZARD_STEPS } from '~/services/project-wizard-definitions';
@@ -30,12 +31,22 @@ function isPosition(value: unknown) {
     && value.every(coordinate => typeof coordinate === 'number' && Number.isFinite(coordinate));
 }
 
+// A GeoJSON linear ring: at least 4 positions, the last repeating the first.
+const MINIMUM_RING_POSITIONS = 4;
+
 function isLinearRing(value: unknown) {
-  return Array.isArray(value) && value.every(isPosition);
+  if (!Array.isArray(value) || value.length < MINIMUM_RING_POSITIONS || !value.every(isPosition)) {
+    return false;
+  }
+
+  const first: number[] = value[0];
+  const last: number[] = value[value.length - 1];
+
+  return first.length === last.length && first.every((coordinate, index) => coordinate === last[index]);
 }
 
 function isPolygonCoordinates(value: unknown) {
-  return Array.isArray(value) && value.every(isLinearRing);
+  return Array.isArray(value) && value.length > 0 && value.every(isLinearRing);
 }
 
 function isAreaFeature(value: unknown) {

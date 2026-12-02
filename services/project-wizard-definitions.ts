@@ -3,7 +3,7 @@
 // @test unit: getProjectWizardStepDefinition returns each step's definition with a non-empty title, and throws for an unknown step id
 // @test unit: createDefaultProjectWizardDraft returns blank details, no AOI, empty instructions, review not required, a 2-hour lock timeout, no role assignments and an unacknowledged review
 // @test unit: createDefaultProjectWizardDraft returns a fresh object each call, so mutating one draft doesn't affect the next
-// @test unit: importing the module throws a descriptive error when the step config isn't an array, or a step has an unknown id or a blank title
+// @test unit: importing the module throws a descriptive error when the step config isn't an array, a step isn't an object or has an unknown id or a blank title, or the four steps (details, area, settings, review) don't each appear exactly once
 
 import stepConfig from '~/data/project-wizard-step-config.json';
 
@@ -20,7 +20,9 @@ function parseStepDefinitions(steps: unknown): ProjectWizardStepDefinition[] {
     throw new Error('project-wizard-step-config: "steps" must be an array.');
   }
 
-  return steps.map((entry: unknown, index: number) => {
+  const seenStepIds = new Set<ProjectWizardStepId>();
+
+  const definitions = steps.map((entry: unknown, index: number) => {
     if (entry === null || typeof entry !== 'object') {
       throw new Error(`project-wizard-step-config: step[${index}] must be an object.`);
     }
@@ -37,8 +39,26 @@ function parseStepDefinitions(steps: unknown): ProjectWizardStepDefinition[] {
       throw new Error(`project-wizard-step-config: step[${index}] (${String(item.step)}) must have a non-empty "title".`);
     }
 
+    const stepId = item.step as ProjectWizardStepId;
+
+    if (seenStepIds.has(stepId)) {
+      throw new Error(`project-wizard-step-config: step[${index}] repeats "${stepId}"; each step must appear exactly once.`);
+    }
+
+    seenStepIds.add(stepId);
+
     return item as unknown as ProjectWizardStepDefinition;
   });
+
+  const missingStepIds = VALID_STEP_IDS.filter(stepId => !seenStepIds.has(stepId));
+
+  if (missingStepIds.length > 0) {
+    throw new Error(
+      `project-wizard-step-config: every step must appear exactly once; missing [${missingStepIds.join(', ')}].`
+    );
+  }
+
+  return definitions;
 }
 
 const STEP_DEFINITIONS = parseStepDefinitions(stepConfig.steps);
