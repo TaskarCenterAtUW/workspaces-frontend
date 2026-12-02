@@ -134,7 +134,18 @@ export function startTdeiSsoLogin(returnTo: string = '/dashboard'): void {
   window.location.assign(redirectUrl);
 }
 
-export function startTdeiSsoLogout(): void {
+// returnTo is for "Switch account": the next sign-in (from /signin) comes back
+// to that page. A plain logout clears any leftover route so the next sign-in
+// doesn't jump to a page from an abandoned earlier attempt.
+// @test unit: startTdeiSsoLogout with a returnTo keeps it for the next sign-in; without one it clears any stored route
+export function startTdeiSsoLogout(returnTo?: string): void {
+  if (returnTo) {
+    writeStoredReturnTo(safeReturnTo(returnTo));
+  }
+  else {
+    clearStoredReturnTo();
+  }
+
   const logoutUrl = tdeiApiEndpoint('sso-logout');
   logoutUrl.searchParams.set('redirect_uri', callbackUrl('/logout/callback'));
 

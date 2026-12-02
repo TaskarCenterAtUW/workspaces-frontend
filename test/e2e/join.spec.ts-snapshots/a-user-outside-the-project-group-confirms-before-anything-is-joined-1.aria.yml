@@ -1,0 +1,18 @@
+- text: 
+- heading "You've been invited to join a team" [level=1]
+- term: Team
+- definition: Team A
+- term: Workspace
+- definition: Seattle Sidewalks
+- term: Project group
+- definition: City of Seattle
+- paragraph:
+  - text: Joining also adds you to the project group
+  - strong: City of Seattle
+  - text: .
+- button " Join Team"
+- paragraph:
+  - text: Signed in as
+  - strong: tester@example.com
+  - text: .
+  - button "Not you? Switch account"

@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { buildTeamInviteUrl, parseTeamInviteParams } from '~/util/team-invite';
+import {
+  buildScoutRouteLink,
+  buildTeamInviteUrl,
+  inviteProblemForStatus,
+  isMobileDevice,
+  parseTeamInviteParams
+} from '~/util/team-invite';
 
 // Generated from the @test outlines in util/team-invite.ts.
 describe('buildTeamInviteUrl', () => {
@@ -57,5 +63,56 @@ describe('parseTeamInviteParams', () => {
     ['repeated code param', '1', '2', ['A', 'B']]
   ])('returns null for %s', (_label, workspaceId, team, code) => {
     expect(parseTeamInviteParams(workspaceId, team, code)).toBeNull();
+  });
+});
+
+describe('isMobileDevice', () => {
+  const ua = {
+    android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36',
+    iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+    mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15',
+    windows: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36'
+  };
+
+  it('is true for Android and iPhone', () => {
+    expect(isMobileDevice(ua.android)).toBe(true);
+    expect(isMobileDevice(ua.iphone)).toBe(true);
+  });
+
+  it('is true for iPadOS, which reports a Mac user agent with touch', () => {
+    expect(isMobileDevice(ua.mac, 5)).toBe(true);
+  });
+
+  it('is false for desktop browsers', () => {
+    expect(isMobileDevice(ua.mac, 0)).toBe(false);
+    expect(isMobileDevice(ua.windows, 10)).toBe(false);
+  });
+});
+
+describe('buildScoutRouteLink', () => {
+  it('fills {workspaceId} into the configured template', () => {
+    expect(buildScoutRouteLink('scoutroute://workspace/{workspaceId}?from=invite', 123))
+      .toBe('scoutroute://workspace/123?from=invite');
+  });
+
+  it('returns null when no template is configured', () => {
+    expect(buildScoutRouteLink(undefined, 1)).toBeNull();
+    expect(buildScoutRouteLink('', 1)).toBeNull();
+    expect(buildScoutRouteLink('   ', 1)).toBeNull();
+  });
+});
+
+describe('inviteProblemForStatus', () => {
+  it.each([
+    [404, 'not-found'],
+    [410, 'expired'],
+    [400, 'invalid'],
+    [403, 'invalid'],
+    [422, 'invalid'],
+    [500, 'unavailable'],
+    [503, 'unavailable'],
+    [undefined, 'unavailable']
+  ])('maps %s to %s', (status, expected) => {
+    expect(inviteProblemForStatus(status)).toBe(expected);
   });
 });

@@ -3,7 +3,8 @@ import {
   consumeSsoReturnTo,
   getStoredSsoReturnTo,
   prepareTdeiSsoLogin,
-  SSO_RETURN_TO_TTL_MS
+  SSO_RETURN_TO_TTL_MS,
+  startTdeiSsoLogout
 } from '~/services/sso';
 
 // Generated from the @test outlines in services/sso.ts.
@@ -56,6 +57,29 @@ describe('SSO return route', () => {
     localStorage.setItem(KEY, 'not json');
 
     expect(getStoredSsoReturnTo()).toBe('/dashboard');
+  });
+
+  describe('startTdeiSsoLogout', () => {
+    beforeEach(() => {
+      vi.spyOn(window.location, 'assign').mockImplementation(() => {});
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('keeps a returnTo for the next sign-in (Switch account)', () => {
+      startTdeiSsoLogout('/join/1?team=2&code=C');
+
+      expect(getStoredSsoReturnTo()).toBe('/join/1?team=2&code=C');
+    });
+
+    it('clears a leftover route on a plain logout', () => {
+      prepareTdeiSsoLogin('/workspace/1');
+      startTdeiSsoLogout();
+
+      expect(getStoredSsoReturnTo()).toBe('/dashboard');
+    });
   });
 
   it('honors a route saved in sessionStorage by an older build', () => {

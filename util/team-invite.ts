@@ -38,6 +38,48 @@ export function parseTeamInviteParams(
   return { workspaceId: parsedWorkspaceId, teamId: parsedTeamId, code: parsedCode };
 }
 
+// @test unit: isMobileDevice is true for Android/iPhone/iPad user agents (including iPadOS reporting as Macintosh with touch) and false for desktop browsers
+export function isMobileDevice(userAgent: string, maxTouchPoints: number = 0): boolean {
+  if (/Android|iPhone|iPad|iPod|Mobile/i.test(userAgent)) {
+    return true;
+  }
+
+  // iPadOS Safari reports a desktop Mac user agent; touch support gives it away.
+  return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
+}
+
+// The AVIV ScoutRoute deep link, e.g. "scoutroute://workspace/{workspaceId}".
+// The format is still to be agreed with the app team, so it comes from config;
+// empty means "not configured" and the page offers the browser instead.
+// @test unit: buildScoutRouteLink fills {workspaceId} into the configured template, and returns null when no template is configured
+export function buildScoutRouteLink(template: string | undefined, workspaceId: number): string | null {
+  if (!template?.trim()) {
+    return null;
+  }
+
+  return template.trim().replaceAll('{workspaceId}', encodeURIComponent(String(workspaceId)));
+}
+
+export type InviteProblem = 'invalid' | 'expired' | 'not-found' | 'unavailable';
+
+// Maps an invite/join HTTP status to what the participant is told.
+// PROVISIONAL until the backend fixes its error codes.
+// @test unit: inviteProblemForStatus maps 404 to not-found, 410 to expired, 400/403/422 to invalid, and anything else (including no status) to unavailable
+export function inviteProblemForStatus(status: number | undefined): InviteProblem {
+  switch (status) {
+    case 404:
+      return 'not-found';
+    case 410:
+      return 'expired';
+    case 400:
+    case 403:
+    case 422:
+      return 'invalid';
+    default:
+      return 'unavailable';
+  }
+}
+
 function parsePositiveInt(value: unknown): number | null {
   if (typeof value !== 'string' || !/^[1-9]\d*$/.test(value)) {
     return null;
