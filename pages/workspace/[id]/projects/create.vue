@@ -61,6 +61,7 @@
                 <project-wizard-steps-project-details-step
                   v-if="detailsStep"
                   :step="detailsStep"
+                  :description-error="descriptionError"
                   :details="draft.details"
                   :imagery-error="imageryError"
                   :imagery-validating="imageryValidating"
@@ -89,6 +90,7 @@
                   v-else-if="settingsStep"
                   :step="settingsStep"
                   :instructions="draft.settings.instructions"
+                  :instructions-error="instructionsError"
                   :lock-timeout-hours="draft.settings.lockTimeoutHours"
                   :review-required="draft.settings.reviewRequired"
                   :selected-validators="selectedValidators"
@@ -194,6 +196,7 @@
 <script setup lang="ts">
 import { projectWizardClient, tdeiUserClient } from '~/services/index';
 import { resolveHttpErrorMessage } from '~/services/http';
+import { projectTextLengthError } from '~/util/project-text';
 import { validateProjectCustomImagery } from '~/services/project-custom-imagery';
 import { calculateProjectWizardAoiAreaSquareKilometers } from '~/services/project-wizard-aoi';
 import { buildProjectWizardReviewSummary } from '~/services/project-wizard-review';
@@ -338,12 +341,18 @@ const reviewSummary = computed(() =>
   )
 );
 
+const descriptionError = computed(() => projectTextLengthError(draft.details.description));
+const instructionsError = computed(() => projectTextLengthError(draft.settings.instructions));
+
 const detailsStepComplete = computed(() =>
   draft.details.name.trim().length > 0
   && nameAvailabilityStatus.value === 'available'
   && !imageryValidating.value
-  && !imageryError.value,
+  && !imageryError.value
+  && !descriptionError.value,
 );
+
+const settingsStepComplete = computed(() => !instructionsError.value);
 
 const areaStepComplete = computed(() => Boolean(draft.area.aoi));
 
@@ -353,11 +362,17 @@ const canProceed = computed(() => {
       return draft.details.name.trim().length > 0
         && nameAvailabilityStatus.value === 'available'
         && !imageryValidating.value
-        && !imageryError.value;
+        && !imageryError.value
+        && !descriptionError.value;
     case 'area':
       return Boolean(draft.area.aoi);
+    case 'settings':
+      return settingsStepComplete.value;
     case 'review':
-      return !createdProject.value && detailsStepComplete.value && areaStepComplete.value;
+      return !createdProject.value
+        && detailsStepComplete.value
+        && areaStepComplete.value
+        && settingsStepComplete.value;
     default:
       return true;
   }
@@ -613,7 +628,7 @@ async function onSelectStep(step: ProjectWizardStepId) {
     return;
   }
 
-  if (step === 'review' && (!detailsStepComplete.value || !areaStepComplete.value)) {
+  if (step === 'review' && (!detailsStepComplete.value || !areaStepComplete.value || !settingsStepComplete.value)) {
     return;
   }
 
