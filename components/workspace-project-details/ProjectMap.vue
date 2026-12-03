@@ -1,3 +1,32 @@
+<!--
+  Test outline → generated in test/unit/components/WorkspaceProjectDetailsProjectMap.test.ts and test/e2e/project-map.spec.ts
+  @test unit: on mount, creates the map inside the "Project tasks map" region, centred on [-122.3321, 47.6062] at zoom 9 with its controls bottom-right, and adds no sources, layers or lock markers until the map has loaded
+  @test unit: until the map has finished loading, a spinner shows and the map surface is hidden
+  @test unit: when the map can't be created (e.g. no WebGL2) or fails to load (reports an error before its style has loaded), shows "The map could not be loaded." in its place, with no legend
+  @test unit: an error once the map's style has loaded (e.g. a tile failing) doesn't stop the map loading, and one after it has loaded doesn't replace it
+  @test unit: the "Task legend" lists Ready for mapping (#fde9aa), Ready for validation (#a8d8f8), More mapping required (#f8be90) and Completed (#aae8cd) with those swatch colours, then Locked; it shows when there is an AOI, a task, or a task grid with features, and is hidden when there are none
+  @test unit: once loaded, adds GeoJSON sources for the AOI, its outline, the tasks and the task grid, and layers bottom to top: AOI fill, grid fill (polygons only), grid lines, task fill, task outline, dashed AOI outline, small-task outlines (smallTask cells only), so the grey grid lines never cover a task's outline
+  @test unit: each task is filled with its status's legend colour (Ready for mapping's when missing or unknown) at 0.45 opacity inside a 1.5px outline of a darker shade (#d0b24f, #5f98cc, #d08f57, #69b28d in legend order); the selected task fills at 0.9 inside a 4.5px #2f3661 outline
+  @test unit: every grid feature gets a 2px #6f7c99 line; grid cells marked smallTask are filled red (#e05b5b, 0.7 opacity) inside a 6px #d83b3b outline, or green (#69b28d) inside #347c5b when also smallTaskKept; other cells are pale yellow (#fde9aa) at 0.4
+  @test unit: the AOI source gets the AOI, and the outline source one MultiLineString of all its rings (every polygon's, for a MultiPolygon) minus rings under 2 positions, or no feature when none remain; with no AOI both get an empty FeatureCollection
+  @test unit: the AOI fill is 0.3 opaque while nothing covers it and 0.08 once a task with geometry or a grid feature is shown
+  @test unit: the task source gets one feature per task that has geometry, carrying its id, status and whether it is selected, with the selected task last so it draws on top; the grid source gets taskGrid, or an empty FeatureCollection when it is null
+  @test unit: once loaded, fits the view (64px padding, maxZoom 14) to the tasks, else the task grid (its polygon and line features; other geometry ignored), else the AOI, skipping non-numeric positions and treating data with no usable position as absent; with nothing to fit it eases to the default centre at zoom 9
+  @test unit: while the map container has zero width or height nothing is fitted; the first resize after load that gives it a size fits the data, and later resizes only resize the map, even when there was nothing to fit (no easing back to the default centre)
+  @test unit: after load, an AOI with a different outline, or tasks or a task grid whose outlines changed (one added, removed or moved), updates the sources and re-fits the view; values that arrive before the map loads are drawn once it does
+  @test unit: a reload that changes no outline (e.g. the task list refreshed after an unlock, or the same AOI fetched again) updates the sources but leaves the view where it was
+  @test unit: changing only selectedTaskId re-sends only the tasks, with the newly selected one last, and leaves the view where it was when that task is at least partly in view; a task entirely outside the view (e.g. picked from the Tasks list) is fitted into view on its own (64px padding, maxZoom 14), not with all the tasks
+  @test unit: clicking a task's fill or outline emits select-task with that feature's id, and a feature without a non-empty string id emits nothing; hovering a task shows the pointer cursor and leaving it resets the cursor
+  @test unit: each locked task with usable geometry gets a "Locked task #<number>" button marker at the centre of its bounding box, which emits select-task with the task's id when clicked; the markers are rebuilt only when the locked tasks change (a task that unlocks loses its marker, a newly locked one gains one), so a selection change or a reload with the same locks leaves them in place and a marker activated from the keyboard keeps focus
+  @test unit: focusSmallTask(task) fits the view to that task (96px padding, maxZoom 18), and does nothing before the map has been created or when the geometry has no coordinates
+  @test unit: unmounting removes the lock markers, stops observing resizes and removes the map, and nothing is drawn or fitted afterwards, even if the map loaded moments before; if it happens before the map has been created or has loaded, that map is removed and no observer, layers or markers are set up, without an error
+  @test e2e: on a project page with tasks, the map loads with the "Task legend", each saved task's status-coloured outline, and a "Locked task #<number>" button on each locked task
+  @test e2e: clicking a task's polygon on the map opens the "Selected task actions" bar for that task and highlights the task, leaving the view where it was
+  @test e2e: clicking a "Locked task #<number>" button opens the "Selected task actions" bar for that task
+  @test e2e: a "Locked task #<number>" button activated from the keyboard selects its task and keeps focus
+  @test e2e: picking a task from the Tasks list that is outside the map's view brings that task, not every task, into view
+  @test e2e: when the browser can't create the map (no WebGL2), "The map could not be loaded." shows in its place with no legend, and the Tasks list still selects tasks
+-->
 <template>
   <!--
     - Renders the Area of Interest (AOI) as a semi-transparent fill with a dashed outline.
