@@ -216,7 +216,7 @@ const showLegend = computed(() =>
   !mapLoadFailed.value
   && (Boolean(props.aoi)
     || props.tasks.length > 0
-    || Boolean(props.taskGrid?.features.length)),
+    || Boolean(props.taskGrid?.features.length))
 );
 
 const taskFeatureCollection = computed<FeatureCollection<Polygon>>(() => {
@@ -268,7 +268,7 @@ const lockedTaskMarkersData = computed(() =>
           }
         : null;
     })
-    .filter((item): item is { id: string; taskNumber: number; center: [number, number] } => item !== null),
+    .filter((item): item is { id: string; taskNumber: number; center: [number, number] } => item !== null)
 );
 
 /**
@@ -396,7 +396,7 @@ watch(
 
     (detailMap.getSource(TASK_SOURCE_ID) as GeoJSONSource | undefined)?.setData(taskFeatureCollection.value);
     showSelectedTask();
-  },
+  }
 );
 
 /**
@@ -449,7 +449,7 @@ function getDataOutlines(): string {
   return JSON.stringify([
     props.aoi?.geometry ?? null,
     props.tasks.map(task => task.geometry ?? null),
-    props.taskGrid?.features.map(feature => feature.geometry) ?? null,
+    props.taskGrid?.features.map(feature => feature.geometry) ?? null
   ]);
 }
 
@@ -707,7 +707,7 @@ function showSelectedTask() {
     padding: resolvePadding(),
     duration: 500,
     maxZoom: 14,
-    essential: true,
+    essential: true
   });
 }
 
