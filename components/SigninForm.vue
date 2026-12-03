@@ -1,7 +1,11 @@
 <!--
-  Test outline → generated in test/e2e/signin.spec.ts
+  Test outline → generated in test/unit/components/SigninForm.test.ts and test/e2e/signin.spec.ts
   @test e2e: an unauthenticated user starts TDEI SSO from the TDEI Login button
   @test e2e: registration and password recovery link back to the configured TDEI Portal pages
+  @test unit: shows the "Welcome!" heading, "Sign in with your TDEI account." and an enabled "TDEI Login" button, with no username or password fields and no Sign In button
+  @test unit: clicking "TDEI Login" disables it, relabels it "Redirecting...", and starts TDEI single sign-on set to return to /dashboard, or to the full path of the page the sign-in guard remembered when there is one
+  @test unit: when the browser restores the sign-in page from its back-forward cache (e.g. the user pressed Back on TDEI's login page), "TDEI Login" is enabled and reads "TDEI Login" again
+  @test unit: in the "TDEI account" navigation, "Register Now" and "Forgot Password?" link to /register and /ForgotPassword on VITE_TDEI_PORTAL_URL; if that setting is missing or not an absolute URL, the card still renders and both links have an empty href
 -->
 <template>
   <div class="signin-card card">
