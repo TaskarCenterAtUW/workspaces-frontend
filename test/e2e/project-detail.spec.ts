@@ -1897,6 +1897,36 @@ test.describe('project page load failures', () => {
     });
   }
 
+  // A task that doesn't exist: the API answers 404 to it as an id, and no task in the project has
+  // that number.
+  for (const opened of ['directly', 'from the project page'] as const) {
+    test(`a task that doesn't exist shows "Task not found" when its editor is opened ${opened}`, async ({ page }) => {
+      const api = await stubProjectApi(page, {
+        workspaceRole: 'contributor',
+        tasks: [taskResponse(1), taskResponse(7, { lock: lockBy(USER_ID, 'Tester') })]
+      });
+      let taskNumber: number;
+
+      if (opened === 'directly') {
+        taskNumber = 99;
+        await page.goto(`${PROJECT_PATH}/tasks/${taskNumber}/editor`);
+      }
+      else {
+        taskNumber = 7;
+        await openProject(page, api, '?tab=tasks');
+        await selectTask(page, taskNumber);
+        // Meanwhile, the task is deleted.
+        api.tasks = api.tasks.filter(task => task.task_number !== taskNumber);
+        await barAction(page).click();
+      }
+
+      await expect(errorHeading(page, 'Task not found')).toBeVisible();
+      await expect(page.getByRole('alert')).toContainText('This task does not exist or has been deleted.');
+      await expect(page.getByRole('link', { name: 'View my workspaces' })).toBeVisible();
+      await expect(page).toHaveURL(editorUrl(taskNumber));
+    });
+  }
+
   // The edit page's own loads (its outline), opened from the project page ("Edit project"): Nuxt
   // shows a non-fatal error thrown in a page's setup only during the app's first load.
   const editPageFailures = [
