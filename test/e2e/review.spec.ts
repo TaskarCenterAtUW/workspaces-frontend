@@ -468,7 +468,6 @@ test.describe('workspace review', () => {
   test('clicking edit opens the editor with a map-view hash in the URL', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubReviewApis(page);
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
     // The editor page itself will fetch the workspace; stub already covers it.
 
     await page.goto('/workspace/1/review');
@@ -521,7 +520,6 @@ test.describe('workspace review', () => {
   test('selecting Rapid 3 opens that editor at the reviewed location', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubReviewApis(page);
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
 
     await page.goto('/workspace/1/review');
 
@@ -554,7 +552,6 @@ test.describe('workspace review', () => {
   test('editing a pathways workspace opens Rapid 3, as from the dashboard', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubReviewApis(page, { workspace: { ...reviewWorkspace, type: 'pathways' } });
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
 
     await page.goto('/workspace/1/review');
 
@@ -579,7 +576,6 @@ test.describe('workspace review', () => {
     await seedAuthenticatedSession(page);
 
     await stubReviewApis(page);
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
 
     // Initial refresh is awaited before the page mounts. Gate the diff request
     // after selection to exercise the actual map loading overlay.
@@ -1087,7 +1083,6 @@ test.describe('workspace review', () => {
     };
     await seedAuthenticatedSession(page);
     await stubReviewApis(page, { fixmes: [fixme] });
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
     // The element is fetched to draw it.
     const elementRequest = page.waitForRequest('**/osm/api/0.6/node/5.json');
     await page.route('**/osm/api/0.6/node/5.json', route => route.fulfill({
@@ -1303,7 +1298,6 @@ test.describe('workspace review', () => {
     await page.route('**/workspaces/1/changesets/*/adiff', route =>
       route.fulfill({ json: { actions: [] } })
     );
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
     await page.route('**/osm/api/0.6/changeset/4242.json**', route =>
       route.fulfill({ json: { changeset: { ...changesets.changesets[0], comments } } })
     );
