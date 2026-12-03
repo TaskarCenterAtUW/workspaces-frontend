@@ -191,6 +191,52 @@ describe('ProjectGroupPicker', () => {
       await press(wrapper, 'Escape');
       expect(input(wrapper).value).toBe('Eastside Trails');
     });
+
+    it('selects and shows the first option when the parent sets a group that is not among the options', async () => {
+      const wrapper = await mountPicker();
+
+      await wrapper.setProps({ modelValue: OTHER.tdei_project_group_id });
+      await nextTick();
+
+      expect(wrapper.emitted('update:modelValue')).toEqual([[PUGET_SOUND.tdei_project_group_id]]);
+      expect(input(wrapper).value).toBe('Puget Sound');
+    });
+
+    it('shows the first option, not the saved name, of a group the parent sets that is not among the options', async () => {
+      const wrapper = await mountPicker({ rememberSelection: true });
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ id: OTHER.tdei_project_group_id, name: 'Other Group' }));
+
+      await wrapper.setProps({ modelValue: OTHER.tdei_project_group_id });
+      await nextTick();
+
+      expect(wrapper.emitted('update:modelValue')).toEqual([[PUGET_SOUND.tdei_project_group_id]]);
+      expect(input(wrapper).value).toBe('Puget Sound');
+      expect(savedSelection()).toEqual({ id: PUGET_SOUND.tdei_project_group_id, name: 'Puget Sound' });
+    });
+
+    it('selects and shows the first option when the parent clears the selection', async () => {
+      const wrapper = await mountPicker();
+
+      await wrapper.setProps({ modelValue: null });
+      await nextTick();
+
+      expect(wrapper.emitted('update:modelValue')).toEqual([[PUGET_SOUND.tdei_project_group_id]]);
+      expect(input(wrapper).value).toBe('Puget Sound');
+    });
+
+    it('selects the first option at once when the parent sets an unlisted group while the list is open, and shows it once the list closes', async () => {
+      const wrapper = await mountPicker();
+      await focusInput(wrapper);
+      await wrapper.get('input').setValue('eas');
+
+      await wrapper.setProps({ modelValue: OTHER.tdei_project_group_id });
+      await nextTick();
+      expect(wrapper.emitted('update:modelValue')).toEqual([[PUGET_SOUND.tdei_project_group_id]]);
+      expect(input(wrapper).value).toBe('eas');
+
+      await press(wrapper, 'Escape');
+      expect(input(wrapper).value).toBe('Puget Sound');
+    });
   });
 
   describe('opening the list', () => {
