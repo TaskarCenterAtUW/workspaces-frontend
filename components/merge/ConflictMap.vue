@@ -3,6 +3,7 @@
   @test unit: shows a legend over the map naming side A (red) and side B (blue)
   @test unit: on mount, loads maplibre and creates a map in its container with the Bing imagery style and a zoom-only navigation control (no compass) at the top right, resizing it whenever the container resizes; on unmount, stops watching the container and removes the map
   @test unit: if unmounted before maplibre finishes loading, creates no map
+  @test unit: if the map can't be created (the browser has no WebGL2), shows "The map could not be loaded." in its place, without the legend, and logs why; it adds no control and watches no resizes, a conflict selected then draws nothing, and getLatLonZoom() returns undefined
   @test unit: when the map loads, adds a GeoJSON source per side ("conflict-a", "conflict-b"), each with a 3 px line layer for LineStrings and an 8 px white-ringed circle layer for Points, #dc3545 for A and #0d6efd for B, then draws the selected conflict
   @test unit: a selection made, changed or cleared before the map loads is kept: the latest one is drawn on load, and nothing if it was cleared
   @test unit: a node conflict draws A's and B's positions as points and fits the view to both (padding 80, max zoom 18); the first fit jumps without animating, later fits animate
@@ -12,9 +13,11 @@
   @test unit: selecting another conflict replaces both sides' drawings and fits the view to it, except that a conflict with nothing drawable empties both sides and leaves the view where it was; clearing the selection empties both sides
   @test unit: getLatLonZoom() returns undefined before the map exists, after unmount, and until a conflict has been fitted (conflicts with nothing drawable don't count), then the map's current { lat, lon, zoom }
   @test e2e: after a merge with a conflict, "Inspect in Editor" then "Open Editor" opens workspace A's editor with a #map= hash centered between the conflict's A and B positions, and committing the merge opens the merged workspace's editor at that same view
+  @test e2e: in a browser without WebGL2, the map's place says "The map could not be loaded." and the rest of the conflicts page keeps working: the conflict can be resolved and the merge committed
 -->
 <template>
   <div
+    v-if="!mapFailed"
     ref="mapContainer"
     class="conflict-map"
   >
@@ -22,6 +25,17 @@
       <span><i class="legend-swatch legend-a" />A</span>
       <span><i class="legend-swatch legend-b" />B</span>
     </div>
+  </div>
+  <div
+    v-else
+    class="conflict-map conflict-map-failed"
+    aria-live="polite"
+  >
+    <app-icon
+      variant="error_outline"
+      size="48"
+    />
+    <div>The map could not be loaded.</div>
   </div>
 </template>
 
@@ -78,6 +92,9 @@ const geometry = computed(() => {
 
 const mapContainer = useTemplateRef<HTMLDivElement>('mapContainer');
 
+// Set when MapLibre can't create the map, e.g. in a browser without WebGL2.
+const mapFailed = ref(false);
+
 let map: maplibregl.Map | undefined;
 let positioned = false;
 let resizeObserver: ResizeObserver | undefined;
@@ -104,10 +121,18 @@ onMounted(async () => {
     return;
   }
 
-  map = new maplibre.Map({
-    container: mapContainer.value,
-    style: bingImageryStyle()
-  });
+  try {
+    map = new maplibre.Map({
+      container: mapContainer.value,
+      style: bingImageryStyle()
+    });
+  }
+  catch (error: unknown) {
+    // Without WebGL2 there is no map, but the rest of the page still works.
+    console.error('Could not create the merge conflict map.', error);
+    mapFailed.value = true;
+    return;
+  }
 
   map.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-right');
 
@@ -298,6 +323,8 @@ function buildFeatureCollection(element: OsmElement): FeatureCollection {
 </script>
 
 <style scoped lang="scss">
+@import "~/assets/scss/theme.scss";
+
 .conflict-map {
   position: relative;
   width: 100%;
@@ -336,5 +363,16 @@ function buildFeatureCollection(element: OsmElement): FeatureCollection {
   .legend-b {
     background-color: #0d6efd;
   }
+}
+
+// Shown in the map's place, as the review map shows its failure.
+.conflict-map-failed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background-color: $gray-200;
+  color: $gray-600;
+  text-align: center;
 }
 </style>

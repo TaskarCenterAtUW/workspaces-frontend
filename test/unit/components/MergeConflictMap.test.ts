@@ -20,7 +20,9 @@ const fakes = vi.hoisted(() => {
 
   const state = {
     maps: [] as FakeMap[],
-    controls: [] as FakeNavigationControl[]
+    controls: [] as FakeNavigationControl[],
+    // Thrown by `new Map()`, as MapLibre throws in a browser without WebGL2.
+    mapCreationError: undefined as Error | undefined
   };
 
   class FakeMap {
@@ -47,6 +49,10 @@ const fakes = vi.hoisted(() => {
     });
 
     constructor(readonly options: { container: HTMLElement; style: unknown }) {
+      if (state.mapCreationError) {
+        throw state.mapCreationError;
+      }
+
       state.maps.push(this);
     }
 
@@ -205,6 +211,7 @@ async function loadedMap(props: Props = {}) {
 beforeEach(() => {
   fakes.state.maps.length = 0;
   fakes.state.controls.length = 0;
+  fakes.state.mapCreationError = undefined;
   resizeObservers.length = 0;
   vi.stubGlobal('ResizeObserver', FakeResizeObserver);
 });
@@ -280,6 +287,33 @@ describe('ConflictMap', () => {
       expect(fakes.state.maps).toHaveLength(0);
       expect(resizeObservers).toHaveLength(0);
       expect(getLatLonZoom()).toBeUndefined();
+    });
+  });
+
+  describe('when the map can\'t be created', () => {
+    afterEach(() => {
+      vi.mocked(console.error).mockRestore();
+    });
+
+    it('says so in its place, without the legend, and a conflict selected draws nothing and has no view to report', async () => {
+      const error = new Error('WebGL2 is required to display this map.');
+      fakes.state.mapCreationError = error;
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+
+      const wrapper = await mountMap({ conflict: NODE_CONFLICT });
+
+      expect(wrapper.find('.conflict-map-failed').text()).toBe('The map could not be loaded.');
+      expect(wrapper.find('.conflict-map-legend').exists()).toBe(false);
+      expect(console.error).toHaveBeenCalledWith('Could not create the merge conflict map.', error);
+      expect(fakes.state.maps).toHaveLength(0);
+      expect(fakes.state.controls).toHaveLength(0);
+      expect(resizeObservers).toHaveLength(0);
+
+      await wrapper.setProps({ conflict: OTHER_NODE_CONFLICT });
+      await flushPromises();
+
+      expect(wrapper.find('.conflict-map-failed').exists()).toBe(true);
+      expect(api(wrapper).getLatLonZoom()).toBeUndefined();
     });
   });
 

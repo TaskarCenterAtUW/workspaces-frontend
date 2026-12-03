@@ -331,6 +331,37 @@ test.describe('workspace merge conflicts page', () => {
     expect(committed.zoom).toBeCloseTo(inspected.zoom, 1);
   });
 
+  // @test e2e: in a browser without WebGL2, the map's place says "The map could not be loaded." and
+  //            the rest of the conflicts page keeps working: the conflict can be resolved and the
+  //            merge committed (components/merge/ConflictMap.vue)
+  test('without WebGL2 the map says it could not be loaded, and the merge can still be resolved and committed', async ({ page }) => {
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof getContext>) {
+        return args[0] === 'webgl2' ? null : getContext.apply(this, args);
+      } as typeof getContext;
+    });
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+
+    await startMergeWithConflict(page);
+
+    const mapPane = page.locator('.conflict-map-container');
+    await expect(mapPane.getByText('The map could not be loaded.')).toBeVisible();
+    // The legend names the map's colours, so it goes with the map.
+    await expect(mapPane.locator('.conflict-map-legend')).toHaveCount(0);
+    await expect(page.locator('.conflicts-sidebar').getByText('node 1')).toBeVisible();
+
+    await stubCommit(page);
+    await page.getByRole('button', { name: 'Keep A' }).click();
+    await expect(page.getByText('All conflicts resolved.')).toBeVisible();
+    expect(pageErrors).toEqual([]);
+
+    await page.getByRole('button', { name: 'Commit Merge' }).click();
+
+    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw/);
+  });
+
   // @test e2e: "Commit Merge" stays disabled until every conflict is resolved (assert() the
   //            disabled state)
   test('Commit Merge is disabled until every conflict is resolved', async ({ page }) => {
