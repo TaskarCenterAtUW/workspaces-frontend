@@ -620,7 +620,7 @@ describe('ProjectMap', () => {
       expect([...map.sources.values()].map(source => source.spec.type)).toEqual(['geojson', 'geojson', 'geojson', 'geojson']);
     });
 
-    it('stacks the layers so the grey grid lines never cover a task\'s outline', async () => {
+    it('stacks the layers so neither the grey grid lines nor the AOI\'s dashes cover a task\'s outline', async () => {
       const { map } = await mountLoadedMap();
 
       expect(map.layers.map(layer => [layer.id, layer.type, layer.source])).toEqual([
@@ -628,8 +628,8 @@ describe('ProjectMap', () => {
         [LAYERS.gridFill, 'fill', SOURCES.grid],
         [LAYERS.gridLine, 'line', SOURCES.grid],
         [LAYERS.taskFill, 'fill', SOURCES.tasks],
-        [LAYERS.taskLine, 'line', SOURCES.tasks],
         [LAYERS.aoiLine, 'line', SOURCES.aoiOutline],
+        [LAYERS.taskLine, 'line', SOURCES.tasks],
         [LAYERS.smallTaskLine, 'line', SOURCES.grid]
       ]);
       expect(paint(map.layer(LAYERS.aoiLine), 'line-dasharray')).toEqual([2.2, 1.8]);
@@ -924,6 +924,74 @@ describe('ProjectMap', () => {
 
       expect(held.map.resize).toHaveBeenCalledTimes(1);
       expect(held.map.fitBounds).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('300 ms after load', () => {
+    const TASKS = [task(1), task(3)];
+
+    /** Loads the map, holding back the refresh 300 ms later until the test advances the clock. */
+    async function loadBeforeRefresh(props: Partial<MapProps>) {
+      await mountMap(props);
+      const held = heldMaps[0]!;
+      await held.create();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await held.load();
+      return held.map;
+    }
+
+    it('sends the sources and fits the view again', async () => {
+      const map = await loadBeforeRefresh({ aoi: AOI, tasks: TASKS });
+      map.clearCalls();
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      for (const source of map.sources.values()) {
+        expect(source.setData).toHaveBeenCalledTimes(1);
+      }
+      expect(map.fitBounds).toHaveBeenCalledTimes(1);
+      expect(map.fitBounds).toHaveBeenLastCalledWith([[10, 0], [31, 1]], FIT_OPTIONS);
+    });
+
+    it.each<[string, () => Event]>([
+      ['dragged', () => new MouseEvent('mousedown')],
+      ['scrolled', () => new WheelEvent('wheel')],
+      ['pressed a key on', () => new KeyboardEvent('keydown', { key: '+' })],
+      ['clicked a zoom button on', () => new MouseEvent('click')]
+    ])('sends the sources but keeps the view once the user has %s the map', async (_, originalEvent) => {
+      const map = await loadBeforeRefresh({ aoi: AOI, tasks: TASKS });
+      map.fire('movestart', { originalEvent: originalEvent() });
+      map.clearCalls();
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      for (const source of map.sources.values()) {
+        expect(source.setData).toHaveBeenCalledTimes(1);
+      }
+      expect(map.fitBounds).not.toHaveBeenCalled();
+      expect(map.easeTo).not.toHaveBeenCalled();
+    });
+
+    it('keeps the view the user moved to when there was nothing to fit', async () => {
+      const map = await loadBeforeRefresh({});
+      expect(map.easeTo).toHaveBeenLastCalledWith(DEFAULT_VIEW);
+      map.fire('movestart', { originalEvent: new MouseEvent('mousedown') });
+      map.clearCalls();
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(map.easeTo).not.toHaveBeenCalled();
+    });
+
+    it('fits the view again after a move of the map\'s own', async () => {
+      const map = await loadBeforeRefresh({ aoi: AOI, tasks: TASKS });
+      map.fire('movestart');
+      map.clearCalls();
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(map.fitBounds).toHaveBeenCalledTimes(1);
+      expect(map.fitBounds).toHaveBeenLastCalledWith([[10, 0], [31, 1]], FIT_OPTIONS);
     });
   });
 

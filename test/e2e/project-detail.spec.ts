@@ -1,5 +1,6 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
+import { findColours } from './map-pixels';
 import { aWorkspace, projectGroups, USER_ID } from '../mocks/fixtures';
 
 import type { Locator, Page, Request, Route } from '@playwright/test';
@@ -1413,6 +1414,39 @@ test.describe('project page task generation', () => {
     await expect(page.locator('.project-detail-progress-copy')).toContainText('0/3 Tasks Completed');
     await tabNav(page).getByRole('link', { name: 'Overview' }).click();
     await expect(summaryItem(page, 'Total Tasks')).toContainText('3');
+  });
+
+  test('the map shows a task grid only during setup, the saved one until the reloaded list has the tasks, then the tasks alone', async ({ page }) => {
+    // Drawn over the area's fill: a task grid's grey lines, and a Ready for mapping task's fill,
+    // alone or tinted by the pale-yellow fill of a task grid under it.
+    const GRID_LINE = '#6f7c99';
+    const TASK_FILL = '#fef4d5';
+    const TINTED_TASK_FILL = '#fef0c4';
+    const map = page.getByRole('region', { name: 'Project tasks map' });
+    const mask = [page.getByLabel('Task legend')];
+    const gridLines = async () => (await findColours(map, { line: GRID_LINE }, { mask })).line.count;
+
+    const api = await stubProjectApi(page, noTasks);
+    await generateOnTasksTab(page, api);
+    // The generated grid. Drawing has no DOM signal, so wait for it.
+    await expect.poll(gridLines).toBeGreaterThan(1000);
+
+    const release = hold(api, 'tasks');
+    await page.getByRole('button', { name: /Save Tasks$/ }).click();
+    await expect(page.getByText('This project now has 3 tasks.')).toBeVisible();
+    // The saved grid stays while the reload is held back.
+    await expect.poll(gridLines).toBeGreaterThan(1000);
+
+    release();
+    await statusDialog(page, 'Tasks saved').getByRole('button', { name: 'Continue' }).click();
+    await expect(page.locator('li.project-detail-task-item')).toHaveCount(3);
+
+    // Then the tasks alone: no grey grid lines, and their fill untinted by a grid's. The two
+    // yellows are a few points apart, so match them closely.
+    await expect.poll(async () => {
+      const fills = await findColours(map, { alone: TASK_FILL, tinted: TINTED_TASK_FILL }, { mask, tolerance: 2 });
+      return { gridLines: await gridLines(), alone: fills.alone.count > 50_000, tinted: fills.tinted.count };
+    }).toEqual({ gridLines: 0, alone: true, tinted: 0 });
   });
 
   test('saved tasks whose reload fails stay on the panel as saved, not an empty list', async ({ page }) => {

@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
-  buildPersistedTaskGrid,
   resolveProjectDescriptionHtml,
   resolveProjectInstructionsHtml,
   resolveProjectTaskProgress,
   resolveSelectedTaskAction
 } from '~/util/project-detail';
 
-import type { Polygon } from 'geojson';
 import type { SelectedTaskActionContext } from '~/util/project-detail';
-import type { WorkspaceProjectTaskListItem, WorkspaceProjectTaskStatus } from '~/types/projects';
+import type { WorkspaceProjectTaskStatus } from '~/types/projects';
 
 type SelectedTask = Parameters<typeof resolveSelectedTaskAction>[0];
 
@@ -52,13 +50,6 @@ function context(overrides: Partial<SelectedTaskActionContext> = {}): SelectedTa
 
 function statuses(...values: WorkspaceProjectTaskStatus[]) {
   return values.map(status => ({ status }));
-}
-
-function square(x: number): Polygon {
-  return {
-    type: 'Polygon',
-    coordinates: [[[x, 0], [x + 0.001, 0], [x + 0.001, 0.001], [x, 0.001], [x, 0]]]
-  };
 }
 
 describe('resolveSelectedTaskAction', () => {
@@ -217,28 +208,5 @@ describe('resolveProjectInstructionsHtml', () => {
 
   it.each(['', '  \n '])('falls back when the instructions are %j', (instructions) => {
     expect(resolveProjectInstructionsHtml(instructions)).toBe('<p>Project instructions are not available.</p>');
-  });
-});
-
-describe('buildPersistedTaskGrid', () => {
-  it('is a FeatureCollection of the tasks that have a geometry, each tagged with its taskNumber', () => {
-    const tasks: Pick<WorkspaceProjectTaskListItem, 'geometry' | 'taskNumber'>[] = [
-      { geometry: square(0), taskNumber: 1 },
-      { taskNumber: 2 },
-      { geometry: square(1), taskNumber: 3 }
-    ];
-
-    expect(buildPersistedTaskGrid(tasks)).toEqual({
-      type: 'FeatureCollection',
-      features: [
-        { type: 'Feature', geometry: square(0), properties: { taskNumber: 1 } },
-        { type: 'Feature', geometry: square(1), properties: { taskNumber: 3 } }
-      ]
-    });
-  });
-
-  it('is null when no task has a geometry', () => {
-    expect(buildPersistedTaskGrid([{ taskNumber: 1 }, { taskNumber: 2 }])).toBeNull();
-    expect(buildPersistedTaskGrid([])).toBeNull();
   });
 });
