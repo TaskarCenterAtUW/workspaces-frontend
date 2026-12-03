@@ -528,7 +528,9 @@ async function openEditor(editor: 'rapid' | 'rapid3' = 'rapid') {
     return;
   }
 
-  const { lat, lon, zoom } = map.value.getLatLonZoom();
+  // Until the map has shown an item it has no view, and the editor then starts
+  // at the workspace's extent.
+  const view = map.value.getLatLonZoom();
   const datatype = reviewList.workspace?.type;
   // OSW opens the chosen Rapid; pathways opens in Rapid 3, as from the dashboard.
   const editorQuery = datatype === 'osw'
@@ -536,11 +538,15 @@ async function openEditor(editor: 'rapid' | 'rapid3' = 'rapid') {
     : (datatype === 'pathways' && rapid3Manager ? { editor: 'rapid3' } : {});
   // A fixme's element opens selected in the editor.
   const selected = currentItem.value?.elementRef;
+  const hash = [
+    view && `map=${view.zoom}/${view.lat}/${view.lon}`,
+    selected && `id=${selected}`
+  ].filter(Boolean).join('&');
 
   await navigateTo({
     path: `/workspace/${workspaceId}/edit`,
     query: { datatype, ...editorQuery },
-    hash: `#map=${zoom}/${lat}/${lon}${selected ? `&id=${selected}` : ''}`,
+    hash: hash && `#${hash}`,
   });
 }
 </script>

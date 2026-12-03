@@ -36,8 +36,7 @@ an **OpenAPI contract validator**. Config: [vitest.config.ts](vitest.config.ts),
 
 The e2e suite is written **to the `@test` outline comments (the spec), not the
 current code**, so a new e2e failure flags a real app/spec divergence. It
-currently passes aside from intentionally-skipped (`test.fixme`) flows. Unit is
-always green.
+currently passes, with no skipped tests. Unit is always green.
 
 ### Layout
 
@@ -133,7 +132,8 @@ chooses its background, in this order. Keep to it when changing imagery selectio
   Bing (`stubMapNetwork`), because maplibre fires `load` only after every style
   and tile request settles. Assert through the DOM and URL where you can (lock
   markers, the editor's `#map=` hash, panels). Where only the canvas shows a
-  result, count pixels of a colour with a generous threshold; never use pixel
+  result, count pixels of a colour with a generous threshold (`findColours` in
+  [test/e2e/map-pixels.ts](test/e2e/map-pixels.ts)); never use pixel
   screenshots. Camera eases have no DOM signal, so wait them out. The dashboard
   auto-selects a workspace when a project group has workspaces (→ mounts the
   map).
@@ -142,6 +142,11 @@ chooses its background, in this order. Keep to it when changing imagery selectio
   against a production build if you want pre-compiled routes.
 - **Playwright route precedence is most-recently-registered-first** — register
   per-test override routes AFTER (or in a way that wins over) shared stub helpers.
+- **Fix the clock before seeding the session.** `seedAuthenticatedSession` sets
+  the token to expire a day after the page's `Date.now()`. Called before
+  `page.clock.setFixedTime(<past date>)`, it reads the real time, so the refresh
+  delay overflows `setTimeout` and the token refresh loops. Call
+  `setFixedTime` first.
 
 ## Permission Structure
 
@@ -231,9 +236,8 @@ would have to be enforced by the backend / changeset-validation flow.
 
 ## Test status
 
-The e2e suite currently passes aside from **7 intentionally-skipped tests**: 6
-`test.fixme` dashboard flows blocked by maplibre/external-editor rendering, and
-the merge conflicts map-and-tag-table flow, which needs WebGL. Some
-heavy authed pages (e.g. `settings/members`) can flake under high parallelism
+The e2e suite currently passes with **no skipped tests**: the six dashboard
+flows and the merge conflicts map-and-tag-table flow that were `test.fixme`
+while maps could not render headless now run. Some heavy authed pages (e.g. `settings/members`) can flake under high parallelism
 (the lazy-compile issue above) — run serially (`--workers=1`) for deterministic
 results.
