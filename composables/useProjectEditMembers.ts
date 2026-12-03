@@ -33,6 +33,7 @@ export function useProjectEditMembers(options: {
   const { create } = useModal();
   const projectContributors = ref(options.initialContributors);
   const knownUsers = ref<ProjectWizardWorkspaceUser[]>([]);
+  const memberSearchFailed = ref(false);
   const memberSearchLoading = ref(false);
   const memberSearchQuery = ref('');
   const memberSearchResults = ref<ProjectWizardWorkspaceUser[]>([]);
@@ -55,6 +56,8 @@ export function useProjectEditMembers(options: {
     if (memberSearchDebounce) {
       clearTimeout(memberSearchDebounce);
     }
+
+    memberSearchFailed.value = false;
 
     if (!query.trim()) {
       memberSearchRequestId += 1;
@@ -121,8 +124,13 @@ export function useProjectEditMembers(options: {
       mergeKnownUsers(users);
       memberSearchResults.value = users.filter(user => !selectedMemberIds.value.has(user.authUid));
     }
-    catch {
-      if (requestId === memberSearchRequestId) memberSearchResults.value = [];
+    catch (error) {
+      // Report the failure, so it doesn't read as a search that matched nobody.
+      const message = await resolveHttpErrorMessage(error, 'Failed to load workspace users');
+      if (requestId !== memberSearchRequestId) return;
+      memberSearchResults.value = [];
+      memberSearchFailed.value = true;
+      toast.error(message);
     }
     finally {
       if (requestId === memberSearchRequestId) memberSearchLoading.value = false;
@@ -280,6 +288,7 @@ export function useProjectEditMembers(options: {
     isMemberRemovalLocked,
     leadMemberCount,
     memberRoleOptions: PROJECT_MEMBER_ROLE_OPTIONS,
+    memberSearchFailed,
     memberSearchLoading,
     memberSearchQuery,
     memberSearchResults,
