@@ -313,10 +313,18 @@ describe('TdeiUserClient.getProjectGroupCampaigns', () => {
       })
     );
 
-    const campaigns = await client.getProjectGroupCampaigns('pg-1', new Date('2026-12-02T00:00:00Z'));
+    const result = await client.getProjectGroupCampaigns('pg-1', {
+      pageNo: 1,
+      pageSize: 50,
+      now: new Date('2026-12-02T00:00:00Z')
+    });
 
-    expect(new URL(url).pathname).toBe('/tdei-user/project-group/pg-1/referral-codes');
-    expect(campaigns).toEqual([
+    const requestUrl = new URL(url);
+    expect(requestUrl.pathname).toBe('/tdei-user/project-group/pg-1/referral-codes');
+    expect(requestUrl.searchParams.get('page_no')).toBe('1');
+    expect(requestUrl.searchParams.get('page_size')).toBe('50');
+    expect(result.total).toBe(4);
+    expect(result.items).toEqual([
       { id: 'c1', code: 'AVI-DNV-AVQC-CA', name: 'Spring drive', usable: true, validFrom: '2026-01-01T00:00:00Z', validTo: null },
       { id: 'c2', code: 'OLD-ONE', name: 'Old drive', usable: false, validFrom: null, validTo: '2026-06-01T00:00:00Z' },
       { id: 'c3', code: 'OFF', name: 'OFF', usable: false, validFrom: null, validTo: null },

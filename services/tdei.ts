@@ -887,12 +887,23 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
    * team. TDEI answers this only for the group's POCs. Unusable campaigns are
    * kept, flagged, so the picker can show them disabled.
    */
-  async getProjectGroupCampaigns(projectGroupId: string, now: Date = new Date()): Promise<TdeiCampaign[]> {
-    const params = new URLSearchParams({ page_no: '1', page_size: '100' });
+  async getProjectGroupCampaigns(
+    projectGroupId: string,
+    options: { pageNo?: number; pageSize?: number; now?: Date } = {}
+  ): Promise<{ items: TdeiCampaign[]; total?: number }> {
+    const {
+      pageNo = 1,
+      pageSize = 50,
+      now = new Date()
+    } = options;
+    const params = new URLSearchParams({
+      page_no: String(pageNo),
+      page_size: String(pageSize)
+    });
     const response = await this._get(`project-group/${projectGroupId}/referral-codes?${params}`);
-    const body = await response.json() as { data?: TdeiReferralCodeApiResponse[] };
+    const body = await response.json() as { data?: TdeiReferralCodeApiResponse[]; total_items?: number };
 
-    return (body.data ?? []).map((row) => {
+    const items = (body.data ?? []).map((row) => {
       const validTo = row.valid_to ?? null;
       return {
         id: row.id,
@@ -903,6 +914,8 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
         validTo
       };
     });
+
+    return { items, total: body.total_items };
   }
 
   async getProjectGroupUsers(
