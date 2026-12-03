@@ -81,7 +81,7 @@
                   :is-drawing="isAreaDrawMode"
                   :warning-message="areaWarningMessage"
                   @download="downloadAreaOfInterest"
-                  @draw="startAreaDrawMode"
+                  @draw="startAreaDrawing"
                   @reset="resetAreaOfInterest"
                   @upload="importAreaOfInterest"
                   @update:area-display-unit="selectAreaUnit"
@@ -170,8 +170,10 @@
             :aoi="displayedAoi"
             :camera-padding="mapPadding"
             :draw-mode="isAreaStepActive && isAreaDrawMode"
+            :draw-session="areaDrawSession"
             :editable="isAreaStepActive"
-            :map-state="stepData.map"
+            :extent="workspaceExtent"
+            :step="currentStep"
             @update:aoi="updateAreaFeature"
             @update:draw-mode="updateAreaDrawMode"
           />
@@ -194,13 +196,14 @@
 </template>
 
 <script setup lang="ts">
-import { projectWizardClient, tdeiUserClient } from '~/services/index';
+import { projectWizardClient, tdeiUserClient, workspacesClient } from '~/services/index';
 import { resolveHttpErrorMessage } from '~/services/http';
 import { projectTextLengthError } from '~/util/project-text';
 import { validateProjectCustomImagery } from '~/services/project-custom-imagery';
 import { calculateProjectWizardAoiAreaSquareKilometers } from '~/services/project-wizard-aoi';
 import { buildProjectWizardReviewSummary } from '~/services/project-wizard-review';
 
+import type { BoundingBox } from '~/types/bbox';
 import type {
   ProjectWizardAreaStepDefinition,
   ProjectWizardCreateResult,
@@ -239,6 +242,20 @@ if (!canCreateProject.value) {
     statusMessage: 'Only workspace leads or project group POCs can create projects.',
   });
 }
+
+// The map opens on the workspace's data until the project has an area: undefined while the
+// extent loads, null when the workspace has no data or the lookup fails (the map shows the world).
+const workspaceExtent = ref<BoundingBox | null>();
+
+void workspacesClient.getWorkspaceBbox(workspaceId).then(
+  (bbox) => {
+    workspaceExtent.value = bbox ?? null;
+  },
+  (error: unknown) => {
+    console.warn('Could not find the workspace extent to open the map at:', error);
+    workspaceExtent.value = null;
+  }
+);
 
 const projectsRoute = `/workspace/${workspaceId}/projects`;
 const PROJECT_NAME_CHECK_DEBOUNCE_MS = 300;
@@ -308,6 +325,9 @@ const {
   draft,
 });
 const { areaUnit, selectAreaUnit } = useAreaDisplayUnit();
+// Counts presses of Draw. The map starts a fresh drawing on each, also while it is already
+// drawing, when its drawMode doesn't change.
+const areaDrawSession = ref(0);
 const creationCompleted = computed(() => createdProject.value !== null);
 const hasAreaOfInterest = computed(() => draft.area.aoi !== null);
 const aoiAreaSquareKilometers = computed(() =>
@@ -577,6 +597,11 @@ async function validateCurrentCustomImagery() {
   const result = await validateCustomImagery(customImagery, requestId);
 
   return { customImagery, requestId, result };
+}
+
+function startAreaDrawing() {
+  areaDrawSession.value += 1;
+  startAreaDrawMode();
 }
 
 function updateDetailsField(fieldId: ProjectWizardDetailsFieldId, value: string) {
