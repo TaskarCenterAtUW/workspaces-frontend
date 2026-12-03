@@ -140,7 +140,8 @@ onMounted(async () => {
 
   if (!manager.loaded.value) {
     watch(manager.loaded, (val) => {
-      if (val) {
+      // Not if this page was left meanwhile: coming back waits on the same load.
+      if (val && editorContainer.value) {
         onEditorLoaded();
       }
     });

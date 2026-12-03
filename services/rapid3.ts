@@ -51,6 +51,8 @@ export class Rapid3Manager {
   #tdeiAuth: TdeiAuthStore
   #refreshAuth: () => Promise<void>
   #fetchReference: ((url: string) => Promise<unknown>) | undefined
+  /** Whether {@link load} has added the script and stylesheet, which it does once. */
+  #loadStarted = false
 
   /** Reactive flag indicating whether the Rapid 3 script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>
@@ -102,15 +104,17 @@ export class Rapid3Manager {
   /**
    * Injects the Rapid v3.x JavaScript and CSS into the document.
    *
-   * This is a one-time operation — subsequent calls are no-ops if the script
-   * has already been loaded. Once the script loads, {@link #onRapidLoaded} is
-   * called to prepare the Rapid context. If the script fails to load, an error
-   * is logged to the console.
+   * This is a one-time operation — subsequent calls are no-ops, including while
+   * the script is still loading (a second copy would replace the context that
+   * `init` is starting), so a returning page waits on the same load. Once the
+   * script loads, {@link #onRapidLoaded} is called to prepare the Rapid
+   * context. If the script fails to load, an error is logged to the console.
    */
   load() {
-    if (this.loaded.value) {
+    if (this.#loadStarted) {
       return
     }
+    this.#loadStarted = true
 
     const style = document.createElement('link')
     style.setAttribute('href', this.#baseUrl + 'css/rapid.css')

@@ -424,6 +424,50 @@ test.describe('workspace edit (editor host)', () => {
     await expect(loading).toHaveCount(0);
   });
 
+  // @test e2e: leaving this page and coming back while the editor is still starting shows the spinner again until it has started
+  test('waits on the same Rapid 3 script on coming back while it is still loading', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubAllEditors(page);
+    // Workspace 2 has data, so its page puts the extent in the URL just before
+    // it loads the editor: a sign it's waiting.
+    await page.route(/\/workspaces\/2\/bbox/, route => route.fulfill({
+      json: { min_lat: 47.6, min_lon: -122.34, max_lat: 47.62, max_lon: -122.32 }
+    }));
+    // Hold Rapid 3's script back until released.
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let scriptRequests = 0;
+    await page.route('**/rapid3/js/rapid-dev.min.js', async (route) => {
+      scriptRequests++;
+      await held;
+      await RAPID3_SCRIPT(route);
+    });
+
+    // Don't wait for `load`: the held script could hold it back until released.
+    await page.goto('/workspace/1/edit?datatype=osw&editor=rapid3', { waitUntil: 'domcontentloaded' });
+    const loading = page.locator('.edit-page .editor-loading');
+    await expect(loading.getByRole('status')).toBeVisible();
+
+    // Leave for another workspace's editor in the app (no reload) while the script is still loading.
+    await page.evaluate(() => (document.querySelector('#__nuxt') as any).__vue_app__
+      .config.globalProperties.$router.push('/workspace/2/edit?datatype=osw&editor=rapid3'));
+    await expect(page).toHaveURL(/\/workspace\/2\/edit\?.*#map=/);
+    await expect(page.locator('.edit-page')).toHaveCount(1);
+    await expect(loading.getByRole('status')).toBeVisible();
+
+    release();
+
+    await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
+    await expect(loading).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).rapidContext.workspaceId)).toBe(2);
+    // The script and stylesheet were added once.
+    await expect(page.locator('script[src$="/rapid3/js/rapid-dev.min.js"]')).toHaveCount(1);
+    await expect(page.locator('link[href$="/rapid3/css/rapid.css"]')).toHaveCount(1);
+    expect(scriptRequests).toBe(1);
+  });
+
   // @test e2e: if the editor fails to start, the page says so in place of the spinner
   test('says so when the editor fails to start', async ({ page }) => {
     await seedAuthenticatedSession(page);

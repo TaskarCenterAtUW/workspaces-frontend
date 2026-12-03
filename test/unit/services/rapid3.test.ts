@@ -62,7 +62,81 @@ async function startedManager({ osmUrl = OSM_URL, datatype = 'osw' } = {}) {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
   vi.clearAllMocks();
+  delete (globalThis as any).rapidContext;
+});
+
+/**
+ * Records what the manager adds to the head and body instead of adding it, so
+ * the script never loads by itself: a test fires its onload or onerror.
+ */
+function captureAppends() {
+  const added: Element[] = [];
+  const record = <T extends Node>(node: T) => {
+    added.push(node as unknown as Element);
+    return node;
+  };
+  vi.spyOn(document.head, 'appendChild').mockImplementation(record);
+  vi.spyOn(document.body, 'appendChild').mockImplementation(record);
+  const script = () => added.find((el): el is HTMLScriptElement => el.tagName === 'SCRIPT')!;
+  return { added, script };
+}
+
+describe('Rapid3Manager.load', () => {
+  const newManager = (baseUrl = RAPID_URL) =>
+    new Rapid3Manager(baseUrl, OSM_URL, { accessToken: 'token-1', ok: true } as TdeiAuthStore, vi.fn(async () => {}));
+
+  // @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>css/rapid.css"> to the head and an async, crossorigin="anonymous" <script src="<base>js/rapid-dev.min.js"> to the body (<base> = the base URL with exactly one trailing slash), only once: a later call adds nothing, whether the script is still loading or has loaded
+  it('adds Rapid\'s stylesheet to the head and its script to the body', async () => {
+    const head = vi.spyOn(document.head, 'appendChild').mockImplementation(node => node);
+    const body = vi.spyOn(document.body, 'appendChild').mockImplementation(node => node);
+
+    newManager('https://rapid.test/dist//').load();
+
+    const link = head.mock.calls[0]![0] as HTMLLinkElement;
+    expect([link.tagName, link.getAttribute('rel'), link.getAttribute('type'), link.getAttribute('href')])
+      .toEqual(['LINK', 'stylesheet', 'text/css', 'https://rapid.test/dist/css/rapid.css']);
+    const script = body.mock.calls[0]![0] as HTMLScriptElement;
+    expect([script.tagName, script.src, script.async, script.getAttribute('crossorigin')])
+      .toEqual(['SCRIPT', 'https://rapid.test/dist/js/rapid-dev.min.js', true, 'anonymous']);
+  });
+
+  // @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>css/rapid.css"> to the head and an async, crossorigin="anonymous" <script src="<base>js/rapid-dev.min.js"> to the body (<base> = the base URL with exactly one trailing slash), only once: a later call adds nothing, whether the script is still loading or has loaded
+  it('adds them only once, even while the script is still loading', async () => {
+    const { added, script } = captureAppends();
+    stubRapid(fakeContext());
+    const manager = newManager();
+
+    manager.load();
+    manager.load(); // e.g. coming back to the editor before the script has arrived
+    expect(added.map(el => el.tagName)).toEqual(['LINK', 'SCRIPT']);
+
+    (script().onload as () => void)();
+    manager.load();
+    expect(added).toHaveLength(2);
+    expect((globalThis as any).Rapid.Context).toHaveBeenCalledOnce();
+  });
+
+  // @test unit: when the script loads, one Rapid Context is created and embedded (embed(true)) with the manager's container node and <base> as its asset path; it becomes rapidContext (and globalThis.rapidContext) and loaded turns true
+  it('creates and embeds one Rapid context once the script has loaded', async () => {
+    const { script } = captureAppends();
+    const context = fakeContext();
+    stubRapid(context);
+    const manager = newManager();
+
+    manager.load();
+    expect(manager.loaded.value).toBe(false);
+    (script().onload as () => void)();
+
+    expect((globalThis as any).Rapid.Context).toHaveBeenCalledOnce();
+    expect(context.embed).toHaveBeenCalledWith(true);
+    expect(context.containerNode).toBe(manager.containerNode);
+    expect(context.assetPath).toBe('https://rapid.test/dist/');
+    expect(manager.rapidContext).toBe(context);
+    expect((globalThis as any).rapidContext).toBe(context);
+    expect(manager.loaded.value).toBe(true);
+  });
 });
 
 // @test unit: Rapid's requests to the workspace OSM API (URLs under <OSM URL>/api/0.6/, with a relative OSM URL such as /osm/ matched both as given and resolved against the page) get Authorization: Bearer <the TDEI access token at request time> and X-Workspace: <the context's current workspace id>, keeping their other headers (given as Headers, pairs or an object); every other request passes through unchanged, including one to another host whose URL merely contains /api/0.6 (e.g. custom map data from a data= link), so the TDEI token goes nowhere else
