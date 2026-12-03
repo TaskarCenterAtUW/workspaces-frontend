@@ -28,7 +28,7 @@ an **OpenAPI contract validator**. Config: [vitest.config.ts](vitest.config.ts),
 ### Run
 
 ```bash
-./run-tests.sh            # eslint (test/ only) + unit + e2e
+./run-tests.sh            # eslint + unit + e2e
 ./run-tests.sh unit       # vitest only
 ./run-tests.sh e2e        # playwright only
 ./run-tests.sh --update-snapshots   # extra args pass through to playwright
@@ -77,10 +77,12 @@ test/
   screenshots — they're text-based and cross-platform stable. Don't snapshot
   volatile content (blob URLs, transient toasts). Regenerate with
   `--update-snapshots`.
-- **Lint:** the stylistic config requires **semicolons** and **no trailing
-  commas** (set in `nuxt.config.ts` `eslint.config.stylistic`). New code must
-  comply. App source has a large pre-existing backlog of other lint errors, so
-  `run-tests.sh` lints `test/` only.
+- **Lint:** the project's style is **semicolons** and **no trailing commas**
+  (`nuxt.config.ts` `eslint.config.stylistic`). New code must comply.
+  [eslint.config.mjs](eslint.config.mjs) enforces both in `test/` only: app
+  source still has about 1,000 older cases, so the two rules are off there and
+  new app code has to keep to them by hand. `npm run lint` (CI) and
+  `run-tests.sh` lint the whole codebase with that config.
 
 ### The `@test` comment workflow
 
