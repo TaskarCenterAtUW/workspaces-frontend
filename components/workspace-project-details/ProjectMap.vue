@@ -20,7 +20,7 @@
   @test unit: each locked task with usable geometry gets a "Locked task #<number>" button marker at the centre of its bounding box, which emits select-task with the task's id when clicked; the markers are rebuilt only when the locked tasks change (a task that unlocks loses its marker, a newly locked one gains one), so a selection change or a reload with the same locks leaves them in place and a marker activated from the keyboard keeps focus
   @test unit: focusSmallTask(task) fits the view to that task (96px padding, maxZoom 18), and does nothing before the map has been created or when the geometry has no coordinates
   @test unit: unmounting removes the lock markers, stops observing resizes and removes the map, and nothing is drawn or fitted afterwards, even if the map loaded moments before; if it happens before the map has been created or has loaded, that map is removed and no observer, layers or markers are set up, without an error
-  @test e2e: on a project page with tasks, the map loads with the "Task legend", each saved task's status-coloured outline, and a "Locked task #<number>" button on each locked task
+  @test e2e: on a project page with tasks, the map loads with the "Task legend", each saved task filled in its status colour alone (no pale-yellow task grid under it tinting it) inside its status-coloured outline, and a "Locked task #<number>" button on each locked task
   @test e2e: clicking a task's polygon on the map opens the "Selected task actions" bar for that task and highlights the task, leaving the view where it was
   @test e2e: clicking a "Locked task #<number>" button opens the "Selected task actions" bar for that task
   @test e2e: a "Locked task #<number>" button activated from the keyboard selects its task and keeps focus
@@ -585,8 +585,8 @@ function ensureLayers() {
     },
   };
 
-  // The page also passes saved tasks as the task grid: its grey lines go under the tasks,
-  // so they don't cover the status-coloured and selected outlines.
+  // The grid's grey lines go under the tasks, so they don't cover the status-coloured and
+  // selected outlines.
   detailMap.addLayer(aoiFillLayer);
   detailMap.addLayer(taskGridFillLayer);
   detailMap.addLayer(taskGridLineLayer);

@@ -66,6 +66,8 @@
 //            (Continue closes it) and the Tasks tab lists the saved tasks reloaded from the API, with the header total updated; until that
 //            reload arrives, or if it fails, the panel keeps the saved grid ("Tasks saved") rather than an empty task list; a failed save shows
 //            "Save failed" with the API's message, and "Try Again" resends it
+// @test e2e: the map shows a task grid only during task setup, the saved grid staying until the reloaded list has the tasks; then it shows the
+//            tasks alone, with no grid's grey lines and no pale-yellow grid fill tinting their status colours
 // @test e2e: the Contributions tab counts the people on the project by role: Total Contributors, Leads, Validators and Contributors,
 //            zero-padded (e.g. "03")
 // @test e2e: the Contributors tab shows "Contributors ({n})" and each person's role; the project's lead is a read-only "Lead" with no role select
@@ -332,7 +334,7 @@
           ref="projectMapRef"
           :aoi="projectAoi"
           :selected-task-id="selectedTaskId"
-          :task-grid="showTaskSetup ? displayedTaskGrid : persistedTaskGrid"
+          :task-grid="displayedTaskGrid"
           :tasks="showTaskSetup ? EMPTY_PROJECT_TASKS : displayedTasks"
           class="project-detail-map-column"
           @select-task="selectTask"
@@ -379,7 +381,6 @@ import {
 import { tdeiUserClient, workspaceProjectsClient } from '~/services/index';
 import { resolveHttpErrorMessage } from '~/services/http';
 import {
-  buildPersistedTaskGrid,
   resolveProjectDescriptionHtml,
   resolveProjectInstructionsHtml,
   resolveProjectTaskProgress,
@@ -506,10 +507,6 @@ const mapAoi = computed<ProjectWizardAreaFeature | null>(() => {
   }
 });
 
-const persistedTaskGrid = computed<ProjectWizardGeneratedTaskFeatureCollection | null>(() =>
-  buildPersistedTaskGrid(displayedTasks.value)
-);
-
 const {
   canGenerateTasks,
   canSaveTasks,
@@ -576,7 +573,8 @@ const displayedTaskGrid = computed<
       ?? taskPreviewGrid.value;
   }
 
-  return persistedTaskGrid.value;
+  // Saved tasks are drawn as tasks alone: a grid of them would tint their status colours.
+  return null;
 });
 
 const totalTaskCount = computed(() =>

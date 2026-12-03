@@ -6,12 +6,10 @@
 // @test unit: task progress counts the listed tasks with status completed, out of the larger of the project's task count and the number listed, with the percent rounded to the nearest whole percent (2 of 3 → "2/3" and 67%, 1 of 3 → 33%, no tasks → "0/0" and 0%); a task list that hasn't loaded gives no progress at all
 // @test unit: a project that reports a percent complete gets the project cards' count from it, "About" included (completedTasksFromPercent), and that percent
 // @test unit: the description renders as plain text, its markup escaped, with a paragraph per block between blank lines and a line break per newline; the instructions' HTML passes through; each falls back to "Project description is not available." / "Project instructions are not available." when blank or only whitespace
-// @test unit: the saved tasks' map grid is a FeatureCollection of the tasks that have a geometry, each tagged with its taskNumber, or null when none have one
 
 import { completedTasksFromPercent } from '~/composables/useProjectDisplay';
 import { isTaskSelfValidation } from '~/util/task-access';
 
-import type { ProjectWizardGeneratedTaskFeatureCollection } from '~/types/project-wizard';
 import type { WorkspaceProjectTaskListItem } from '~/types/projects';
 
 type SelectedTask = Pick<
@@ -166,26 +164,4 @@ export function resolveProjectInstructionsHtml(instructions: string): string {
   return instructions.trim()
     ? instructions
     : '<p>Project instructions are not available.</p>';
-}
-
-/** The saved tasks' outlines for the project map, each tagged with its task number. */
-export function buildPersistedTaskGrid(
-  tasks: readonly Pick<WorkspaceProjectTaskListItem, 'geometry' | 'taskNumber'>[]
-): ProjectWizardGeneratedTaskFeatureCollection | null {
-  const features = tasks
-    .filter(task => task.geometry)
-    .map(task => ({
-      type: 'Feature' as const,
-      geometry: task.geometry!,
-      properties: {
-        taskNumber: task.taskNumber
-      }
-    }));
-
-  return features.length > 0
-    ? {
-        type: 'FeatureCollection',
-        features
-      }
-    : null;
 }

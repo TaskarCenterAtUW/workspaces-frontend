@@ -1,4 +1,5 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
+import { findColours } from './map-pixels';
 import { USER_ID, aWorkspace, projectGroups } from '../mocks/fixtures';
 import type { Locator, Page } from '@playwright/test';
 
@@ -43,11 +44,13 @@ const lock = {
 };
 
 // Statuses whose outline colours nothing else on the map comes close to (the AOI's dashed
-// outline is near Ready for mapping's), keyed to each status's outline colour.
+// outline is near Ready for mapping's), keyed to each status's outline colour. A task's fill is
+// drawn over the AOI's, and shows as `fill` on its own, or as `tintedFill` with the pale-yellow
+// fill of a task grid between them.
 const STATUSES = [
-  { status: 'to_review', outline: '#5f98cc' },
-  { status: 'done', outline: '#69b28d' },
-  { status: 'to_remap', outline: '#d08f57' }
+  { status: 'to_review', outline: '#5f98cc', fill: '#d8ecf8', tintedFill: '#d7e8e7' },
+  { status: 'done', outline: '#69b28d', fill: '#d9f4e5', tintedFill: '#d8efd4' },
+  { status: 'to_remap', outline: '#d08f57', fill: '#fce1c9', tintedFill: '#fbdcb8' }
 ];
 
 // Three tasks in a row, 0.05° apart at one latitude, so Task #2's centre lies midway between
@@ -102,6 +105,10 @@ function lockMarker(page: Page, taskNumber: number) {
 
 function selectedTaskBar(page: Page) {
   return page.getByRole('region', { name: 'Selected task actions' });
+}
+
+function legend(page: Page) {
+  return page.getByLabel('Task legend');
 }
 
 interface Point {
@@ -195,13 +202,12 @@ test.describe('project map', () => {
   // Room for a cold first page load (up to 30s) on top of the map's own waits.
   test.describe.configure({ timeout: 60_000 });
 
-  test('loads with the legend, the tasks\' status-coloured outlines and a lock button on each locked task', async ({ page }) => {
+  test('loads with the legend, each task filled in its status colour alone inside its status-coloured outline, and a lock button on each locked task', async ({ page }) => {
     await openLoadedMap(page);
 
-    const legend = page.getByLabel('Task legend');
-    await expect(legend).toBeVisible();
+    await expect(legend(page)).toBeVisible();
     for (const label of ['Ready for mapping', 'Ready for validation', 'More mapping required', 'Completed', 'Locked']) {
-      await expect(legend).toContainText(label);
+      await expect(legend(page)).toContainText(label);
     }
 
     await expect(page.getByRole('button', { name: /^Locked task #\d+$/ })).toHaveCount(2);
@@ -212,6 +218,18 @@ test.describe('project map', () => {
     // has no DOM signal, so wait for it.
     for (const { outline } of STATUSES) {
       await expect.poll(() => countPixels(page, outline), { message: outline }).toBeGreaterThan(60);
+    }
+
+    // Each task's fill is its status colour alone: no pale-yellow task grid under it tints it.
+    // The two differ by a few points, so match them closely.
+    const fills = await findColours(
+      projectMap(page),
+      Object.fromEntries(STATUSES.flatMap(({ status, fill, tintedFill }) => [[status, fill], [`${status} tinted`, tintedFill]])),
+      { mask: [legend(page)], tolerance: 4 }
+    );
+    for (const { status } of STATUSES) {
+      expect(fills[status]!.count, status).toBeGreaterThan(1000);
+      expect(fills[`${status} tinted`]!.count, `${status} tinted`).toBe(0);
     }
   });
 
@@ -283,7 +301,7 @@ test.describe('project map', () => {
     await openProject(page, '?tab=tasks');
 
     await expect(projectMap(page)).toContainText('The map could not be loaded.', { timeout: 30_000 });
-    await expect(page.getByLabel('Task legend')).toHaveCount(0);
+    await expect(legend(page)).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Task #2', exact: true }).click();
 
