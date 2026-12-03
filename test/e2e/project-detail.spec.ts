@@ -1927,6 +1927,37 @@ test.describe('project page load failures', () => {
     });
   }
 
+  // As a project id that isn't a number names no project. The app's own links always give a task
+  // number, so within the app this address is reached by following a link to it.
+  for (const opened of ['directly', 'from within the app'] as const) {
+    test(`a task address that isn't a number shows "Task not found" without asking the API, opened ${opened}`, async ({ page }) => {
+      const api = await stubProjectApi(page);
+      // Were it asked, the API would refuse a task number that isn't a number, as its spec says.
+      await page.route(`${ROUTE}/tasks/abc`, route => route.fulfill({
+        status: 422,
+        json: { detail: [{ loc: ['path', 'task_number'], msg: 'Input should be a valid integer', type: 'int_parsing' }] }
+      }));
+      const editorPath = `${PROJECT_PATH}/tasks/abc/editor`;
+      const taskRequests = () => requestsTo(api, 'GET', new RegExp(`^${TASKS_API_PATH}(/|$)`)).length;
+      let taskRequestsBefore = 0;
+
+      if (opened === 'directly') {
+        await page.goto(editorPath);
+      }
+      else {
+        await openProject(page, api);
+        taskRequestsBefore = taskRequests();
+        await page.evaluate(to => (document.querySelector('#__nuxt') as any).__vue_app__
+          .config.globalProperties.$router.push(to), editorPath);
+      }
+
+      await expect(errorHeading(page, 'Task not found')).toBeVisible();
+      await expect(page.getByRole('alert')).toContainText('This task does not exist or has been deleted.');
+      await expect(page).toHaveURL(editorPath);
+      expect(taskRequests()).toBe(taskRequestsBefore);
+    });
+  }
+
   // The edit page's own loads (its outline), opened from the project page ("Edit project"): Nuxt
   // shows a non-fatal error thrown in a page's setup only during the app's first load.
   const editPageFailures = [
