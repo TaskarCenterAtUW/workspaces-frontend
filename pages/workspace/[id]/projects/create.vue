@@ -244,6 +244,7 @@ const projectsRoute = `/workspace/${workspaceId}/projects`;
 const PROJECT_NAME_CHECK_DEBOUNCE_MS = 300;
 const IMAGERY_VALIDATION_DEBOUNCE_MS = 300;
 const imagerySchemaUrl = import.meta.env.VITE_IMAGERY_SCHEMA;
+const currentUserId = projectWizardClient.auth.subject || null;
 
 const {
   creating,
@@ -263,7 +264,7 @@ const {
   stepData,
   steps,
   createProject,
-} = useProjectWizard(workspaceId);
+} = useProjectWizard(workspaceId, currentUserId);
 
 if (import.meta.client) {
   hydrateDraft();
@@ -329,7 +330,7 @@ const {
   retryLoadWorkspaceUsers,
 } = useProjectWizardSettings({
   currentStep,
-  currentUserId: projectWizardClient.auth.subject || null,
+  currentUserId,
   draft,
   projectGroupId: workspace.tdeiProjectGroupId,
 });

@@ -6,6 +6,7 @@
 // @test unit: accepts an AOI that is a Polygon Feature with numeric positions and null or object properties; rejects other geometry types and non-numeric coordinates
 // @test unit: rejects an AOI polygon without a ring, or with a ring that isn't closed (first position ≠ last) or has fewer than 4 positions
 // @test unit: rejects lockTimeoutHours that is zero, negative or non-finite, and role assignments with a role outside lead/validator/contributor or a missing userId/email/displayName
+// @test unit: a user's saved progress for a workspace is kept under "project-wizard:<userId>:<workspaceId>", apart from other users' and other workspaces'; drafts saved before that used the workspace-only key "project-wizard:<workspaceId>"
 
 import { PROJECT_WIZARD_STEPS } from '~/services/project-wizard-definitions';
 
@@ -13,6 +14,19 @@ import type {
   ProjectWizardStepId,
   ProjectWizardStoredState,
 } from '~/types/project-wizard';
+import type { WorkspaceId } from '~/types/workspaces';
+
+const STORAGE_KEY_PREFIX = 'project-wizard';
+
+/** The key a user's saved wizard progress for a workspace is kept under: each user's is their own. */
+export function getProjectWizardStorageKey(userId: string, workspaceId: WorkspaceId): string {
+  return `${STORAGE_KEY_PREFIX}:${userId}:${workspaceId}`;
+}
+
+/** The workspace-only key drafts were saved under before they were kept per user. */
+export function getLegacyProjectWizardStorageKey(workspaceId: WorkspaceId): string {
+  return `${STORAGE_KEY_PREFIX}:${workspaceId}`;
+}
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
