@@ -126,11 +126,17 @@ chooses its background, in this order. Keep to it when changing imagery selectio
   `exact: true`. "Delete this workspace" also matches "...want to delete this
   workspace" — anchor or use `exact: true`.
 - **`selectOption` needs a string/value/index**, not a regex object.
-- **maplibre-gl needs WebGL**, unreliable headless. Pages with a map: stub the
-  bbox/data endpoints empty so the map shows its empty state instead of
-  initializing; assert DOM, not the GL canvas. The dashboard auto-selects a
-  workspace when a project group has workspaces (→ mounts the map), so the
-  empty-state tests use empty `workspaces/mine`.
+- **maplibre-gl renders headless.** Chromium draws WebGL2 in software
+  (SwiftShader; `playwright.config.ts` pins the flag, and `webgl.spec.ts` checks
+  it), the same on macOS and Linux CI, so map tests are deterministic. The
+  `test` fixture serves a blank style and grey tiles in place of OpenFreeMap and
+  Bing (`stubMapNetwork`), because maplibre fires `load` only after every style
+  and tile request settles. Assert through the DOM and URL where you can (lock
+  markers, the editor's `#map=` hash, panels). Where only the canvas shows a
+  result, count pixels of a colour with a generous threshold; never use pixel
+  screenshots. Camera eases have no DOM signal, so wait them out. The dashboard
+  auto-selects a workspace when a project group has workspaces (→ mounts the
+  map).
 - **Nuxt dev server compiles routes lazily**, so cold parallel hits can be slow;
   `playwright.config.ts` sets a 10s `expect` timeout to absorb it. Run e2e
   against a production build if you want pre-compiled routes.

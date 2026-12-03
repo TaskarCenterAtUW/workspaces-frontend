@@ -31,8 +31,11 @@ async function collectCoverage(page: Page) {
 export const TEST_USER = { subject: USER_ID, displayName: 'Tester' };
 
 // Seeds a valid TDEI session into localStorage before any app code runs, so
-// services/index.ts constructs tdeiAuth in an authenticated state. Far-future
-// expiries keep the token "valid" and avoid any auto-refresh network call.
+// services/index.ts constructs tdeiAuth in an authenticated state. The access
+// token expires a day after the page loads, so it stays valid for the whole test
+// and the auto-refresh timer never fires. Don't push it past about 24 days: the
+// refresh delay goes to setTimeout, which fires at once for any delay above
+// 2^31-1 ms, and the app would then retry the refresh in a loop.
 export async function seedAuthenticatedSession(page: Page) {
   await page.addInitScript((user) => {
     localStorage.setItem('tdei-auth', JSON.stringify({
@@ -42,7 +45,7 @@ export async function seedAuthenticatedSession(page: Page) {
       displayName: user.displayName,
       accessToken: 'fake-access-token',
       refreshToken: 'fake-refresh-token',
-      expiresAt: '2099-01-01T00:00:00.000Z',
+      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(),
       refreshExpiresAt: '2099-01-01T00:00:00.000Z'
     }));
   }, TEST_USER);
@@ -87,6 +90,42 @@ export async function seedProjectGroupSelection(page: Page, group: { id: string;
   }, group);
 }
 
+// A blank map style, served in place of OpenFreeMap's (util/map-style.ts
+// OPENFREEMAP_STYLE_URL). `glyphs` is required because the project wizard's map
+// adds a symbol layer with text-field, which the style spec rejects without it.
+// No glyph is ever requested, because the style draws no text.
+export const BLANK_MAP_STYLE = {
+  version: 8,
+  glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
+  sources: {},
+  layers: [
+    { id: 'background', type: 'background', paint: { 'background-color': '#ffffff' } }
+  ]
+};
+
+// A 1x1 opaque grey PNG, served for every Bing imagery tile (review and merge maps).
+const GREY_TILE = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNoaGgAAAMEAYFL09IQAAAAAElFTkSuQmCC',
+  'base64'
+);
+
+// Headless Chromium renders maplibre through SwiftShader (software WebGL2), so
+// maps really load in e2e. These stubs keep them off the network: maplibre
+// fires 'load' only once every style and tile request has settled, so none may
+// hang. Sentry's reports are swallowed too. Tests can override any of these
+// routes, since a route registered later wins.
+export async function stubMapNetwork(page: Page) {
+  await page.route('https://tiles.openfreemap.org/styles/**', route =>
+    route.fulfill({ json: BLANK_MAP_STYLE })
+  );
+  await page.route('https://ecn.*.tiles.virtualearth.net/**', route =>
+    route.fulfill({ contentType: 'image/png', body: GREY_TILE })
+  );
+  await page.route('https://*.ingest.us.sentry.io/**', route =>
+    route.fulfill({ status: 200, body: '' })
+  );
+}
+
 // Playwright test fixture that stubs the API in the browser, reusing the same
 // canned data as the Vitest MSW handlers (test/mocks/fixtures.ts). This keeps a
 // single source of truth for response payloads across both test layers.
@@ -97,6 +136,8 @@ export async function seedProjectGroupSelection(page: Page, group: { id: string;
 // test flag.
 export const test = base.extend({
   page: async ({ page }, use) => {
+    await stubMapNetwork(page);
+
     await page.route(`${TEST_API_BASE}workspaces/mine`, route =>
       route.fulfill({ json: myWorkspaces })
     );

@@ -47,7 +47,11 @@ export default defineConfig({
   },
   use: {
     baseURL,
-    trace: 'on-first-retry'
+    trace: 'on-first-retry',
+    // Software WebGL2 (SwiftShader) for the maplibre maps. Playwright already
+    // passes this flag to Chromium; it's pinned here so a release that stops
+    // doing so can't quietly turn off every map test (see test/e2e/webgl.spec.ts).
+    launchOptions: { args: ['--enable-unsafe-swiftshader'] }
   },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } }
