@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { RapidManager } from '~/services/rapid';
 
 import type { TdeiAuthStore } from '~/services/tdei';
@@ -7,6 +7,117 @@ import type { TdeiAuthStore } from '~/services/tdei';
 vi.mock('~/services/index', () => ({
   workspacesClient: { getWorkspaceBbox: async () => undefined }
 }));
+
+const RAPID_URL = 'https://rapid.test/dist/';
+
+/** Installs a fake `Rapid` global (Rapid is an external script) whose Context is `context`. */
+function stubRapid(context: object) {
+  const Rapid = {
+    Context: vi.fn(function () {
+      return context;
+    })
+  };
+  vi.stubGlobal('Rapid', Rapid);
+  return Rapid;
+}
+
+/**
+ * Records what the manager adds to the head and body instead of adding it, so
+ * the script never loads by itself: a test fires its onload or onerror.
+ */
+function captureAppends() {
+  const added: Element[] = [];
+  const record = <T extends Node>(node: T) => {
+    added.push(node as unknown as Element);
+    return node;
+  };
+  vi.spyOn(document.head, 'appendChild').mockImplementation(record);
+  vi.spyOn(document.body, 'appendChild').mockImplementation(record);
+  const script = () => added.find((el): el is HTMLScriptElement => el.tagName === 'SCRIPT')!;
+  return { added, script };
+}
+
+// Written to the @test unit outline in services/rapid.ts.
+describe('RapidManager.load', () => {
+  const newManager = () =>
+    new RapidManager(RAPID_URL, 'https://www.openstreetmap.org/', { ok: true } as TdeiAuthStore, vi.fn(async () => {}));
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  // @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>rapid.css"> to the head and an async, crossorigin="anonymous" <script src="<base>rapid.js"> to the body (<base> = the base URL), only once: a later call adds nothing, whether the script is still loading or has loaded
+  it('adds Rapid\'s stylesheet to the head and its script to the body', () => {
+    const head = vi.spyOn(document.head, 'appendChild').mockImplementation(node => node);
+    const body = vi.spyOn(document.body, 'appendChild').mockImplementation(node => node);
+
+    newManager().load();
+
+    expect(head).toHaveBeenCalledOnce();
+    const link = head.mock.calls[0]![0] as HTMLLinkElement;
+    expect([link.tagName, link.getAttribute('rel'), link.getAttribute('type'), link.getAttribute('href')])
+      .toEqual(['LINK', 'stylesheet', 'text/css', 'https://rapid.test/dist/rapid.css']);
+    expect(body).toHaveBeenCalledOnce();
+    const script = body.mock.calls[0]![0] as HTMLScriptElement;
+    expect([script.tagName, script.src, script.async, script.getAttribute('crossorigin')])
+      .toEqual(['SCRIPT', 'https://rapid.test/dist/rapid.js', true, 'anonymous']);
+  });
+
+  // @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>rapid.css"> to the head and an async, crossorigin="anonymous" <script src="<base>rapid.js"> to the body (<base> = the base URL), only once: a later call adds nothing, whether the script is still loading or has loaded
+  it('adds them only once, even while the script is still loading', () => {
+    const { added, script } = captureAppends();
+    const Rapid = stubRapid({ embed: vi.fn() });
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    manager.load(); // e.g. coming back to the editor before the script has arrived
+    expect(added.map(el => el.tagName)).toEqual(['LINK', 'SCRIPT']);
+
+    (script().onload as () => void)();
+    manager.load();
+    expect(added).toHaveLength(2);
+    expect(Rapid.Context).toHaveBeenCalledOnce();
+  });
+
+  // @test unit: when the script loads, one Rapid Context is created and embedded (embed(true)) with the manager's container node and <base> as its asset path; it becomes rapidContext and loaded turns true
+  it('creates and embeds one Rapid context once the script has loaded', () => {
+    const { script } = captureAppends();
+    const context: Record<string, any> = { embed: vi.fn() };
+    const Rapid = stubRapid(context);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    expect(manager.loaded.value).toBe(false);
+    (script().onload as () => void)();
+
+    expect(Rapid.Context).toHaveBeenCalledOnce();
+    expect(context.embed).toHaveBeenCalledWith(true);
+    expect(context.containerNode).toBe(manager.containerNode);
+    expect(context.assetPath).toBe(RAPID_URL);
+    expect(manager.rapidContext).toBe(context);
+    expect(manager.loaded.value).toBe(true);
+    expect(manager.loadError.value).toBeUndefined();
+  });
+
+  // @test unit: a script that fails to load logs "Failed to load Rapid script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
+  it('logs a script that fails to load, and gives that as the reason it can\'t start', () => {
+    const { script } = captureAppends();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    expect(manager.loadError.value).toBeUndefined();
+    const failure = new Event('error');
+    (script().onerror as (e: Event) => void)(failure);
+
+    expect(logged).toHaveBeenCalledWith('Failed to load Rapid script from:', 'https://rapid.test/dist/rapid.js', failure);
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.loadError.value).toBe('The Rapid script failed to load. Reload the page to try again.');
+  });
+});
 
 describe('RapidManager subscriptions', () => {
   it('stops notifying page callbacks after their cleanup functions run', async () => {

@@ -1,3 +1,8 @@
+// Test outline (PathwaysEditorManager) → generated in test/unit/services/pathways-editor.test.ts
+// @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>iD.css"> to the head and an async, crossorigin="anonymous" <script src="<base>iD.js"> to the body (<base> = the base URL), only once: a later call adds nothing, whether the script is still loading or has loaded
+// @test unit: when the script loads, one iD context is created (iD.coreContext()) and embedded (embed(true)) with the manager's container node and <base> as its asset path, without setting the document title; it becomes editorContext and loaded turns true
+// @test unit: a script that fails to load logs "Failed to load Pathways editor script from:" with its URL, and loadError is "The Pathways editor script failed to load. Reload the page to try again."
+
 import {
   BlobReader,
   BlobWriter,
@@ -385,9 +390,14 @@ export class PathwaysEditorManager {
   #baseUrl: string;
   #osmUrl: string;
   #tdeiAuth: TdeiAuthStore;
+  /** Whether {@link load} has added the script and stylesheet, which it does once. */
+  #loadStarted = false;
 
   /** Reactive flag indicating whether the editor script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>;
+
+  /** Why the editor can't start, when its script couldn't load (for the edit page to show); undefined otherwise. */
+  loadError = ref<string>();
 
   /** The DOM element that the editor mounts into. */
   containerNode: HTMLDivElement;
@@ -405,10 +415,18 @@ export class PathwaysEditorManager {
     this.editorContext = null;
   }
 
+  /**
+   * Adds the editor's script and stylesheet to the document, once: later calls
+   * do nothing, including while the script is still loading (a second copy
+   * would replace the context that `init` is starting), so a returning page
+   * waits on the same load. If the script fails to load, the failure is logged
+   * and {@link loadError} says so.
+   */
   load() {
-    if (this.loaded.value) {
-      return
+    if (this.#loadStarted) {
+      return;
     }
+    this.#loadStarted = true;
 
     const style = document.createElement('link');
     style.setAttribute('href', this.#baseUrl + 'iD.css');
@@ -422,6 +440,10 @@ export class PathwaysEditorManager {
     script.crossOrigin = 'anonymous';
     script.async = true;
     script.onload = this.#onLoaded.bind(this);
+    script.onerror = (e) => {
+      console.error('Failed to load Pathways editor script from:', script.src, e);
+      this.loadError.value = 'The Pathways editor script failed to load. Reload the page to try again.';
+    };
     document.body.appendChild(script);
   }
 
