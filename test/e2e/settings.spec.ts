@@ -1,6 +1,6 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
-import { aWorkspace } from '../mocks/fixtures';
+import { aWorkspace, projectGroups, TEST_API_BASE } from '../mocks/fixtures';
 
 // Real e2e spec generated from the @test outline in pages/workspace/[id]/settings.vue.
 //
@@ -16,7 +16,8 @@ import { aWorkspace } from '../mocks/fixtures';
 // provide('workspace', ...). The panels additionally fetch on load:
 //   - Apps.vue: await getLongFormQuestSettings(1)  -> GET workspaces/1/quests/long/settings
 //   - Imagery.vue: onMounted getImagerySettings(1) -> GET workspaces/1/imagery/settings
-// All of these must be stubbed or the page 500s.
+// All of these must be stubbed or the page 500s. The navbar also loads the
+// user's TDEI project groups (useUserCapabilities), stubbed for every test below.
 //
 // CONVENTION: tests are written to the @test outline (intended behavior), not to
 // the current code. Where the implementation diverges the test is left to FAIL
@@ -96,6 +97,13 @@ async function stubSettings(page: Page) {
     route.fulfill({ json: imagerySchema })
   );
 }
+
+// The navbar's TDEI project-groups request (useUserCapabilities), on every page.
+test.beforeEach(async ({ page }) => {
+  await page.route(`${TEST_API_BASE}tdei-user/project-group-roles/**`, route =>
+    route.fulfill({ json: projectGroups })
+  );
+});
 
 // vue3-toastify renders each toast as role="alert" with a variant class.
 function successToast(page: Page) {

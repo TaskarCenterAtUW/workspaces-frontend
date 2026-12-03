@@ -1,5 +1,14 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
+import { projectGroups, TEST_API_BASE } from '../mocks/fixtures';
+
+// A signed-in user's navbar loads their TDEI project groups (useUserCapabilities),
+// as does the dashboard, where /signin sends them.
+test.beforeEach(async ({ page }) => {
+  await page.route(`${TEST_API_BASE}tdei-user/project-group-roles/**`, route =>
+    route.fulfill({ json: projectGroups })
+  );
+});
 
 // @test e2e: validate that all the API calls used on this page match the Swagger spec
 test('makes no API calls that violate the OpenAPI spec', async ({ page }) => {
