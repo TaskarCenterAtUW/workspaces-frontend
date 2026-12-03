@@ -5,7 +5,9 @@
 //            whose lookup by task number in the project's task list then fails
 // @test e2e: a task that doesn't exist (the API answers 404 to it by id, and no task in the project has that number) shows the error
 //            page "Task not found" and "This task does not exist or has been deleted." with "View my workspaces", as a missing project
-//            shows "Project not found", whether the editor is opened directly or from the project page
+//            shows "Project not found", whether the editor is opened directly or from the project page; an address whose task part
+//            isn't a positive whole number (e.g. .../tasks/abc/editor) is not found either, without asking the API, whether opened
+//            directly or reached within the app
 // @test e2e: if Rapid can't start because its script can't load, doesn't define Rapid or can't set Rapid up, the sidebar says so and
 //            why ("Rapid could not start." and the reason, e.g. "The Rapid script failed to load. Reload the page to try again."), with
 //            the rest of the page still there, rather than the editor staying blank
@@ -267,6 +269,14 @@ onBeforeUnmount(() => {
 // Both errors are fatal, or Nuxt doesn't show them: opened from the project page the editor
 // never appears, and opened directly the page fails on the missing task.
 async function loadTaskDetail(): Promise<WorkspaceProjectTaskDetail> {
+  // An address whose task part isn't a positive whole number (e.g. "abc") names no task, as
+  // loadProject treats a project id: not found, without asking the API.
+  const taskNumber = Number(taskId);
+
+  if (!Number.isInteger(taskNumber) || taskNumber <= 0) {
+    throw taskNotFoundError();
+  }
+
   let task: WorkspaceProjectTaskDetail | null;
 
   try {
@@ -288,15 +298,19 @@ async function loadTaskDetail(): Promise<WorkspaceProjectTaskDetail> {
   }
 
   if (!task) {
-    throw createError({
-      status: 404,
-      statusText: 'Task not found',
-      message: 'This task does not exist or has been deleted.',
-      fatal: true
-    });
+    throw taskNotFoundError();
   }
 
   return task;
+}
+
+function taskNotFoundError() {
+  return createError({
+    status: 404,
+    statusText: 'Task not found',
+    message: 'This task does not exist or has been deleted.',
+    fatal: true
+  });
 }
 
 function taskDetailsError(cause: unknown) {
