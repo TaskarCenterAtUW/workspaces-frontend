@@ -1,3 +1,9 @@
+// Test outline → generated in test/e2e/project-edit.spec.ts (bullets for parts of this page are also in
+//                components/project-wizard/RichTextEditor.vue and composables/useProjectEditMembers.ts)
+// @test e2e: the breadcrumb reads "Workspaces > {workspace title} > {project name}" (a name over 24 characters cut to 24 + "...");
+//            "Workspaces" leads to the workspace list (/dashboard), as on the project page, the workspace title to
+//            /workspace/{id}/projects and the project name to the project page
+
 <template>
   <app-page
     fluid

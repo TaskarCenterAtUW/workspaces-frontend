@@ -39,6 +39,15 @@ const fakes = vi.hoisted(() => {
     viewerBounds: [-122.5, 47.5, -122.25, 47.75] as [number, number, number, number]
   };
 
+  // MapLibre can't fit bounds when the padding leaves no room for them.
+  const leavesRoom = (padding: number | Padding) => {
+    const { top, bottom, left, right } = typeof padding === 'number'
+      ? { top: padding, bottom: padding, left: padding, right: padding }
+      : padding;
+
+    return left + right <= state.canvas.clientWidth && top + bottom <= state.canvas.clientHeight;
+  };
+
   class FakeMap {
     readonly listeners = new Map<string, Set<Listener>>();
     readonly onceListeners = new Map<string, Set<Listener>>();
@@ -68,13 +77,8 @@ const fakes = vi.hoisted(() => {
 
     readonly cameraForBounds = vi.fn((bounds: [number, number, number, number], options: { padding: number | Padding; maxZoom: number }) => {
       this.record('cameraForBounds');
-      const padding = typeof options.padding === 'number'
-        ? { top: options.padding, bottom: options.padding, left: options.padding, right: options.padding }
-        : options.padding;
 
-      // MapLibre can't fit bounds when the padding leaves no room for them.
-      if (padding.left + padding.right > state.canvas.clientWidth
-        || padding.top + padding.bottom > state.canvas.clientHeight) {
+      if (!leavesRoom(options.padding)) {
         return undefined;
       }
 
@@ -88,8 +92,14 @@ const fakes = vi.hoisted(() => {
       this.zoom = camera.zoom;
     });
 
-    readonly fitBounds = vi.fn((bounds: { getCenter(): LngLat }, _options: unknown) => {
+    // Like MapLibre's, leaves the camera where it is when it can't fit the bounds.
+    readonly fitBounds = vi.fn((bounds: { getCenter(): LngLat }, options: { padding: number | Padding }) => {
       this.record('fitBounds');
+
+      if (!leavesRoom(options.padding)) {
+        return;
+      }
+
       this.center = toLngLat(bounds.getCenter());
       this.zoom = 17;
     });
@@ -1004,9 +1014,42 @@ describe('ReviewMap', () => {
       expect(drawn(map)!.features.map(feature => feature.geometry.type)).toEqual([geometryType]);
       const [bounds, options] = map.fitBounds.mock.calls.at(-1)!;
       expect((bounds as unknown as { toArray(): unknown }).toArray()).toEqual([[-122.34, 47.6], [-122.32, 47.61]]);
-      expect(options).toEqual({ padding: 80, maxZoom: 20, duration: 0 });
+      expect(options).toEqual({ padding: { top: 80, bottom: 80, left: 80, right: 80 }, maxZoom: 20, duration: 0 });
       expect(fakes.state.popups[0]!.lngLat).toEqual([-122.33, 47.605]);
       expect(map.jumpTo).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['a map under 160 px wide', 150, 600],
+      ['a map under 160 px tall', 600, 120],
+      ['a 100 px square map', 100, 100]
+    ])('frames a way on %s (%i×%i), with no more than a quarter of the map as padding', async (_, width, height) => {
+      fakes.state.canvas = { clientWidth: width, clientHeight: height };
+      mocks.getElementFull.mockResolvedValue([
+        osmWay(20, [1, 2, 3]),
+        osmNode(1, 47.6, -122.34),
+        osmNode(2, 47.61, -122.33),
+        osmNode(3, 47.6, -122.32)
+      ]);
+
+      const wrapper = await mountMap(fixme({ type: 'way', id: 20, lat: 47.605, lon: -122.33 }));
+
+      const [, options] = theMap().fitBounds.mock.calls.at(-1)!;
+      expect(options).toEqual({
+        padding: {
+          top: Math.min(80, height / 4),
+          bottom: Math.min(80, height / 4),
+          left: Math.min(80, width / 4),
+          right: Math.min(80, width / 4)
+        },
+        maxZoom: 20,
+        duration: 0
+      });
+      // The camera has moved to the way.
+      const view = api(wrapper).getLatLonZoom();
+      expect(view?.zoom).toBe(17);
+      expect(view?.lat).toBeCloseTo(47.605);
+      expect(view?.lon).toBeCloseTo(-122.33);
     });
 
     it('draws a relation\'s member ways and nodes, with its note at the middle of what was drawn', async () => {

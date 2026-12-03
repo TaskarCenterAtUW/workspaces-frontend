@@ -218,12 +218,8 @@ import type {
 const route = useRoute();
 const workspaceId = Number(route.params.id);
 
-const workspace = await loadWorkspace(workspaceId).catch((error) => {
-  // Keep "Workspace not found" as is; anything else is a failure to load.
-  throw isNuxtError(error)
-    ? error
-    : createError({ statusCode: 500, statusMessage: 'Failed to load workspace.', data: error });
-});
+// Throws "Workspace not found", or a fatal "Failed to load workspace".
+const workspace = await loadWorkspace(workspaceId);
 
 const myTdeiRoles = await tdeiUserClient.getMyRolesForProjectGroupById(
   workspace.tdeiProjectGroupId

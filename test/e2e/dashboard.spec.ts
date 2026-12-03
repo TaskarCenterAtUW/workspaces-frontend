@@ -116,9 +116,8 @@ test.describe('dashboard', () => {
   });
 
   // @test e2e: validate that all the API calls used on this page match the Swagger spec
-  // Use the empty case so no workspace is auto-selected and the maplibre map
-  // never mounts (WebGL is unreliable headless). The recorder still sees the
-  // workspaces API call (GET workspaces/mine) and validates its response shape.
+  // The empty case: no workspace is auto-selected, so the only workspaces API
+  // call is GET workspaces/mine, whose response shape the recorder validates.
   // (The populated WorkspaceResponse shape is also asserted at the unit level.)
   test('makes no API calls that violate the OpenAPI spec', async ({ page }) => {
     await seedAuthenticatedSession(page);

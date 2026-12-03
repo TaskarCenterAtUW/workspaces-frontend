@@ -13,7 +13,7 @@
   @test unit: an item drawn while the page is hidden (a background tab, where the map can't reload its style until it's shown) isn't failed after 15 s: it's drawn once the page is shown; only time the page is visible counts towards the 15 s
   @test unit: a feedback item shows its feedback_text, and a note its first comment's text ("(empty)" when it has none), in a popup at its location that has no close button and stays open on map clicks; the camera jumps there at zoom 18
   @test unit: a fixme fetches its element with osmClient.getElementFull(workspaceId, type, id) and draws it in a "fixme-element" source: a #ff3d00 line over a grey casing for a way (a closed way as its outline) or a relation's member ways, and a #ff3d00 dot over a grey casing for a node or a relation's member nodes
-  @test unit: a fixme's note shows in a popup at the fixme's lat/lon, or at the middle of the drawn element's bounds when it has none (relations); the camera jumps there at zoom 19 when only points were drawn, otherwise fits the element (padding 80, max zoom 20, no animation)
+  @test unit: a fixme's note shows in a popup at the fixme's lat/lon, or at the middle of the drawn element's bounds when it has none (relations); the camera jumps there at zoom 19 when only points were drawn, otherwise fits the element (max zoom 20, no animation) with up to 80 px of padding on each side, but never more than a quarter of the map's width or height, so on a map under 160 px wide or tall the camera still moves to the element
   @test unit: if a fixme's element can't be loaded, logs a warning, draws nothing and still shows the note at the fixme's location at zoom 19; with nowhere to put the note (no location and nothing drawn, e.g. a relation that couldn't be loaded or has only relation members), sets mapError to "This relation has no location to show on the map. Open it in the editor to see it." (naming its type) and shows no popup
   @test unit: selecting another item while an earlier one is still loading (its diff or element still being fetched, or the style still reloading) discards the earlier draw: nothing of it is drawn, its failure sets no mapError, and loading stays true until the newest draw finishes
   @test unit: clicking a changed element on the diff selects it in the viewer (its new version, else its old) and sets currentDiff to that action; clicking where nothing is drawn deselects and sets currentDiff to undefined
@@ -323,13 +323,8 @@ async function drawChangeset(
 
   adiffViewer.addTo(reviewMap);
 
-  // Up to 200 px around the changes, but no more than a quarter of the map's
-  // width or height, so a small map (a phone's) frames them too.
-  const { clientWidth: width, clientHeight: height } = reviewMap.getCanvas();
-  const horizontal = Math.min(200, width / 4);
-  const vertical = Math.min(200, height / 4);
   const czb = reviewMap.cameraForBounds(adiffViewer.bounds(), {
-    padding: { top: vertical, bottom: vertical, left: horizontal, right: horizontal },
+    padding: framingPadding(200),
     maxZoom: 18,
   });
 
@@ -337,6 +332,19 @@ async function drawChangeset(
     reviewMap.jumpTo(czb);
     positioned = true;
   }
+}
+
+/**
+ * Up to `max` px of padding around what the camera frames, but no more than a
+ * quarter of the map's width or height: MapLibre won't move the camera when the
+ * padding leaves no room, so a small map (a phone's) frames it too.
+ */
+function framingPadding(max: number): maplibregl.PaddingOptions {
+  const { clientWidth: width, clientHeight: height } = reviewMap.getCanvas();
+  const horizontal = Math.min(max, width / 4);
+  const vertical = Math.min(max, height / 4);
+
+  return { top: vertical, bottom: vertical, left: horizontal, right: horizontal };
 }
 
 async function drawFeedback(feedback: TdeiFeedback, generation: number) {
@@ -475,7 +483,7 @@ async function drawFixme(fixme: OsmFixme, generation: number) {
     reviewMap.jumpTo({ center: at, zoom: 19 });
   }
   else {
-    reviewMap.fitBounds(bounds, { padding: 80, maxZoom: 20, duration: 0 });
+    reviewMap.fitBounds(bounds, { padding: framingPadding(80), maxZoom: 20, duration: 0 });
   }
   positioned = true;
 }

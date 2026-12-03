@@ -1,3 +1,10 @@
+// Test outline → generated in test/unit/composables/loadWorkspace.test.ts
+// @test unit: returns the workspace the API sends
+// @test unit: turns the API's 404 into a fatal "Workspace not found" 404 that says "This workspace does not exist or you do not have permission to access it."
+// @test unit: turns any other failure into a fatal "Failed to load workspace" 500, so the error page shows even after in-app navigation; only a request the caller aborted (through the client it passed) is passed on unchanged
+// @test unit: a workspace id that isn't a positive whole number is not found, without asking the API
+// @test unit: uses the client it is given
+
 import { workspacesClient } from '~/services/index';
 import { WorkspacesClientError } from '~/services/workspaces';
 
@@ -13,6 +20,12 @@ import type { Workspace } from '~/types/workspaces';
  * The API answers 404 both for a workspace that does not exist and for one in
  * a project group the user is not in, so the message covers both. An id that
  * is not a workspace id at all (`/workspace/abc/...`) is not found either.
+ *
+ * Every other failure is a fatal 500, "Failed to load workspace": Nuxt shows a
+ * non-fatal error thrown in setup only during the app's first load, so after
+ * in-app navigation (e.g. from the dashboard) the page would be blank. A
+ * request the caller aborted is passed on as it is: it was cancelled, not
+ * failed, and the caller has to be able to tell.
  */
 export async function loadWorkspace(
   workspaceId: number,
@@ -30,7 +43,16 @@ export async function loadWorkspace(
       throw workspaceNotFoundError();
     }
 
-    throw error;
+    if (error instanceof Error && error.name === 'AbortError') {
+      throw error;
+    }
+
+    throw createError({
+      status: 500,
+      statusText: 'Failed to load workspace',
+      data: error,
+      fatal: true
+    });
   }
 }
 
