@@ -662,7 +662,7 @@ describe('SettingsPanelApps', () => {
 
       expect(toast.error).toHaveBeenCalledWith(
         'Quest definition saved, but Publish and conflict handling were not: '
-        + 'Input should be 0, 1 or 2 Input should be a valid boolean.'
+        + 'Input should be 0, 1 or 2; Input should be a valid boolean.'
       );
     });
 
@@ -680,6 +680,38 @@ describe('SettingsPanelApps', () => {
       expect(toast.error).toHaveBeenCalledWith(
         'Quest definition saved, but Publish and conflict handling were not: '
         + 'Only the workspace lead can change these settings.'
+      );
+    });
+
+    it('adds no period after a reason cut short with "…"', async () => {
+      const longReason = `Conflict handling can't change while ${'a quest is open, '.repeat(30)}`;
+      serveApi({
+        workspacePatch: () => HttpResponse.json({ detail: longReason }, { status: 409, statusText: 'Conflict' })
+      });
+      const wrapper = await mountPanel();
+
+      await save(wrapper);
+
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(
+        /^Quest definition saved, but Publish and conflict handling were not: Conflict handling can't change while a quest is open, .*[a-z]…$/
+      ));
+    });
+
+    it('gives the error message, not the markup, when a proxy answers with an HTML error page', async () => {
+      serveApi({
+        type: 'JSON',
+        definition: VALID_DEFINITION,
+        questPatch: () => HttpResponse.html(
+          '<html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1></body></html>',
+          { status: 502, statusText: 'Bad Gateway' }
+        )
+      });
+      const wrapper = await mountPanel();
+
+      await save(wrapper);
+
+      expect(toast.error).toHaveBeenCalledWith(
+        `Nothing was saved: Workspaces request failed: Bad Gateway (${QUEST_SETTINGS_URL})`
       );
     });
 
@@ -789,6 +821,20 @@ describe('SettingsPanelApps', () => {
       ]);
       expect(alert.find('button').text()).toBe('Try again');
       expect(saveButton(wrapper)).toBeUndefined();
+    });
+
+    it('gives no reason under the notice for a proxy\'s HTML error page', async () => {
+      serveApi({
+        load: () => HttpResponse.html(
+          '<html><head><title>502 Bad Gateway</title></head><body><h1>502 Bad Gateway</h1></body></html>',
+          { status: 502, statusText: 'Bad Gateway' }
+        )
+      });
+      const wrapper = await mountPanel();
+
+      const alert = wrapper.find('[role="alert"]');
+      expect(alert.findAll('p').map(paragraph => paragraph.text())).toEqual([LOAD_FAILED]);
+      expect(alert.find('button').text()).toBe('Try again');
     });
 
     it('gives the error under the notice when the request gets no answer', async () => {
