@@ -461,7 +461,7 @@ test.describe('project contributors', () => {
       await expect(cancelButton(page)).toBeEnabled();
     });
 
-    test('if the add is saved but the list can\'t be reloaded, the dialog still closes with a warning', async ({ page }) => {
+    test('if the add is saved but the list can\'t be reloaded, the dialog still closes with a warning, and lists them anyway', async ({ page }) => {
       const api = await openContributorsTab(page);
       // Both loads as the page opens are done, so the next one is the reload after the add.
       await expect.poll(() => api.rolesLoads).toBe(2);
@@ -476,15 +476,30 @@ test.describe('project contributors', () => {
       await openAddContributor(page);
       const dialog = addContributorDialog(page);
       await dialog.getByRole('option', { name: /Ann Andrews/ }).click();
+      await pickDialogRole(page, 'Validator');
       await saveButton(page).click();
 
       await expect(page.locator('.Toastify__toast--warning'))
         .toContainText('Contributor added, but the list could not be refreshed.');
       await expect(dialog).toBeHidden();
       expect(api.roleWrites).toEqual([
-        { method: 'POST', path: ROLES_PATH, body: { user_id: ANN_ID, role: 'contributor' } }
+        { method: 'POST', path: ROLES_PATH, body: { user_id: ANN_ID, role: 'validator' } }
       ]);
+      expect(api.rolesLoads).toBe(3);
       await expect(page.locator('.Toastify__toast--error')).toHaveCount(0);
+
+      // The add is saved, so Ann is listed with her new role, though the list wasn't reloaded.
+      await expect(contributorsCard(page).getByRole('heading', { level: 2 })).toHaveText('Contributors (4)');
+      await expect(contributorRow(page, 'Ann Andrews')).toContainText('Validator access');
+      await expect(contributorRow(page, 'Ann Andrews').getByRole('combobox'))
+        .toHaveAccessibleName('Change role for Ann Andrews: Validator');
+
+      // So the dialog shows her as already added, rather than offering her again.
+      await openAddContributor(page);
+      const ann = dialog.getByRole('option', { name: /Ann Andrews/ });
+      await expect(ann).toBeDisabled();
+      await expect(ann).toContainText('Already added');
+      expect(api.roleWrites).toHaveLength(1);
     });
   });
 

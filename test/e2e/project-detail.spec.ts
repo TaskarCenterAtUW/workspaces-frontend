@@ -1569,6 +1569,24 @@ test.describe('project page contributors', () => {
       .toEqual([{ user_id: ADA_ID, role: 'validator' }]);
   });
 
+  test('an add whose reload fails still closes with a warning, and lists the person with their new role anyway', async ({ page }) => {
+    const api = await stubProjectApi(page);
+    await openContributorsTab(page, api);
+    const dialog = await openAddContributor(page);
+    api.failing.add('roles');
+
+    await dialog.getByText('Ada Lovelace').click();
+    await chooseOption(page, dialog.getByRole('combobox', { name: /^Select contributor role/ }), 'Validator');
+    await dialog.getByRole('button', { name: 'Add Contributor', exact: true }).click();
+
+    await expect(page.getByText('Contributor added, but the list could not be refreshed.')).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Contributors (6)' })).toBeVisible();
+    await expect(roleSelect(page, 'Ada Lovelace')).toHaveAccessibleName('Change role for Ada Lovelace: Validator');
+    expect(requestsTo(api, 'POST', `${PROJECT_API_PATH}/roles`).map(request => request.body))
+      .toEqual([{ user_id: ADA_ID, role: 'validator' }]);
+  });
+
   test('removing a contributor asks first; Remove deletes them and Cancel changes nothing', async ({ page }) => {
     const api = await stubProjectApi(page);
     await openContributorsTab(page, api);

@@ -75,7 +75,8 @@
 //            slower search never replaces newer results; people already on the project show "Already added"; adding someone as Validator or
 //            Contributor posts {user_id, role} to .../roles, and the dialog stays open with a spinner until the API answers, then closes and
 //            the reloaded list shows them; a failed add keeps the dialog open with the person and role still chosen and shows the API's
-//            message; an add whose reload fails still closes, with a warning that the list couldn't be refreshed
+//            message; an add whose reload fails still closes, with a warning that the list couldn't be refreshed, and lists the
+//            person with their new role anyway, as the Edit Project page does
 // @test e2e: removing a contributor asks "Remove {name} from this project?"; Remove sends DELETE .../roles/{userId} and drops them from the list,
 //            Cancel changes nothing, and a failure shows an error toast and keeps them
 // @test e2e: changing a contributor's role in their row (Validator or Contributor) shows it at once and sends PUT .../roles/{userId} {role}; if
@@ -937,6 +938,9 @@ async function handleAddContributor(payload: {
     return;
   }
 
+  // The dialog only adds someone it lists, so take their name now, before a search can
+  // change the list.
+  const addedUser = projectGroupUsers.value.find(user => user.authUid === payload.userId);
   addingContributor.value = true;
 
   try {
@@ -949,8 +953,22 @@ async function handleAddContributor(payload: {
     return;
   }
 
-  // The add is saved, so the dialog closes even if the list can't be reloaded: trying the
-  // add again would only be refused as a duplicate.
+  // The add is saved, so list them now, as the Edit Project page does: if the reload below
+  // fails, they still show (and the dialog marks them "Already added") instead of going missing.
+  if (!projectContributors.value.some(contributor => contributor.id === payload.userId)) {
+    projectContributors.value = [
+      ...projectContributors.value,
+      {
+        id: payload.userId,
+        name: addedUser?.displayName ?? payload.userId,
+        role: payload.role,
+        updatedAt: new Date()
+      }
+    ];
+  }
+
+  // The dialog closes even if the list can't be reloaded: trying the add again would only be
+  // refused as a duplicate.
   try {
     projectContributors.value = await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
   }
