@@ -3,6 +3,8 @@
 //            a project, creating a project) shows "Workspace not found" and "This workspace does not exist or you do not have
 //            permission to access it." with the app's navbar, not a 500 error (ARIA snapshot this state)
 // @test e2e: A workspace id that is not a number (e.g. /workspace/abc/settings) also shows "Workspace not found"
+// @test e2e: A workspace page opened from within the app (e.g. Review or Settings from the dashboard's workspace menu) whose workspace
+//            the API fails to load (an error other than 404) shows "Failed to load workspace" with the app's navbar, not a blank page
 // @test e2e: "View my workspaces" leaves the error page for the dashboard, which loads the user's workspaces again
 // @test e2e: An address with no page shows "Page not found"
 

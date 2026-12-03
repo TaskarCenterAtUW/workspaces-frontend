@@ -5,7 +5,8 @@ import { aWorkspace, projectGroups, USER_ID } from '../mocks/fixtures';
 import type { Locator, Page, Request, Route } from '@playwright/test';
 
 // Generated from the @test outlines in pages/workspace/[id]/projects/[projectId]/index.vue (the
-// project page) and components/workspace-project-details/TasksTab.vue (its e2e bullet).
+// project page), components/workspace-project-details/TasksTab.vue (its e2e bullet) and
+// tasks/[taskId]/editor.vue (the task editor page's).
 //
 // Every API call the page makes is answered from one mutable ProjectApi state, so a test can
 // change what the API returns, hold a response back (hold()), or make a call fail partway
@@ -1706,6 +1707,35 @@ test.describe('project page load failures', () => {
       await page.goto(path);
 
       await expect(errorHeading(page, 'Failed to load project details')).toBeVisible();
+    });
+  }
+
+  // The task editor page's outline. Both ways, since Nuxt handles an error thrown in a page's
+  // setup differently on the app's first load and after in-app navigation.
+  for (const opened of ['directly', 'from the project page'] as const) {
+    test(`a task whose details the API can't load shows "Failed to load task details" when its editor is opened ${opened}`, async ({ page }) => {
+      const api = await stubProjectApi(page, {
+        workspaceRole: 'contributor',
+        tasks: [taskResponse(1), taskResponse(7, { lock: lockBy(USER_ID, 'Tester') })]
+      });
+      // Registered after the stub's task details, so it wins over them.
+      const failTaskDetails = () => page.route(`${ROUTE}/tasks/7`, route =>
+        route.fulfill({ status: 500, json: { detail: 'Internal Server Error' } })
+      );
+
+      if (opened === 'directly') {
+        await failTaskDetails();
+        await page.goto(`${PROJECT_PATH}/tasks/7/editor`);
+      }
+      else {
+        await openProject(page, api, '?tab=tasks');
+        await failTaskDetails();
+        await selectTask(page, 7);
+        await barAction(page).click();
+      }
+
+      await expect(errorHeading(page, 'Failed to load task details')).toBeVisible();
+      await expect(page).toHaveURL(editorUrl(7));
     });
   }
 });
