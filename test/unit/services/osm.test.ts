@@ -14,7 +14,6 @@ const tdeiClient = {
   auth: { complete: false, accessToken: '' }
 } as unknown as TdeiClient;
 
-const OSM_WEB_BASE = 'http://api.test/osm/';
 const OSM_API_BASE = 'http://api.test/osm/api/0.6/';
 
 // A minimal but real osmChange document: one created node carrying a tag and a
@@ -28,7 +27,7 @@ const OSM_CHANGE_XML = `<osmChange version="0.6">
 </osmChange>`;
 
 function makeClient() {
-  return new OsmApiClient(OSM_WEB_BASE, OSM_API_BASE, tdeiClient);
+  return new OsmApiClient(OSM_API_BASE, tdeiClient);
 }
 
 function stubDownload(xml: string = OSM_CHANGE_XML) {
@@ -269,7 +268,7 @@ describe('OsmApiClient errors', () => {
     // The refresh fails before the OSM request is sent, so nothing here came
     // from the OSM server.
     const refreshFailure = new BaseHttpClientError(new Response(null, { status: 503 }));
-    const client = new OsmApiClient(OSM_WEB_BASE, OSM_API_BASE, {
+    const client = new OsmApiClient(OSM_API_BASE, {
       sendProtectedRequest: async () => {
         throw refreshFailure;
       }
@@ -287,7 +286,7 @@ describe('OsmApiClient errors', () => {
     );
 
     const refreshFailure = new BaseHttpClientError(new Response(null, { status: 503 }));
-    const client = new OsmApiClient(OSM_WEB_BASE, OSM_API_BASE, {
+    const client = new OsmApiClient(OSM_API_BASE, {
       sendProtectedRequest: async (send: (accessToken: string) => Promise<Response>) => {
         await send('expired-token').catch(() => undefined);
         throw refreshFailure;

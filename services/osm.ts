@@ -19,45 +19,10 @@ import type {
   OsmChangesetComment,
   OsmElement,
   OsmElementType,
-  OsmNode,
   OsmNote,
   OsmTags,
-  OsmWay,
 } from '~/types/osm';
 import type { WorkspaceId } from '~/types/workspaces';
-
-function formatFeatureIdPlaceholder(attributeName: string, feature: Element) {
-  const id = feature.getAttribute(attributeName);
-
-  if (id && id[0] !== '-') {
-    feature.setAttribute(attributeName, '-' + id);
-  }
-}
-
-function formatFeatureIdPlaceholders(feature: Element) {
-  // OSM-based APIs generally expect negative IDs for insertions:
-  formatFeatureIdPlaceholder('id', feature);
-
-  if (feature.tagName === 'node') {
-    // Nodes are by far the most common features--exit early to avoid
-    // an extra string comparison:
-    return
-  }
-
-  if (feature.tagName === 'way') {
-    for (const child of feature.children) {
-      if (child.tagName === 'nd') {
-        formatFeatureIdPlaceholder('ref', child);
-      }
-    }
-  } else if (feature.tagName === 'relation') {
-    for (const child of feature.children) {
-      if (child.tagName === 'member') {
-        formatFeatureIdPlaceholder('ref', child);
-      }
-    }
-  }
-}
 
 function noteFeatureToEntity(feature: Feature): OsmNote {
   const geometry = feature.geometry as Point;
@@ -81,112 +46,6 @@ function notesGeoJsonToEntities(geoJson: FeatureCollection): OsmNote[] {
   return geoJson.features.map(noteFeatureToEntity);
 }
 
-function cleanOscForDemo(features: Element[]) {
-  const nodeIds = new Set();
-  const ways = [];
-  const wayIds = new Set();
-  const relations = [];
-
-  for (const node of features) {
-    if (node.tagName === 'node') {
-      nodeIds.add(node.getAttribute('id'));
-    } else if (node.tagName === 'way') {
-      ways.push(node);
-    } else if (node.tagName === 'relation') {
-      relations.push(node);
-    }
-  }
-
-  let orphanCounter = 0;
-
-  for (const way of ways) {
-    let totalNodes = 0;
-    let nodesRemoved = 0;
-
-    for (const child of [...way.children]) {
-      if (child.tagName === 'nd') {
-        totalNodes++;
-
-        if (!nodeIds.has(child.getAttribute('ref'))) {
-          child.remove();
-          nodesRemoved++;
-        }
-      }
-    }
-
-    if (nodesRemoved > 0) {
-      orphanCounter += nodesRemoved;
-
-      if (totalNodes - nodesRemoved <= 1) {
-        way.remove();
-        continue;
-      }
-    }
-
-    wayIds.add(way.getAttribute('id'));
-  }
-
-  for (const relation of relations) {
-    let totalMembers = 0;
-    let membersRemoved = 0;
-
-    for (const child of [...relation.children]) {
-      if (child.tagName === 'member') {
-        totalMembers++;
-
-        if (!wayIds.has(child.getAttribute('ref'))) {
-          child.remove();
-          membersRemoved++;
-        }
-      }
-    }
-
-    if (membersRemoved > 0) {
-      orphanCounter += membersRemoved;
-
-      if (totalMembers - membersRemoved === 0) {
-        relation.remove();
-      }
-    }
-  }
-
-  if (orphanCounter > 0) {
-    console.warn(`Removed ${orphanCounter} orphan references!`);
-  }
-}
-
-export function osm2osc(changesetId: number, osmXml: string): string {
-  const osmDoc = xml.parse(osmXml);
-  const features = [];
-
-  // Filter features and build an intermediate collection. Appending
-  // nodes to another document will break this iterator:
-  for (const feature of osmDoc.documentElement.children) {
-    if (feature.nodeType === Node.TEXT_NODE) {
-      continue;
-    }
-
-    features.push(feature);
-  }
-
-  const oscDoc = xml.parse(
-    '<osmChange version="0.6"><create /><modify /><delete /></osmChange>'
-  );
-  const createNode = oscDoc.firstChild!.firstChild!;
-
-  for (const feature of features) {
-    feature.setAttribute('changeset', String(changesetId));
-    formatFeatureIdPlaceholders(feature);
-
-    createNode.appendChild(feature);
-  }
-
-  // TODO: we should show an error for incomplete graphs:
-  cleanOscForDemo(features);
-
-  return xml.serialize(oscDoc);
-}
-
 export class OsmApiClientError extends Error {
   response: Response;
 
@@ -197,18 +56,15 @@ export class OsmApiClientError extends Error {
 }
 
 export class OsmApiClient extends BaseHttpClient implements ICancelableClient {
-  #webUrl: string;
   #tdeiClient: TdeiClient;
 
   constructor(
-    webUrl: string,
     apiUrl: string,
     tdeiClient: TdeiClient,
     signal?: AbortSignal
   ) {
     super(apiUrl, signal);
 
-    this.#webUrl = webUrl;
     this.#tdeiClient = tdeiClient;
 
     // OSM API can return XML or JSON based on the header or file extension:
@@ -222,15 +78,10 @@ export class OsmApiClient extends BaseHttpClient implements ICancelableClient {
 
   clone(signal?: AbortSignal) {
     return new OsmApiClient(
-      this.#webUrl,
       this._baseUrl,
       this.#tdeiClient,
       signal ?? this._abortSignal
     );
-  }
-
-  webUrl(rest: string) {
-    return this.#webUrl + rest
   }
 
   async provisionUser() {
@@ -281,25 +132,6 @@ export class OsmApiClient extends BaseHttpClient implements ICancelableClient {
     return `${bbox.min_lon},${bbox.min_lat},${bbox.max_lon + pad},${bbox.max_lat + pad}`;
   }
 
-  async getElement(
-    workspaceId: WorkspaceId,
-    type: string,
-    id: number,
-    version: number,
-  ): Promise<OsmElement> {
-    const response = await this._get(`${type}/${id}/${version}`, {
-      headers: {
-        'Accept': 'application/json',
-        'X-Workspace': String(workspaceId),
-      },
-    });
-
-    const element = (await response.json()).elements[0];
-    element.tags = element.tags ?? { };
-
-    return element;
-  }
-
   /**
    * An element as it is now, with what it's made of: a node alone, or a way or
    * relation with its nodes (and a relation's member ways) — enough to draw it.
@@ -314,51 +146,6 @@ export class OsmApiClient extends BaseHttpClient implements ICancelableClient {
     });
 
     return (await response.json()).elements ?? [];
-  }
-
-  async getNodes(workspaceId: WorkspaceId, nodeIds: (number | string)[]): Promise<OsmNode[]> {
-    const response = await this._get(`nodes?nodes=${nodeIds.join(',')}`, {
-      headers: {
-        'Accept': 'application/json',
-        'X-Workspace': String(workspaceId),
-      },
-    });
-
-    const nodes = (await response.json()).elements;
-
-    for (const node of nodes) {
-      node.timestamp = new Date(node.timestamp);
-    }
-
-    return nodes;
-  }
-
-  async getWays(workspaceId: WorkspaceId, wayIds: (number | string)[]): Promise<OsmWay[]> {
-    const response = await this._get(`ways?ways=${wayIds.join(',')}`, {
-      headers: {
-        'Accept': 'application/json',
-        'X-Workspace': String(workspaceId),
-      },
-    });
-
-    const ways = (await response.json()).elements;
-
-    for (const way of ways) {
-      way.timestamp = new Date(way.timestamp);
-    }
-
-    return ways;
-  }
-
-  async getWaysForNode(workspaceId: WorkspaceId, nodeId: number): Promise<OsmElement[]> {
-    const response = await this._get(`node/${nodeId}/ways`, {
-      headers: {
-        'Accept': 'application/json',
-        'X-Workspace': String(workspaceId),
-      },
-    });
-
-    return (await response.json()).elements;
   }
 
   async listChangesets(

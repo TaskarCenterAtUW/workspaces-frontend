@@ -9,7 +9,6 @@ import { parseCsv } from '~/util/csv';
 import { pathwayIdGenerator, stopIdGenerator } from '~/services/gtfs-ids';
 import { combineLevelOutlines, isLevelArea, isPathway, stopNodes } from '~/services/pathways-levels';
 import { createEmptyGtfsDataset, createGtfsArchive } from '~/util/gtfs';
-import * as xml from '~/util/xml';
 import type { TdeiAuthStore, TdeiClient } from '~/services/tdei';
 
 const CHANGESET_FILE = 'changeset';
@@ -63,59 +62,6 @@ export async function openTdeiPathwaysArchive(
   const map = new Map(await Promise.all(filePromises));
 
   return map;
-}
-
-export function pathways2osc(changesetId: number, dataset: Map<string, any[]>) {
-  const oscDoc = xml.parse(
-    '<osmChange version="0.6"><create /><modify /><delete /></osmChange>'
-  );
-  const createNode = oscDoc.firstChild!.firstChild!;
-  const stopNodeIdMap = new Map();
-  let currentId = -1;
-
-  for (const stop of dataset.get('stops.txt') ?? []) {
-    const node = xml.makeNode(oscDoc, 'node', {
-      id: currentId,
-      changeset: changesetId,
-      version: 1,
-      lat: stop.stop_lat.trim(),
-      lon: stop.stop_lon.trim()
-    });
-
-    for (const [k, v] of Object.entries(stop)) {
-      if (k !== 'stop_lat' && k !== 'stop_lon') {
-        node.appendChild(xml.makeNode(oscDoc, 'tag', { k, v }));
-      }
-    }
-
-    stopNodeIdMap.set(stop.stop_id, currentId);
-    createNode.appendChild(node);
-    currentId--;
-  }
-
-  for (const pathway of dataset.get('pathways.txt') ?? []) {
-    const way = xml.makeNode(oscDoc, 'way', {
-      id: currentId,
-      changeset: changesetId,
-      version: 1
-    });
-
-    way.appendChild(xml.makeNode(oscDoc, 'nd', {
-      ref: stopNodeIdMap.get(pathway.from_stop_id)
-    }));
-    way.appendChild(xml.makeNode(oscDoc, 'nd', {
-      ref: stopNodeIdMap.get(pathway.to_stop_id)
-    }));
-
-    for (const [k, v] of Object.entries(pathway)) {
-      way.appendChild(xml.makeNode(oscDoc, 'tag', { k, v }));
-    }
-
-    createNode.appendChild(way);
-    currentId--;
-  }
-
-  return xml.serialize(oscDoc);
 }
 
 // The stops.txt and pathways.txt columns from the GTFS reference, in spec order.
