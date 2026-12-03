@@ -3,7 +3,8 @@
   @test unit: renders a toolbar named "Instruction formatting" with type="button" buttons labelled Bold, Italic, Link, Bullet list, Numbered list, Image, Table and Quote, in that order, above an editable text area holding the v-model HTML (an empty paragraph for ''); mounting emits no update:modelValue
   @test unit: assistive technology sees the text area as a multi-line text box (role="textbox", aria-multiline="true") named by the aria-label its parent passes, e.g. aria-label="Instructions"
   @test e2e: the instructions text box is named for its heading: "Instructions" on the wizard's Settings step, "Detailed Task Instructions" on the project edit page
-  @test unit: typing emits update:modelValue with the editor's HTML (e.g. "<p>Check curb ramps</p>"); deleting all the text emits '' rather than "<p></p>"
+  @test unit: typing emits update:modelValue with the editor's HTML (e.g. "<p>Check curb ramps</p>"); deleting all the text emits '' rather than "<p></p>", unless a table is left: a table counts as content even while its cells are empty, so one added to an empty editor is emitted as the editor's HTML
+  @test e2e: on the project edit page, a table added to empty instructions enables Save, and Save sends the table as the instructions
   @test unit: a parent that echoes each emitted value back doesn't reset the editor, so consecutive edits are kept; a different v-model value from the parent replaces the content without emitting, and '' empties it
   @test unit: an address typed into the text becomes a link once a space follows it, with https:// added when it has no scheme: www.example.com links to https://www.example.com, example.com/page to https://example.com/page, and example.com:8080/page, whose host and port aren't a scheme, to https://example.com:8080/page
   @test unit: a link in the v-model HTML to another scheme, such as javascript:alert(1), javascript:1/alert(1) (not a host and port) or one behind a space, keeps its text but not the link
@@ -141,7 +142,9 @@ const editor = useEditor({
     }
   },
   onUpdate({ editor: currentEditor }) {
-    const nextValue = currentEditor.isEmpty ? '' : currentEditor.getHTML();
+    // TipTap's isEmpty sees no content in a table whose cells are empty, but the user added it.
+    const isEmpty = currentEditor.isEmpty && !currentEditor.$node('table');
+    const nextValue = isEmpty ? '' : currentEditor.getHTML();
     lastEditorModelValue.value = nextValue;
     model.value = nextValue;
   },

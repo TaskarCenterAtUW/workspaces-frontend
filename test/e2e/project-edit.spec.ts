@@ -73,6 +73,32 @@ test.describe('project edit', () => {
     await expect(page.getByRole('button', { name: 'Save' })).toBeDisabled();
   });
 
+  // @test e2e: on the project edit page, a table added to empty instructions enables Save, and Save sends the table as the instructions
+  test('saves a table added to empty instructions', async ({ page }) => {
+    await stubProjectEdit(page);
+    await page.route('**/workspaces/1/tasking/projects/18', route =>
+      route.fulfill({ json: { ...project, instructions: null } })
+    );
+    await page.goto('/workspace/1/projects/18/edit?section=instructions');
+
+    const editor = page.getByRole('textbox', { name: 'Detailed Task Instructions' });
+    const save = page.getByRole('button', { name: 'Save' });
+    await expect(editor).toBeVisible();
+    await expect(save).toBeDisabled();
+
+    await page.getByRole('toolbar', { name: 'Instruction formatting' }).getByRole('button', { name: 'Table' }).click();
+
+    await expect(editor.locator('table tr')).toHaveCount(3);
+    await expect(save).toBeEnabled();
+
+    const update = page.waitForRequest(request => request.method() === 'PATCH');
+    await save.click();
+    const { instructions } = (await update).postDataJSON() as { instructions: string };
+    expect(instructions).toContain('<table');
+    expect(instructions.match(/<th\b/g)).toHaveLength(3);
+    expect(instructions.match(/<td\b/g)).toHaveLength(6);
+  });
+
   test('flags an over-long Description on the Project details tab', async ({ page }) => {
     await stubProjectEdit(page);
     await page.goto('/workspace/1/projects/18/edit?section=details');

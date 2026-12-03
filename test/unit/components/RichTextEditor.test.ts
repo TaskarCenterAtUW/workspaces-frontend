@@ -168,6 +168,54 @@ describe('RichTextEditor', () => {
     expect(lastEmitted(wrapper)).toBe('');
   });
 
+  it('emits a table added to an empty editor, though its cells are empty', async () => {
+    const wrapper = mountEditor('');
+    const editor = await editorOf(wrapper);
+
+    await button(wrapper, 'Table').trigger('click');
+    await flushPromises();
+
+    expect(lastEmitted(wrapper)).toBe(editor.getHTML());
+    expect(lastEmitted(wrapper)).toContain('<table');
+    expect(editor.getText().trim()).toBe('');
+    // Echoed back by the parent, it leaves the table in place.
+    expect(surface(wrapper).findAll('table tr')).toHaveLength(3);
+  });
+
+  it('emits the table left once the text in its cells is deleted', async () => {
+    const wrapper = mountEditor(
+      '<table><tbody><tr><th><p>Ramp</p></th></tr><tr><td><p>North</p></td></tr></tbody></table>'
+    );
+    const editor = await editorOf(wrapper);
+
+    for (const text of ['Ramp', 'North']) {
+      let from = -1;
+      editor.state.doc.descendants((node, pos) => {
+        if (from < 0 && node.isText && node.text === text) {
+          from = pos;
+        }
+      });
+      editor.chain().focus().deleteRange({ from, to: from + text.length }).run();
+    }
+    await flushPromises();
+
+    expect(lastEmitted(wrapper)).toBe(editor.getHTML());
+    expect(lastEmitted(wrapper)).toContain('<table');
+  });
+
+  it('emits \'\' once everything, a table included, is deleted', async () => {
+    const wrapper = mountEditor('');
+    const editor = await editorOf(wrapper);
+    await button(wrapper, 'Table').trigger('click');
+    await flushPromises();
+
+    editor.chain().focus().selectAll().deleteSelection().run();
+    await flushPromises();
+
+    expect(surface(wrapper).find('table').exists()).toBe(false);
+    expect(lastEmitted(wrapper)).toBe('');
+  });
+
   // @test unit: a parent that echoes each emitted value back doesn't reset the editor, so consecutive edits are kept; a different v-model value from the parent replaces the content without emitting, and '' empties it
   it('preserves consecutive edits when the controlled parent echoes each update', async () => {
     const wrapper = mount(RichTextEditor, {
