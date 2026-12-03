@@ -2,7 +2,7 @@
 
 import { mountSuspended } from '@nuxt/test-utils/runtime';
 import { describe, expect, it, vi } from 'vitest';
-import { defineComponent, h, ref } from 'vue';
+import { defineComponent, h, nextTick, ref } from 'vue';
 
 import ProjectGroupPicker from '~/components/ProjectGroupPicker.vue';
 
@@ -11,6 +11,45 @@ import ProjectGroupPicker from '~/components/ProjectGroupPicker.vue';
 vi.mock('~/services/index', () => ({}));
 
 const CURRENT_PROJECT_GROUP_ID = '33333333-3333-3333-3333-333333333333';
+
+const PUGET_SOUND = { tdei_project_group_id: '11111111-1111-1111-1111-111111111111', name: 'Puget Sound' };
+const EASTSIDE = { tdei_project_group_id: '22222222-2222-2222-2222-222222222222', name: 'Eastside Trails' };
+const CURRENT = { tdei_project_group_id: CURRENT_PROJECT_GROUP_ID, name: 'Current' };
+
+// Mounts the picker as a page does, with v-model bound to the parent's value.
+async function mountPicker(props: Record<string, unknown> = {}) {
+  const wrapper = await mountSuspended(ProjectGroupPicker, {
+    props: {
+      'id': 'project-group-picker',
+      'modelValue': CURRENT.tdei_project_group_id,
+      'options': [PUGET_SOUND, EASTSIDE, CURRENT],
+      'onUpdate:modelValue': async (value: string | null | undefined) => {
+        await wrapper.setProps({ modelValue: value });
+      },
+      ...props
+    },
+    attachTo: document.body
+  });
+  return wrapper;
+}
+
+type PickerWrapper = Awaited<ReturnType<typeof mountPicker>>;
+
+// Dispatches a real, cancelable keydown so defaultPrevented can be read.
+async function press(wrapper: PickerWrapper, key: string): Promise<KeyboardEvent> {
+  const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
+  wrapper.get('input').element.dispatchEvent(event);
+  await nextTick();
+  return event;
+}
+
+function isListOpen(wrapper: PickerWrapper): boolean {
+  return wrapper.find('.pg-dropdown').exists();
+}
+
+function highlightedNames(wrapper: PickerWrapper): string[] {
+  return wrapper.findAll('.highlighted').map(item => item.text());
+}
 
 describe('ProjectGroupPicker', () => {
   it('shows the current option immediately without requiring interaction', async () => {
@@ -122,5 +161,41 @@ describe('ProjectGroupPicker', () => {
       props: { modelValue: CURRENT_PROJECT_GROUP_ID, options }
     });
     expect((optional.get('input').element as HTMLInputElement).required).toBe(false);
+  });
+
+  it('keeps the selected group on Enter right after reopening following a pick from a filtered list', async () => {
+    const wrapper = await mountPicker();
+    await wrapper.get('input').trigger('focus');
+    await wrapper.get('input').setValue('east');
+    await press(wrapper, 'ArrowDown');
+    expect(highlightedNames(wrapper)).toEqual(['Eastside Trails']);
+    await press(wrapper, 'Enter');
+    expect(wrapper.props('modelValue')).toBe(EASTSIDE.tdei_project_group_id);
+    expect(isListOpen(wrapper)).toBe(false);
+
+    await press(wrapper, 'ArrowDown');
+    expect(isListOpen(wrapper)).toBe(true);
+    expect(highlightedNames(wrapper)).toEqual([]);
+    await press(wrapper, 'Enter');
+
+    expect(wrapper.props('modelValue')).toBe(EASTSIDE.tdei_project_group_id);
+    expect(wrapper.emitted('update:modelValue')).toEqual([[EASTSIDE.tdei_project_group_id]]);
+  });
+
+  it('keeps the selected group on Enter right after reopening following Escape', async () => {
+    const wrapper = await mountPicker();
+    await wrapper.get('input').trigger('focus');
+    await press(wrapper, 'ArrowDown');
+    await press(wrapper, 'ArrowDown');
+    expect(highlightedNames(wrapper)).toEqual(['Eastside Trails']);
+    await press(wrapper, 'Escape');
+    expect(isListOpen(wrapper)).toBe(false);
+
+    await press(wrapper, 'ArrowDown');
+    expect(highlightedNames(wrapper)).toEqual([]);
+    await press(wrapper, 'Enter');
+
+    expect(wrapper.props('modelValue')).toBe(CURRENT.tdei_project_group_id);
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined();
   });
 });

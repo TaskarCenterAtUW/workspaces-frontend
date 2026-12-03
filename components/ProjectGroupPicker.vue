@@ -165,8 +165,7 @@ watch(
 
 const selectGroup = (id: string) => {
   model.value = id
-  isOpen.value = false
-  syncDisplayName()
+  closeDropdown()
 }
 
 const onFocus = (e: Event) => {
@@ -228,8 +227,11 @@ const onKeydown = (e: KeyboardEvent) => {
   }
 }
 
+// Clearing the highlight means a reopened list can't send Enter to a group
+// highlighted earlier.
 const closeDropdown = () => {
   isOpen.value = false
+  activeIndex.value = -1
   syncDisplayName()
 }
 
