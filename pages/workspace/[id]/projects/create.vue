@@ -1,3 +1,12 @@
+// Test outline → generated in test/e2e/project-create.spec.ts (bullets for parts of this page are also in
+//                components/project-wizard/AoiGeometryMap.vue and components/project-wizard/RichTextEditor.vue; error.vue's
+//                outline covers this page's "Workspace not found")
+// @test e2e: opened from the projects list ("New Project"), a failure to load the user's TDEI roles in the workspace's project group
+//            shows the error page "Failed to load TDEI project group roles", never a blank page
+// @test e2e: a user who may not create projects (neither the workspace's lead nor a POC of its project group) who reaches this
+//            page from within the app sees the error page "You can't create projects in this workspace", saying "Only workspace
+//            leads or project group POCs can create projects.", never a blank page
+
 <template>
   <app-page
     fluid
@@ -196,7 +205,7 @@
 </template>
 
 <script setup lang="ts">
-import { projectWizardClient, tdeiUserClient, workspacesClient } from '~/services/index';
+import { projectWizardClient, workspacesClient } from '~/services/index';
 import { resolveHttpErrorMessage } from '~/services/http';
 import { projectTextLengthError } from '~/util/project-text';
 import { validateProjectCustomImagery } from '~/services/project-custom-imagery';
@@ -221,21 +230,21 @@ const workspaceId = Number(route.params.id);
 // Throws "Workspace not found", or a fatal "Failed to load workspace".
 const workspace = await loadWorkspace(workspaceId);
 
-const myTdeiRoles = await tdeiUserClient.getMyRolesForProjectGroupById(
-  workspace.tdeiProjectGroupId
-).catch((error) => {
-  throw createError({ statusCode: 500, statusMessage: 'Failed to load TDEI project group roles.', data: error });
-});
+// Throws a fatal "Failed to load TDEI project group roles".
+const myTdeiRoles = await loadMyTdeiRoles(workspace.tdeiProjectGroupId);
 
 const { canCreateProject } = useWorkspaceProjectPermissions(
   () => workspace.role,
   myTdeiRoles
 );
 
+// Fatal, or Nuxt shows it only on the app's first load: from the projects list the page stays blank.
 if (!canCreateProject.value) {
   throw createError({
-    statusCode: 403,
-    statusMessage: 'Only workspace leads or project group POCs can create projects.',
+    status: 403,
+    statusText: 'You can\'t create projects in this workspace',
+    message: 'Only workspace leads or project group POCs can create projects.',
+    fatal: true
   });
 }
 

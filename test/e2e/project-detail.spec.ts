@@ -1896,6 +1896,118 @@ test.describe('project page load failures', () => {
       expect(requestsTo(api, 'GET', TASKS_API_PATH).length).toBeGreaterThan(listLoads);
     });
   }
+
+  // A task that doesn't exist: the API answers 404 to it as an id, and no task in the project has
+  // that number.
+  for (const opened of ['directly', 'from the project page'] as const) {
+    test(`a task that doesn't exist shows "Task not found" when its editor is opened ${opened}`, async ({ page }) => {
+      const api = await stubProjectApi(page, {
+        workspaceRole: 'contributor',
+        tasks: [taskResponse(1), taskResponse(7, { lock: lockBy(USER_ID, 'Tester') })]
+      });
+      let taskNumber: number;
+
+      if (opened === 'directly') {
+        taskNumber = 99;
+        await page.goto(`${PROJECT_PATH}/tasks/${taskNumber}/editor`);
+      }
+      else {
+        taskNumber = 7;
+        await openProject(page, api, '?tab=tasks');
+        await selectTask(page, taskNumber);
+        // Meanwhile, the task is deleted.
+        api.tasks = api.tasks.filter(task => task.task_number !== taskNumber);
+        await barAction(page).click();
+      }
+
+      await expect(errorHeading(page, 'Task not found')).toBeVisible();
+      await expect(page.getByRole('alert')).toContainText('This task does not exist or has been deleted.');
+      await expect(page.getByRole('link', { name: 'View my workspaces' })).toBeVisible();
+      await expect(page).toHaveURL(editorUrl(taskNumber));
+    });
+  }
+
+  // The edit page's own loads (its outline), opened from the project page ("Edit project"): Nuxt
+  // shows a non-fatal error thrown in a page's setup only during the app's first load.
+  const editPageFailures = [
+    {
+      when: 'the user\'s TDEI roles can\'t be loaded',
+      breakApi: (api: ProjectApi) => api.failing.add('tdeiRoles'),
+      title: 'Failed to load TDEI project group roles'
+    },
+    {
+      when: 'the user may no longer edit the project',
+      breakApi: (api: ProjectApi) => {
+        api.workspaceRole = 'contributor';
+      },
+      title: 'You can\'t edit this project',
+      detail: 'Only workspace leads or project group POCs can edit this project.'
+    },
+    {
+      when: 'the team members can\'t be loaded',
+      breakApi: (api: ProjectApi) => api.failing.add('roles'),
+      title: 'Failed to load project team members'
+    }
+  ];
+
+  for (const { when, breakApi, title, detail } of editPageFailures) {
+    test(`opened from the project page, the edit page shows "${title}" when ${when}`, async ({ page }) => {
+      const api = await stubProjectApi(page);
+      await openProject(page, api);
+      breakApi(api);
+
+      await page.getByRole('button', { name: 'Edit project' }).click();
+
+      await expect(page).toHaveURL(`${PROJECT_PATH}/edit`);
+      await expect(errorHeading(page, title)).toBeVisible();
+      if (detail) {
+        await expect(page.getByRole('alert').filter({ has: page.getByRole('heading', { level: 1, name: title }) }))
+          .toContainText(detail);
+      }
+      // Inside the app's layout, so the navbar is still there to get around.
+      await expect(page.getByRole('navigation').first()).toBeVisible();
+    });
+  }
+});
+
+// The task editor page's outline: Rapid 2 that can't start (cases as in edit.spec.ts).
+test.describe('task editor page', () => {
+  const rapidScriptWith = (body: string) => (route: Route) => route.fulfill({
+    contentType: 'application/javascript',
+    headers: { 'Access-Control-Allow-Origin': '*' }, // the app loads editor scripts with CORS
+    body
+  });
+  const startFailures = [
+    {
+      when: 'its script can\'t load',
+      serve: (route: Route) => route.abort(),
+      reason: 'The Rapid script failed to load. Reload the page to try again.'
+    },
+    {
+      when: 'its script doesn\'t define Rapid',
+      serve: rapidScriptWith(''),
+      reason: 'Rapid script was not loaded.'
+    },
+    {
+      when: 'Rapid can\'t be set up from its script',
+      serve: rapidScriptWith('window.Rapid = { Context: class { embed() { throw new Error(\'Rapid 2 broke\'); } } };'),
+      reason: 'Rapid couldn\'t be set up. Reload the page to try again.'
+    }
+  ];
+
+  for (const { when, serve, reason } of startFailures) {
+    test(`says Rapid could not start, and why, when ${when}`, async ({ page }) => {
+      await stubProjectApi(page);
+      await page.route('**/rapid/rapid.js', serve);
+
+      await page.goto(`${PROJECT_PATH}/tasks/1/editor`);
+
+      await expect(page.getByRole('alert').filter({ hasText: 'Rapid could not start.' }))
+        .toHaveText(`Rapid could not start. ${reason}`);
+      // The rest of the page is there: the task, and the way back to the project's tasks.
+      await expect(page.getByText('Task #1', { exact: true }).first()).toBeVisible();
+    });
+  }
 });
 
 test.describe('project page API contract', () => {

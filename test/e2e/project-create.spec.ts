@@ -442,3 +442,56 @@ test('names the instructions text box on the Settings step', async ({ page }) =>
 
   await expect(page.getByRole('textbox', { name: 'Instructions' })).toBeVisible();
 });
+
+// Opened from the projects list ("New Project"): Nuxt shows a non-fatal error thrown in a page's
+// setup only during the app's first load, so after in-app navigation the page was blank.
+test.describe('project create page load failures', () => {
+  const newProject = (page: Page) => page.getByRole('link', { name: /New Project/ });
+  const errorPage = (page: Page) => page.getByRole('alert').filter({ has: page.getByRole('heading', { level: 1 }) });
+
+  async function openProjectsList(page: Page) {
+    await stubWizard(page);
+    await page.route('**/workspaces/1/tasking/projects?**', route =>
+      route.fulfill({ json: { results: [], pagination: { page: 1, page_size: 10, total: 0 } } })
+    );
+    await page.goto('/workspace/1/projects');
+    await expect(newProject(page)).toBeVisible();
+  }
+
+  // @test e2e: opened from the projects list ("New Project"), a failure to load the user's TDEI roles in the workspace's project group
+  //            shows the error page "Failed to load TDEI project group roles", never a blank page
+  test('a failure to load the user\'s TDEI roles shows "Failed to load TDEI project group roles"', async ({ page }) => {
+    await openProjectsList(page);
+    // From here on, the roles fail to load.
+    await page.route('**/project-group-roles/**', route =>
+      route.fulfill({ status: 500, json: { detail: 'Internal Server Error' } })
+    );
+
+    await newProject(page).click();
+
+    await expect(page).toHaveURL('/workspace/1/projects/create');
+    await expect(errorPage(page).getByRole('heading', { level: 1, name: 'Failed to load TDEI project group roles' })).toBeVisible();
+    // Inside the app's layout, so the navbar is still there to get around.
+    await expect(page.getByRole('navigation').first()).toBeVisible();
+  });
+
+  // @test e2e: a user who may not create projects (neither the workspace's lead nor a POC of its project group) who reaches this
+  //            page from within the app sees the error page "You can't create projects in this workspace", saying "Only workspace
+  //            leads or project group POCs can create projects.", never a blank page
+  test('a user who may no longer create projects sees why on the error page', async ({ page }) => {
+    await openProjectsList(page);
+    // Meanwhile the user stopped leading the workspace, and holds no TDEI role in its project group.
+    await page.route('**/workspaces/1', route => route.fulfill({ json: { ...aWorkspace, role: 'contributor' } }));
+    await page.route('**/project-group-roles/**', route =>
+      route.fulfill({ json: [{ ...projectGroups[0], roles: [] }] })
+    );
+
+    await newProject(page).click();
+
+    await expect(page).toHaveURL('/workspace/1/projects/create');
+    await expect(errorPage(page).getByRole('heading', { level: 1, name: 'You can\'t create projects in this workspace' }))
+      .toBeVisible();
+    await expect(errorPage(page)).toContainText('Only workspace leads or project group POCs can create projects.');
+    await expect(page.getByRole('navigation').first()).toBeVisible();
+  });
+});
