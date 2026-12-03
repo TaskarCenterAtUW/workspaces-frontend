@@ -1,5 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Rapid3Manager } from '~/services/rapid3';
+import {
+  COMPLETENESS_VALIDATOR_ID,
+  COMPLETENESS_VALIDATOR_STRINGS,
+  CONNECTIVITY_VALIDATOR_ID,
+  CONNECTIVITY_VALIDATOR_STRINGS,
+  LEVELS_VALIDATOR_ID,
+  LEVELS_VALIDATOR_STRINGS,
+  REFERENCE_VALIDATOR_ID,
+  REFERENCE_VALIDATOR_STRINGS,
+  REQUIRED_FIELDS_VALIDATOR_ID,
+  REQUIRED_FIELDS_VALIDATOR_STRINGS
+} from '~/services/rapid3-validation';
 
 import type { TdeiAuthStore } from '~/services/tdei';
 
@@ -9,6 +21,32 @@ import type { TdeiAuthStore } from '~/services/tdei';
 // The whole-workspace load looks up the workspace's bbox through the OSM client.
 vi.mock('~/services/index', () => ({ osmClient: { getExportBbox: vi.fn() } }));
 vi.mock('~/util/rapid-background', () => ({ chooseBackgroundForWorkspace: vi.fn(async () => {}) }));
+// The level tools need Rapid's graph: a stand-in records what the manager does with them.
+vi.mock('~/services/rapid3-levels', async (importOriginal) => {
+  const { ref } = await import('vue');
+  return {
+    ...await importOriginal<typeof import('~/services/rapid3-levels')>(),
+    Rapid3LevelTools: vi.fn(function (this: Record<string, unknown>) {
+      this.workspaceLoad = ref<string>();
+      this.retryWorkspaceLoad = undefined;
+      this.outlineMissingLevelsWhenSettled = vi.fn();
+      this.referenceChoices = vi.fn(() => [{ value: 'L0', label: 'Street' }]);
+    })
+  };
+});
+vi.mock('~/services/rapid3-tag-labels');
+// The pathways rules, without their IDs and strings.
+vi.mock('~/services/rapid3-validation', async importOriginal => ({
+  ...await importOriginal<typeof import('~/services/rapid3-validation')>(),
+  installReferenceValidator: vi.fn(),
+  installRequiredFieldsValidator: vi.fn(),
+  installCompletenessValidator: vi.fn(),
+  installConnectivityValidator: vi.fn(),
+  installLevelsValidator: vi.fn(),
+  installCloseNodesFilter: vi.fn(),
+  installWorkspaceRevalidation: vi.fn(),
+  showRulesInIssuesPane: vi.fn()
+}));
 
 const RAPID_URL = 'https://rapid.test/dist';
 const OSM_URL = 'http://api.test/osm/';
@@ -249,5 +287,79 @@ describe('Rapid3Manager request interceptor', () => {
     }
     const init = {};
     expect(interceptor('https://elsewhere.example/osm/api/0.6/map.json', init)).toBe(init);
+  });
+});
+
+describe('Rapid3Manager strings', () => {
+  async function localeChange(datatype: string) {
+    const { context } = await startedManager({ datatype });
+    const l10n = context.systems.l10n;
+    expect(l10n.prependListener.mock.calls[0][0]).toBe('localechange');
+    const listener: () => void = l10n.prependListener.mock.calls[0][1];
+    // Switches to a locale, returning what Rapid's string store was given.
+    return (localeCode: string) => {
+      l10n.localeCode = localeCode;
+      l10n._store.set.mockClear();
+      listener();
+      return l10n._store.set.mock.calls as [string | string[], string][];
+    };
+  }
+
+  const BRANDED = { 'core.commit.title': 'Upload Changes', 'core.map_data.layers.osm.title': 'Workspace Data', 'core.loading_auth': 'Connecting...' };
+  const brandedFor = (written: [string | string[], string][]) => written.filter(([key]) => typeof key === 'string');
+  const gtfsFor = (written: [string | string[], string][]) => written.filter(([key]) => Array.isArray(key)) as [string[], string][];
+
+  // @test unit: on each change to an English locale, the OSM-branded strings get workspace wording (e.g. core.commit.title "Upload Changes", core.map_data.layers.osm.title "Workspace Data", core.loading_auth "Connecting...") under 'en', and also under the locale's own code for en-* variants other than en-US; non-English locales keep Rapid's own strings
+  it('words the OSM-branded strings for the workspace in English locales only', async () => {
+    const switchTo = await localeChange('osw');
+
+    for (const [localeCode, codes] of [['en', ['en']], ['en-US', ['en']], ['en-GB', ['en', 'en-GB']]] as const) {
+      const branded = new Map(brandedFor(switchTo(localeCode)));
+      for (const code of codes) {
+        for (const [key, text] of Object.entries(BRANDED)) {
+          expect(branded.get(`${code}.${key}`)).toBe(text);
+        }
+      }
+      expect(new Set([...branded.keys()].map(key => String(key).split('.')[0]))).toEqual(new Set(codes));
+    }
+
+    expect(switchTo('fr')).toEqual([]);
+  });
+
+  // @test unit: for a pathways workspace, every locale change (English or not) also writes the schema's field option labels (e.g. is_bidirectional 1 "Bidirectional") at [code, 'tagging', 'presets', 'fields', field, 'options', value] and the five GTFS validators' strings at [code, 'core', 'issues', validator id, key], under 'en' (Rapid's fallback for strings a locale lacks) and an English variant's own code; an osw workspace gets neither
+  it('writes a pathways workspace\'s GTFS strings in English for every locale', async () => {
+    const switchTo = await localeChange('pathways');
+    const validators = [
+      [REFERENCE_VALIDATOR_ID, REFERENCE_VALIDATOR_STRINGS],
+      [REQUIRED_FIELDS_VALIDATOR_ID, REQUIRED_FIELDS_VALIDATOR_STRINGS],
+      [COMPLETENESS_VALIDATOR_ID, COMPLETENESS_VALIDATOR_STRINGS],
+      [CONNECTIVITY_VALIDATOR_ID, CONNECTIVITY_VALIDATOR_STRINGS],
+      [LEVELS_VALIDATOR_ID, LEVELS_VALIDATOR_STRINGS]
+    ] as const;
+
+    for (const [localeCode, codes] of [['en', ['en']], ['en-US', ['en']], ['en-GB', ['en', 'en-GB']], ['de', ['en']], ['fr-CA', ['en']]] as const) {
+      const written = switchTo(localeCode);
+      const gtfs = gtfsFor(written);
+      for (const code of codes) {
+        expect(gtfs).toContainEqual([[code, 'tagging', 'presets', 'fields', 'is_bidirectional', 'options', '1'], 'Bidirectional']);
+        expect(gtfs).toContainEqual([[code, 'tagging', 'presets', 'fields', 'wheelchair_boarding', 'options', '1'], 'Wheelchair accessible']);
+        for (const [id, strings] of validators) {
+          for (const [key, text] of Object.entries(strings)) {
+            expect(gtfs).toContainEqual([[code, 'core', 'issues', id, key], text]);
+          }
+        }
+      }
+      expect(new Set(gtfs.map(([key]) => key[0]))).toEqual(new Set(codes));
+      // The OSM-branded wording stays English-only.
+      expect(brandedFor(written).length > 0).toBe(localeCode.startsWith('en'));
+    }
+  });
+
+  // @test unit: for a pathways workspace, every locale change (English or not) also writes the schema's field option labels (e.g. is_bidirectional 1 "Bidirectional") at [code, 'tagging', 'presets', 'fields', field, 'options', value] and the five GTFS validators' strings at [code, 'core', 'issues', validator id, key], under 'en' (Rapid's fallback for strings a locale lacks) and an English variant's own code; an osw workspace gets neither
+  it('writes no GTFS strings for an osw workspace', async () => {
+    const switchTo = await localeChange('osw');
+
+    expect(gtfsFor(switchTo('en'))).toEqual([]);
+    expect(gtfsFor(switchTo('de'))).toEqual([]);
   });
 });

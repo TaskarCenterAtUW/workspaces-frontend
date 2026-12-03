@@ -399,15 +399,12 @@ export class Rapid3Manager {
     //
     const l10n = context.systems.l10n;
     l10n.prependListener('localechange', () => {
-      // The replacements below are English, so only apply them to English locales.
-      // Other locales keep Rapid's own translations.
       const code = String(l10n.localeCode ?? '').toLowerCase();
-      if (code !== 'en' && !code.startsWith('en-')) {
-        return;
-      }
+      const english = code === 'en' || code.startsWith('en-');
       // Internally 'en-US' is stored under 'en'; other English variants (e.g. 'en-GB')
       // fall back to 'en', so write the overrides there and under the variant itself.
-      const codes = code === 'en' || code === 'en-us' ? ['en'] : ['en', l10n.localeCode];
+      // Every other locale falls back to 'en' too, for strings it lacks.
+      const codes = !english || code === 'en' || code === 'en-us' ? ['en'] : ['en', l10n.localeCode];
       // Change strings
       const replacements = {
         'loading_auth': 'Connecting...', // was: "Connecting to OpenStreetMap..."
@@ -429,15 +426,21 @@ export class Rapid3Manager {
         'shortcuts.command.toggle_osm_data.label': 'Toggle Workspace data', // was: "Toggle OpenStreetMap data"
         'shortcuts.command.toggle_osm_notes.label': 'Toggle Workspace notes' // was: "Toggle OpenStreetMap notes"
       };
-      for (const c of codes) {
-        for (const [k, v] of Object.entries(replacements)) {
-          l10n._store.set(`${c}.core.${k}`, v);
+      // The replacements are English, so only apply them to English locales.
+      // Other locales keep Rapid's own translations.
+      if (english) {
+        for (const c of codes) {
+          for (const [k, v] of Object.entries(replacements)) {
+            l10n._store.set(`${c}.core.${k}`, v);
+          }
         }
       }
 
       // Rapid reads field option labels only from its translation strings, so copy
       // the pathways schema's `strings.options` labels (e.g. is_bidirectional 0/1)
-      // into the tagging strings that its radio/combo fields look up.
+      // into the tagging strings that its radio/combo fields look up. Rapid has no
+      // translations of these or of the GTFS validators' strings, so every locale
+      // gets them, in English: under 'en', which it falls back to.
       if (this.datatype === 'pathways') {
         type LabeledField = { strings?: { options?: Record<string, string> } };
         const fields = pathwaysSchema.scopes[0]!.fields as Record<string, LabeledField>;
