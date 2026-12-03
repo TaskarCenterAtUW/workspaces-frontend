@@ -1,3 +1,38 @@
+<!--
+  Test outline → generated in test/unit/components/PathwaysLevelPanel.test.ts
+  @test unit: every level row has "Refit", which reshapes its outline into a box around its stops; it's disabled, with a tooltip saying why, unless the level has exactly one outline and some stops
+  @test unit: each level row shows the level's name and counts its nodes and edges (pathways) in that station, or in no station under "No station" ("1 node", "2 edges")
+  @test unit: "Outline all (N)" by the heading, shown while N levels have no outline, boxes each of them; the panel keeps no warnings list of its own (level problems are reported as Rapid issues)
+  @test unit: an outline much bigger than its stops need has its level's "Refit" highlighted
+  @test unit: each level (and "No level") expands to list its nodes and edges in that station, under their own categories; clicking one selects it; the expand button is disabled while there's nothing to list
+  @test unit: a list of nodes and edges that empties (e.g. its level's last stop moves to another level) isn't shown, and its expand button reads as closed
+  @test unit: lists levels highest first (positive level_index, 0, then negative), each showing its level_index ("–" when it has none), and selecting one shows only that level and selects its outline; selecting it again shows everything and deselects the outline
+  @test unit: switching from a shown level straight to "No station", a station's "No level" or a level with no outline deselects the first level's outline, as showing everything does
+  @test unit: "No station" (at the top, over the levels no station uses) shows only features not tied to a station; it's hidden when there's nothing outside a station
+  @test unit: "No station" expands to list the nodes and edges with no station and no level, and shows when only an edge is there
+  @test unit: only stations with features in the map view are listed, even the one being viewed; until the map view is known, every station is listed
+  @test unit: when stations are out of the map view, a note below the list counts them ("1 station is out of view; pan or zoom the map to list it.", or "N stations are out of view; pan or zoom the map to list them."); there's no note while every station is listed
+  @test unit: clicking a station's name selects the station in the editor
+  @test unit: pointing at or focusing a station's name, a level (its outline) or a listed node or edge highlights it on the map until the pointer or focus leaves; one thing is highlighted at a time, and expanding or collapsing a level, "No level" or "No station", or closing the panel, clears the highlight
+  @test unit: each station starts with "No level", which shows that station's features that have no level
+  @test unit: the station heading and "No level" each have a zoom button (the whole station, or its features with no level) that doesn't change what's shown; "No station" has none
+  @test unit: each level row has a "Zoom to <level>" button that zooms the map to that level, without changing what's shown or selected
+  @test unit: levels are grouped under the name of each station whose stops use them, so a level several stations use is listed, and marked when shown, under each; with no stations there are no station headings
+  @test unit: levels with an outline can be reordered within their station by dragging or with the arrow keys, which renumbers level_index; dropping one on a level without an outline moves it to the bottom of the levels that have one
+  @test unit: after an arrow key moves a level, keyboard focus stays on that level's handle; Up on the top level or Down on the lowest level with an outline does nothing
+  @test unit: while a level is dragged its row is dimmed and a line shows where it will land (above or below the row under the pointer, or below the lowest outlined level when over a level without an outline); ending the drag clears both, and dropping a level on itself or where it already is reorders nothing
+  @test unit: moving a level with no level_index numbers it by its new position; moving another level leaves it blank
+  @test unit: a row doesn't repeat a level_id or level_name that equals its level_index, or a level_name that equals its level_id
+  @test unit: levels missing an outline or a level_index are flagged as errors on their rows, which sit below the numbered levels
+  @test unit: levels without an outline show a disabled handle saying to add an outline first, and can't be dragged or moved with the arrow keys
+  @test unit: with no levels at all, the list says "No levels yet. Levels appear here once stops have a level_id."
+  @test unit: while the whole workspace is loading, a note says levels may show under "No station"; if it fails, a note offers "Retry"; the note goes away once it has loaded
+  @test unit: a "Things to review (N)" section lists every feature with a fixme note (its label and the note), and is hidden when there are none (and no reference drawing); "Hide"/"Show" collapses the list
+  @test unit: clicking a fixme entry selects its feature, and pointing at or focusing one highlights it on the map until the pointer or focus leaves
+  @test unit: a fixme entry's highlight follows the other rows' rules: one thing is highlighted at a time, and it's cleared when the list is hidden, when the entry goes away (its note is removed) and when the panel closes
+  @test unit: while a level with a reference drawing is shown, "Things to review" has a checkbox to show or hide it, notes while it's loading or if it couldn't load (with "Retry"), and shows a legend of the roles it draws, each with its color; the section appears for a drawing even with no fixme notes
+  @test unit: with a reference drawing but no fixme notes, "Things to review" shows only the drawing's controls: no count, no "Hide"/"Show" and no fixme list
+-->
 <template>
   <aside
     class="level-panel"
@@ -393,29 +428,6 @@ import { levelsHighestFirst } from '~/services/pathways-levels';
 
 import type { LevelPathway, LevelStop, Rapid3LevelTools, ReferenceDrawingStatus } from '~/services/rapid3-levels';
 import type { Level, LevelView, StationLevelGroup } from '~/services/pathways-levels';
-
-// @test unit: every level row has "Refit", which reshapes its outline into a box around its stops; disabled (saying why) without one outline and some stops
-// @test unit: each level shows its name, node count and edge (pathway) count; "Outline all" by the heading boxes every level that has no outline (level problems are Rapid issues, see services/rapid3-validation.ts)
-// @test unit: an outline much bigger than its stops need has its level's "Refit" highlighted
-// @test unit: each level (and "No level") expands to list its nodes and edges in that station, under their own categories; clicking one selects it
-// @test unit: lists levels highest first (positive level_index, 0, then negative), each showing its level_index, and selecting one shows only that level and selects its outline; selecting it again shows everything
-// @test unit: "No station" (at the top, over the levels no station uses) shows only features not tied to a station; it's hidden when there's nothing outside a station
-// @test unit: only stations with features in the map view are listed, even the one being viewed
-// @test unit: clicking a station's name selects the station in the editor
-// @test unit: pointing at a station's name, a level or a listed node or edge highlights it on the map
-// @test unit: each station starts with "No level", which shows that station's features that have no level
-// @test unit: the station heading and "No level" each have a zoom button (the whole station, or its features with no level)
-// @test unit: with more than one station, levels are grouped under the stations whose stops use them
-// @test unit: levels with an outline can be reordered by dragging or with the arrow keys, which renumbers level_index
-// @test unit: moving a level with no level_index numbers it by its new position; moving another level leaves it blank
-// @test unit: a row doesn't repeat a level_id or level_name that equals its level_index, or a level_name that equals its level_id
-// @test unit: "No station" expands to list the nodes and edges with no station and no level, and shows when only an edge is there
-// @test unit: levels missing an outline or a level_index are flagged as errors on their rows, which sit below the numbered levels
-// @test unit: levels without an outline show a disabled handle saying to add an outline first
-// @test unit: while the whole workspace is loading, a note says levels may show under "No station"; if it fails, a note offers "Retry"
-// @test unit: a "Things to review (N)" section lists every feature with a fixme note (its label and the note), and is hidden when there are none (and no reference drawing); "Hide"/"Show" collapses the list
-// @test unit: clicking a fixme entry selects its feature, and pointing at or focusing one highlights it on the map
-// @test unit: while a level with a reference drawing is shown, "Things to review" has a checkbox to show or hide it, notes while it's loading or if it couldn't load (with "Retry"), and shows a legend of the roles it draws, each with its color; the section appears for a drawing even with no fixme notes
 
 const props = defineProps<{
   tools: Rapid3LevelTools;

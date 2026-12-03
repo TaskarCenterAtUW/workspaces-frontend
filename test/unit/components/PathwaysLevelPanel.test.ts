@@ -145,7 +145,7 @@ describe('PathwaysLevelPanel', () => {
     expect(tools.updateReferenceDrawing).toHaveBeenCalledTimes(1);
   });
 
-  // @test unit: with a reference drawing but no fixme notes, "Things to review" shows only the drawing's controls: no count, no "Hide"/"Show" and no empty fixme list
+  // @test unit: with a reference drawing but no fixme notes, "Things to review" shows only the drawing's controls: no count, no "Hide"/"Show" and no fixme list
   it('shows only the drawing\'s controls under Things to review when there are no fixme notes', async () => {
     const tools = stubTools('L0');
     tools.referenceDrawing.value = { levelId: 'L0', status: 'shown', legend: [] };
@@ -159,7 +159,7 @@ describe('PathwaysLevelPanel', () => {
     expect(section.find('[aria-label="Features with a fixme note"]').exists()).toBe(false);
   });
 
-  // @test unit: clicking a fixme entry selects its feature, and pointing at or focusing one highlights it on the map
+  // @test unit: clicking a fixme entry selects its feature, and pointing at or focusing one highlights it on the map until the pointer or focus leaves
   it('selects a fixme entry\'s feature when clicked, and highlights it while pointed at or focused', async () => {
     const tools = stubTools();
     tools.fixmes.value = [{ id: 'w7', label: 'Stairs: A ↔ B', note: 'which way does it go?', stationIds: [] }];
@@ -178,7 +178,7 @@ describe('PathwaysLevelPanel', () => {
     expect(tools.select).toHaveBeenCalledWith('w7');
   });
 
-  // @test unit: a fixme entry's highlight is also cleared when the entry goes away while pointed at or focused (the list is hidden, the note is removed, or the panel closes), as the other rows' highlights are
+  // @test unit: a fixme entry's highlight follows the other rows' rules: one thing is highlighted at a time, and it's cleared when the list is hidden, when the entry goes away (its note is removed) and when the panel closes
   it('clears a fixme entry\'s highlight when the entry goes away under the pointer or focus', async () => {
     const tools = stubTools();
     const stairs = { id: 'w7', label: 'Stairs: A ↔ B', note: 'which way does it go?', stationIds: [] };
@@ -218,7 +218,7 @@ describe('PathwaysLevelPanel', () => {
     expect(highlightCalls(tools).at(-1)).toEqual([['w7'], true]);
   });
 
-  // @test unit: each level shows its name, node count and edge (pathway) count; "Outline all" by the heading boxes every level that has no outline (level problems are Rapid issues, see services/rapid3-validation.ts)
+  // @test unit: "Outline all (N)" by the heading, shown while N levels have no outline, boxes each of them; the panel keeps no warnings list of its own (level problems are reported as Rapid issues)
   it('offers "Outline all" by the heading while levels have no outline, and no warnings box', async () => {
     const tools = stubTools();
     const mez: Level = { levelId: 'MEZ', index: undefined, name: '', areaIds: [] };
@@ -250,7 +250,7 @@ describe('PathwaysLevelPanel', () => {
     expect(row('L0').find('.level-refit').classes()).not.toContain('level-refit-needed');
   });
 
-  // @test unit: lists levels highest first (positive level_index, 0, then negative), each showing its level_index, and selecting one shows only that level; selecting it again shows everything
+  // @test unit: lists levels highest first (positive level_index, 0, then negative), each showing its level_index ("–" when it has none), and selecting one shows only that level and selects its outline; selecting it again shows everything and deselects the outline
   it('lists levels highest first with their indexes, and toggles showing the one picked', async () => {
     const tools = stubTools();
     const wrapper = await mountPanel(tools);
@@ -329,6 +329,16 @@ describe('PathwaysLevelPanel', () => {
     expect(wrapper.find('.level-view-row .level-zoom').exists()).toBe(false);
   });
 
+  // @test unit: "No station" expands to list the nodes and edges with no station and no level, and shows when only an edge is there
+  it('lists the nodes with no station and no level under No station', async () => {
+    const tools = stubTools();
+    const wrapper = await mountPanel(tools);
+
+    await wrapper.find('.level-view-row .level-expand').trigger('click');
+    expect(wrapper.find('[aria-label="Nodes with no station and no level"]').findAll('.level-item').map(item => item.text()))
+      .toEqual(['Entrance: Main']);
+  });
+
   // @test unit: a list of nodes and edges that empties (e.g. its level's last stop moves to another level) isn't shown, and its expand button reads as closed
   it('stops showing a list of nodes and edges once it empties', async () => {
     const tools = stubTools();
@@ -369,7 +379,7 @@ describe('PathwaysLevelPanel', () => {
     expect(hasNoStation()).toBe(true);
   });
 
-  // @test unit: while the whole workspace is loading, a note says levels may show under "No station"; if it fails, a note offers "Retry"
+  // @test unit: while the whole workspace is loading, a note says levels may show under "No station"; if it fails, a note offers "Retry"; the note goes away once it has loaded
   it('says when the whole workspace is still loading, or failed to', async () => {
     const tools = stubTools();
     const wrapper = await mountPanel(tools);
@@ -392,7 +402,7 @@ describe('PathwaysLevelPanel', () => {
     expect(note()).toBeUndefined();
   });
 
-  // @test unit: each level shows its name, node count and edge (pathway) count; a warning at the top counts levels without an outline, with "Outline all" to box every one
+  // @test unit: each level row shows the level's name and counts its nodes and edges (pathways) in that station, or in no station under "No station" ("1 node", "2 edges")
   it('shows each level\'s name and node count, with levels without an outline last', async () => {
     const tools = stubTools();
     setLevels(tools, [concourse, street, roof]);
@@ -410,7 +420,7 @@ describe('PathwaysLevelPanel', () => {
     ]);
   });
 
-  // @test unit: every level row has "Refit", which reshapes its outline into a box around its stops; disabled (saying why) without one outline and some stops
+  // @test unit: every level row has "Refit", which reshapes its outline into a box around its stops; it's disabled, with a tooltip saying why, unless the level has exactly one outline and some stops
   it('offers Refit on every level, disabled when there\'s nothing to refit', async () => {
     const tools = stubTools();
     const twoOutlines: Level = { levelId: 'L2', index: 2, name: '', areaIds: ['a2', 'a3'] };
@@ -437,7 +447,34 @@ describe('PathwaysLevelPanel', () => {
     expect(tools.refitLevelArea).toHaveBeenCalledWith('a0');
   });
 
-  // @test unit: levels with an outline can be reordered by dragging or with the arrow keys, which renumbers level_index
+  // @test unit: each level row has a "Zoom to <level>" button that zooms the map to that level, without changing what's shown or selected
+  it('zooms to a level from its row, without changing what\'s shown or selected', async () => {
+    const tools = stubTools();
+    const wrapper = await mountPanel(tools);
+    const zoom = wrapper.findAll('.level-row').find(r => r.find('.level-title').text() === 'Street (L0)')!.find('.level-zoom');
+
+    expect(zoom.attributes('aria-label')).toBe('Zoom to Street (L0)');
+    await zoom.trigger('click');
+    expect(tools.zoomToLevel).toHaveBeenCalledWith('L0');
+    expect(tools.showView).not.toHaveBeenCalled();
+    expect(tools.select).not.toHaveBeenCalled();
+    expect(tools.selectLevelOutline).not.toHaveBeenCalled();
+  });
+
+  // @test unit: with no levels at all, the list says "No levels yet. Levels appear here once stops have a level_id."
+  it('says there are no levels yet when there are none', async () => {
+    const tools = stubTools();
+    const wrapper = await mountPanel(tools);
+    const hint = () => wrapper.findAll('.level-panel-hint').map(p => p.text()).find(text => text.startsWith('No levels yet'));
+    expect(hint()).toBeUndefined();
+
+    setLevels(tools, []);
+    await nextTick();
+    expect(hint()).toBe('No levels yet. Levels appear here once stops have a level_id.');
+    expect(wrapper.findAll('.level-row')).toHaveLength(0);
+  });
+
+  // @test unit: levels with an outline can be reordered within their station by dragging or with the arrow keys, which renumbers level_index; dropping one on a level without an outline moves it to the bottom of the levels that have one
   describe('reordering', () => {
     const upper: Level = { levelId: 'UP', index: 1, name: 'Upper', areaIds: ['a2'] };
 
@@ -534,9 +571,9 @@ describe('PathwaysLevelPanel', () => {
       expect(row('UP').find('button.level-handle').attributes('aria-disabled')).toBeUndefined();
     });
 
-    // @test unit: levels without an outline show a disabled handle saying to add an outline first
+    // @test unit: levels without an outline show a disabled handle saying to add an outline first, and can't be dragged or moved with the arrow keys
     it('shows a disabled handle on levels without an outline', async () => {
-      const { tools, row } = await mountThreeLevels();
+      const { tools, wrapper, row } = await mountThreeLevels();
 
       const handle = row('ROOF').find('button.level-handle');
       expect(handle.attributes('aria-disabled')).toBe('true');
@@ -544,6 +581,13 @@ describe('PathwaysLevelPanel', () => {
 
       await handle.trigger('keydown', { key: 'ArrowUp' });
       await handle.trigger('keydown', { key: 'ArrowDown' });
+      expect(tools.reorderLevels).not.toHaveBeenCalled();
+
+      // Nor can it be dragged.
+      await row('ROOF').trigger('dragstart', { dataTransfer: { setData: vi.fn() } });
+      await row('L0').trigger('dragover', { clientY: 0, dataTransfer: {} });
+      expect(wrapper.find('.level-dragging, .level-drop-before, .level-drop-after').exists()).toBe(false);
+      await row('L0').trigger('drop');
       expect(tools.reorderLevels).not.toHaveBeenCalled();
     });
 
@@ -556,10 +600,37 @@ describe('PathwaysLevelPanel', () => {
       expect(tools.reorderLevels).toHaveBeenCalledWith(['L1', 'UP', 'L0']);
     });
 
-    it('does nothing when moving past the top', async () => {
+    // @test unit: after an arrow key moves a level, keyboard focus stays on that level's handle; Up on the top level or Down on the lowest level with an outline does nothing
+    it('keeps focus on a level\'s handle after an arrow key moves it', async () => {
+      const tools = stubTools();
+      setLevels(tools, [concourse, street, upper, roof]);
+      // Apply the new order (given lowest first), so the rows really move. A browser
+      // drops the focus of an element that moves; happy-dom doesn't, so drop it here.
+      tools.reorderLevels.mockImplementation((ids: string[]) => {
+        const byId = new Map(tools.levels.value.map(level => [level.levelId, level]));
+        setLevels(tools, [...ids.map((id, index) => ({ ...byId.get(id)!, index })), roof]);
+        (document.activeElement as HTMLElement | null)?.blur();
+      });
+      const wrapper = await mountSuspended(PathwaysLevelPanel, { props: { tools: tools as any }, attachTo: document.body });
+      const handle = (levelId: string) => wrapper.findAll('.level-row')
+        .find(r => r.find('.level-title').text().includes(levelId))!.find<HTMLElement>('button.level-handle');
+
+      handle('UP').element.focus();
+      await handle('UP').trigger('keydown', { key: 'ArrowDown' });
+      await nextTick();
+
+      expect(tools.reorderLevels).toHaveBeenCalledWith(['L1', 'UP', 'L0']);
+      expect(wrapper.findAll('.level-row .level-title').map(title => title.text())).toEqual(['Street (L0)', 'Upper (UP)', 'Concourse (L1)', 'ROOF']);
+      expect(document.activeElement).toBe(handle('UP').element);
+      wrapper.unmount();
+    });
+
+    // @test unit: after an arrow key moves a level, keyboard focus stays on that level's handle; Up on the top level or Down on the lowest level with an outline does nothing
+    it('does nothing when moving past the top or below the lowest level with an outline', async () => {
       const { tools, row } = await mountThreeLevels();
 
       await row('UP').find('button.level-handle').trigger('keydown', { key: 'ArrowUp' });
+      await row('L1').find('button.level-handle').trigger('keydown', { key: 'ArrowDown' });
 
       expect(tools.reorderLevels).not.toHaveBeenCalled();
     });
@@ -585,6 +656,53 @@ describe('PathwaysLevelPanel', () => {
       expect(tools.reorderLevels).toHaveBeenLastCalledWith(['L0', 'UP', 'L1']);
     });
 
+    // @test unit: while a level is dragged its row is dimmed and a line shows where it will land (above or below the row under the pointer, or below the lowest outlined level when over a level without an outline); ending the drag clears both, and dropping a level on itself or where it already is reorders nothing
+    it('marks the dragged row and where it will land, until the drag ends', async () => {
+      const { tools, wrapper, row } = await mountThreeLevels();
+      const rect = { top: 100, height: 40 } as DOMRect;
+      for (const r of ['UP', 'L0', 'L1']) {
+        (row(r).element as HTMLElement).getBoundingClientRect = () => rect;
+      }
+      const marked = (name: string) => wrapper.findAll(`.level-row.${name} .level-title`).map(title => title.text());
+
+      await row('UP').trigger('dragstart', { dataTransfer: { setData: vi.fn() } });
+      expect(marked('level-dragging')).toEqual(['Upper (UP)']);
+
+      await row('L0').trigger('dragover', { clientY: 130, dataTransfer: {} }); // its lower half
+      expect([marked('level-drop-before'), marked('level-drop-after')]).toEqual([[], ['Street (L0)']]);
+      await row('L0').trigger('dragover', { clientY: 105, dataTransfer: {} }); // its upper half
+      expect([marked('level-drop-before'), marked('level-drop-after')]).toEqual([['Street (L0)'], []]);
+
+      // Over a level without an outline: below the lowest level with one.
+      await row('ROOF').trigger('dragover', { clientY: 0, dataTransfer: {} });
+      expect([marked('level-drop-before'), marked('level-drop-after')]).toEqual([[], ['Concourse (L1)']]);
+
+      await row('UP').trigger('dragend');
+      expect([marked('level-dragging'), marked('level-drop-before'), marked('level-drop-after')]).toEqual([[], [], []]);
+      expect(tools.reorderLevels).not.toHaveBeenCalled();
+    });
+
+    // @test unit: while a level is dragged its row is dimmed and a line shows where it will land (above or below the row under the pointer, or below the lowest outlined level when over a level without an outline); ending the drag clears both, and dropping a level on itself or where it already is reorders nothing
+    it('reorders nothing when a level is dropped on itself or where it already is', async () => {
+      const { tools, wrapper, row } = await mountThreeLevels();
+      const rect = { top: 100, height: 40 } as DOMRect;
+      for (const r of ['UP', 'L0', 'L1']) {
+        (row(r).element as HTMLElement).getBoundingClientRect = () => rect;
+      }
+
+      // On itself...
+      await row('L0').trigger('dragstart', { dataTransfer: { setData: vi.fn() } });
+      await row('L0').trigger('dragover', { clientY: 130, dataTransfer: {} });
+      await row('L0').trigger('drop');
+      // ...or just above the level below it, which is where it is already.
+      await row('UP').trigger('dragstart', { dataTransfer: { setData: vi.fn() } });
+      await row('L0').trigger('dragover', { clientY: 105, dataTransfer: {} });
+      await row('L0').trigger('drop');
+
+      expect(tools.reorderLevels).not.toHaveBeenCalled();
+      expect(wrapper.find('.level-dragging').exists()).toBe(false); // dropping ends the drag
+    });
+
     it('treats dropping on a level without an outline as moving to the bottom', async () => {
       const { tools, row } = await mountThreeLevels();
 
@@ -596,7 +714,7 @@ describe('PathwaysLevelPanel', () => {
     });
   });
 
-  // @test unit: with more than one station, levels are grouped under the stations whose stops use them
+  // @test unit: levels are grouped under the name of each station whose stops use them, so a level several stations use is listed, and marked when shown, under each; with no stations there are no station headings
   describe('stations', () => {
     const central = { id: 's1', stopId: 'CENTRAL', name: 'Central' };
     const annex = { id: 's2', stopId: 'ANNEX', name: 'Annex' };
@@ -653,7 +771,8 @@ describe('PathwaysLevelPanel', () => {
       expect(tools.reorderLevels).toHaveBeenCalledTimes(1);
     });
 
-    // @test unit: only stations with features in the map view are listed, even the one being viewed
+    // @test unit: only stations with features in the map view are listed, even the one being viewed; until the map view is known, every station is listed
+    // @test unit: when stations are out of the map view, a note below the list counts them ("1 station is out of view; pan or zoom the map to list it.", or "N stations are out of view; pan or zoom the map to list them."); there's no note while every station is listed
     it('lists only stations in the map view, even the one being viewed', async () => {
       const { tools, wrapper } = await mountStations();
       const listed = () => wrapper.findAll('.level-station-link').map(link => link.text());
@@ -680,7 +799,7 @@ describe('PathwaysLevelPanel', () => {
       expect(hint()).toBe('2 stations are out of view; pan or zoom the map to list them.');
     });
 
-    // @test unit: the station heading and "No level" each have a zoom button (the whole station, or its features with no level)
+    // @test unit: the station heading and "No level" each have a zoom button (the whole station, or its features with no level) that doesn't change what's shown; "No station" has none
     it('zooms to a station, or to its features with no level', async () => {
       const { tools, wrapper } = await mountStations();
       const central = wrapper.findAll('[role="group"]').find(g => g.attributes('aria-label') === 'Central')!;
@@ -695,7 +814,7 @@ describe('PathwaysLevelPanel', () => {
       expect(tools.showView).not.toHaveBeenCalled(); // zooming doesn't change the view
     });
 
-    // @test unit: each level (and "No level") expands to list its nodes and edges in that station, under their own categories; clicking one selects it
+    // @test unit: each level (and "No level") expands to list its nodes and edges in that station, under their own categories; clicking one selects it; the expand button is disabled while there's nothing to list
     it('lists a level\'s nodes and edges in that station under it, and selects one when clicked', async () => {
       const { tools, wrapper } = await mountStations();
       tools.stopGroups.value = [
@@ -739,27 +858,48 @@ describe('PathwaysLevelPanel', () => {
       await central().find('.level-view-row .level-expand').trigger('click');
       expect(items('Nodes with no level in Central')).toEqual(['Station: Central']);
       expect(items('Edges with no level in Central')).toEqual(['Walkway: Station ↔ North']);
+      const unleveled = central().find('[aria-label="Nodes with no level in Central"] .level-item');
+      await unleveled.trigger('click');
+      expect(tools.select).toHaveBeenLastCalledWith('c9');
+      await unleveled.trigger('mouseenter');
+      expect(highlightCalls(tools).at(-1)).toEqual([['c9'], true]);
+      await unleveled.trigger('mouseleave');
+      expect(highlightCalls(tools).at(-1)).toEqual([['c9'], false]);
 
       await row('L0').find('.level-expand').trigger('click');
       expect(central().find('[aria-label="Contents of Street (L0)"]').exists()).toBe(false);
     });
 
-    // @test unit: pointing at a station's name, a level or a listed node or edge highlights it on the map
+    // @test unit: pointing at or focusing a station's name, a level (its outline) or a listed node or edge highlights it on the map until the pointer or focus leaves; one thing is highlighted at a time, and expanding or collapsing a level, "No level" or "No station", or closing the panel, clears the highlight
     it('highlights a station, a level\'s outline, or a listed item on the map while pointed at', async () => {
       const { tools, wrapper } = await mountStations();
       tools.stopGroups.value = [{ level: street, stops: [{ id: 'c1', label: 'Entrance: North', levelId: 'L0', stationIds: ['CENTRAL'] }] }];
       await nextTick();
       const central = () => wrapper.findAll('[role="group"]').find(g => g.attributes('aria-label') === 'Central')!;
-      const calls = () => tools.highlight.mock.calls.filter(([ids]) => ids.length).map(([ids, on]) => [ids, on]);
+      const calls = () => highlightCalls(tools);
 
       await central().find('.level-station-link').trigger('mouseenter');
       expect(calls().at(-1)).toEqual([['s1'], true]);
       await central().find('.level-station-link').trigger('mouseleave');
       expect(calls().at(-1)).toEqual([['s1'], false]);
+      await central().find('.level-station-link').trigger('focus');
+      expect(calls().at(-1)).toEqual([['s1'], true]);
+      await central().find('.level-station-link').trigger('blur');
+      expect(calls().at(-1)).toEqual([['s1'], false]);
 
       const streetRow = central().findAll('.level-row').find(r => r.find('.level-title').text().includes('L0'))!;
-      await streetRow.find('.level-row-main').trigger('focus');
+      await streetRow.find('.level-row-main').trigger('mouseenter');
       expect(calls().at(-1)).toEqual([['a0'], true]); // its outline
+      await streetRow.find('.level-row-main').trigger('mouseleave');
+      expect(calls().at(-1)).toEqual([['a0'], false]);
+      await streetRow.find('.level-row-main').trigger('blur');
+      await streetRow.find('.level-row-main').trigger('focus');
+      expect(calls().at(-1)).toEqual([['a0'], true]);
+
+      // One thing at a time: pointing at the station unhighlights the focused level.
+      await central().find('.level-station-link').trigger('mouseenter');
+      expect(calls().slice(-2)).toEqual([[['a0'], false], [['s1'], true]]);
+      await central().find('.level-station-link').trigger('mouseleave');
 
       // A listed node, unhighlighted when its level collapses under the pointer.
       await streetRow.find('.level-expand').trigger('click');
