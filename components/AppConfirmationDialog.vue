@@ -1,3 +1,14 @@
+<!--
+  Test outline → generated in test/unit/components/AppConfirmationDialog.test.ts
+  @test unit: renders nothing while visible is false; when visible, shows a modal dialog named by its title, with the message, a "Close dialog" button, the secondary button ("No, Cancel" unless secondaryActionLabel is given) and the primary button labeled primaryActionLabel
+  @test unit: the Close, secondary and primary buttons emit close, secondary-action and primary-action; the dialog never hides itself, the parent does by setting visible to false
+  @test unit: primaryVariant "danger" styles the primary button and the icon as destructive (red); the default, "primary", uses the standard style
+  @test unit: while busy, all three buttons are disabled, the primary label is replaced by a spinner announced as "Loading...", and Escape does nothing
+  @test unit: when it opens, focus moves to the secondary button; when it closes, or is unmounted while open, focus returns to the element that had it before
+  @test unit: while open, Escape emits close; Tab on the last enabled button wraps to the first and Shift+Tab on the first wraps to the last; with every button disabled, Tab keeps focus on the dialog itself; once closed, it ignores these keys
+  @test unit: Tab can't leave the open dialog: with focus on the dialog itself (after a click on its title or message, or left there by Tab while busy) or outside it, Tab moves focus to the first enabled button and Shift+Tab to the last
+  @test unit: screen readers hear the message with the title: the dialog's aria-describedby points at the message
+-->
 <template>
   <div
     v-if="visible"
