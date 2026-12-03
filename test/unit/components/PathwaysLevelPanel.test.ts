@@ -231,6 +231,28 @@ describe('PathwaysLevelPanel', () => {
     expect(tools.showView).toHaveBeenLastCalledWith(undefined);
   });
 
+  // @test unit: switching from a shown level straight to "No station", a station's "No level" or a level with no outline deselects the first level's outline, as showing everything does
+  it('deselects the shown level\'s outline on switching to No station or to a level with no outline', async () => {
+    const tools = stubTools('L0');
+    setLevels(tools, [concourse, street, roof]);
+    const wrapper = await mountPanel(tools);
+    const option = (text: string) => wrapper.findAll('[role="radio"]').find(o => o.text().includes(text))!;
+
+    await option('No station').trigger('click');
+    expect(tools.showView).toHaveBeenLastCalledWith({ kind: 'noStation' });
+    expect(tools.selectLevelOutline.mock.calls).toEqual([[undefined]]);
+
+    // Another outlined level's outline takes the place of the shown one's...
+    await option('Street').trigger('click');
+    await option('Concourse').trigger('click');
+    expect(tools.selectLevelOutline.mock.calls.slice(1)).toEqual([['L0'], ['L1']]);
+
+    // ...but a level with no outline has none to take its place.
+    await option('ROOF').trigger('click');
+    expect(tools.showView).toHaveBeenLastCalledWith({ kind: 'level', levelId: 'ROOF' });
+    expect(tools.selectLevelOutline).toHaveBeenLastCalledWith(undefined);
+  });
+
   // @test unit: "No station" expands to list the nodes and edges with no station and no level, and shows when only an edge is there
   it('lists a pathway with no stops under No station, even with nothing else there', async () => {
     const tools = stubTools();
@@ -694,6 +716,19 @@ describe('PathwaysLevelPanel', () => {
       expect(centralNoLevel.attributes('aria-checked')).toBe('true');
       // Annex's entry isn't selected by Central's.
       expect(stationRadios(0)[0]!.attributes('aria-checked')).toBe('false');
+    });
+
+    // @test unit: switching from a shown level straight to "No station", a station's "No level" or a level with no outline deselects the first level's outline, as showing everything does
+    it('deselects the shown level\'s outline on switching to a station\'s No level', async () => {
+      const { tools, wrapper } = await mountStations();
+      tools.view.value = { kind: 'level', levelId: 'L0' };
+      await nextTick();
+
+      const central = wrapper.findAll('[role="group"]').find(g => g.attributes('aria-label') === 'Central')!;
+      await central.find('.level-view-row [role="radio"]').trigger('click');
+
+      expect(tools.showView).toHaveBeenLastCalledWith({ kind: 'stationNoLevel', stationId: 'CENTRAL' });
+      expect(tools.selectLevelOutline.mock.calls).toEqual([[undefined]]);
     });
 
     it('shows no headings with a single group', async () => {

@@ -471,13 +471,20 @@ function isViewShown(view: LevelView): boolean {
 
 /**
  * Shows a view, or everything if it's already shown. Showing a level also
- * selects its outline (opening it in the sidebar); hiding it deselects it.
+ * selects its outline (opening it in the sidebar); leaving a level for any view
+ * without an outline to select (everything, "No station", "No level", or a
+ * level with no outline) deselects it.
  */
 function toggleView(view: LevelView) {
   const turningOff = isViewShown(view);
+  const leavingLevel = currentLevelId.value !== undefined;
   props.tools.showView(turningOff ? undefined : view);
-  if (view.kind === 'level') {
-    props.tools.selectLevelOutline(turningOff ? undefined : view.levelId);
+  const levelId = view.kind === 'level' && !turningOff ? view.levelId : undefined;
+  if (levelId && levels.value.some(level => level.levelId === levelId && level.areaIds.length)) {
+    props.tools.selectLevelOutline(levelId); // in place of the last level's
+  }
+  else if (leavingLevel) {
+    props.tools.selectLevelOutline(undefined);
   }
 }
 
