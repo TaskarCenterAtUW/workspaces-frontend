@@ -171,6 +171,7 @@ let lockedTaskMarkersKey: string | null = null;
 let mapResizeObserver: ResizeObserver | null = null;
 const mapReady = ref(false);
 const mapLoadFailed = ref(false);
+let unmounted = false;
 let hasFittedInitialBounds = false;
 // The outlines the view was last fitted to; the view is fitted again only when they change.
 let fittedOutlines: string | null = null;
@@ -243,18 +244,26 @@ const lockedTaskMarkersData = computed(() =>
  *   4. Call ensureLayers() → bindInteractionHandlers() → syncSources() → fitMapToData().
  */
 onMounted(async () => {
-  if (!mapRef.value) {
+  const mapElement = mapRef.value;
+
+  if (!mapElement) {
     return;
   }
 
   let handle: MaplibreMapHandle;
 
   try {
-    handle = await createMaplibreMap(mapRef.value, { center: DEFAULT_CENTER, zoom: 9, controlPosition: 'bottom-right' });
+    handle = await createMaplibreMap(mapElement, { center: DEFAULT_CENTER, zoom: 9, controlPosition: 'bottom-right' });
   }
   catch {
     // maplibre-gl failed to load, or the browser can't create a map (e.g. no WebGL2).
     mapLoadFailed.value = true;
+    return;
+  }
+
+  // The page was left while maplibre-gl was loading: drop the late map.
+  if (unmounted) {
+    handle.map.remove();
     return;
   }
 
@@ -269,14 +278,21 @@ onMounted(async () => {
       fitMapToData();
     }
   });
-  mapResizeObserver.observe(mapRef.value);
+  mapResizeObserver.observe(mapElement);
 
   try {
     await whenLoaded(handle);
   }
   catch {
-    mapLoadFailed.value = true;
-    destroyMap();
+    if (detailMap) {
+      mapLoadFailed.value = true;
+      destroyMap();
+    }
+    return;
+  }
+
+  // The page was left while the map was loading; onBeforeUnmount removed it.
+  if (!detailMap) {
     return;
   }
 
@@ -348,6 +364,7 @@ watch(
  * Failing to call `.remove()` leaks WebGL contexts and event listeners.
  */
 onBeforeUnmount(() => {
+  unmounted = true;
   destroyMap();
 });
 
