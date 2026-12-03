@@ -238,6 +238,8 @@ function resetForm() {
   emit('update:search', '');
 }
 
+// The dialog stays open until the page has saved the add and closes it, so a failed add
+// keeps the chosen person and role for another try.
 function submit() {
   if (!canSubmit.value) {
     return;
@@ -247,7 +249,6 @@ function submit() {
     role: selectedRole.value,
     userId: selectedUserId.value,
   });
-  hide();
 }
 
 function getInitial(name: string) {

@@ -398,6 +398,13 @@ function openAddContributorDialog() {
   emit('open-add-contributor');
   addContributorDialog.value?.show();
 }
+
+// The dialog stays open while an add saves; the page closes it once the add is saved.
+function closeAddContributorDialog() {
+  addContributorDialog.value?.hide();
+}
+
+defineExpose({ closeAddContributorDialog });
 </script>
 
 <style lang="scss" scoped>

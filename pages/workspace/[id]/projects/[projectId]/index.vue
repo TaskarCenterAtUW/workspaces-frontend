@@ -210,6 +210,7 @@
             class="project-detail-tab-panel"
           >
             <workspace-project-details-contributors-tab
+              ref="contributorsTabRef"
               :can-manage="canManageContributors"
               :adding-contributor="addingContributor"
               :available-users="projectGroupUsers"
@@ -927,6 +928,10 @@ function handleSearchAvailableUsers(value: string) {
   }, 250);
 }
 
+const contributorsTabRef = useTemplateRef<{
+  closeAddContributorDialog: () => void;
+}>('contributorsTabRef');
+
 async function handleAddContributor(payload: {
   role: WorkspaceProjectContributor['role'];
   userId: string;
@@ -945,14 +950,25 @@ async function handleAddContributor(payload: {
 
   try {
     await workspaceProjectsClient.addWorkspaceProjectRole(workspaceId, projectId, payload);
-    projectContributors.value = await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
   }
   catch (error) {
+    // The dialog stays open with the person and role still chosen, for another try.
     toast.error(await resolveHttpErrorMessage(error, 'Failed to add contributor'));
-  }
-  finally {
     addingContributor.value = false;
+    return;
   }
+
+  // The add is saved, so the dialog closes even if the list can't be reloaded: trying the
+  // add again would only be refused as a duplicate.
+  try {
+    projectContributors.value = await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
+  }
+  catch {
+    toast.warning('Contributor added, but the list could not be refreshed.');
+  }
+
+  contributorsTabRef.value?.closeAddContributorDialog();
+  addingContributor.value = false;
 }
 
 async function confirmRemoveContributor(contributor: WorkspaceProjectContributor) {
