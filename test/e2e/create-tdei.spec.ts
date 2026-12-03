@@ -176,7 +176,7 @@ async function fillForm(page: Page) {
   // Pick the project group via the typeahead picker.
   const pgInput = page.locator('#create_tdei_project_group');
   await pgInput.click();
-  await page.getByRole('listitem').filter({ hasText: 'Puget Sound' }).first().click();
+  await page.getByRole('option', { name: 'Puget Sound', exact: true }).click();
 
   await page.getByRole('combobox', { name: 'Dataset Selection' }).click();
   await page.getByRole('option', { name: /Downtown Sidewalks/ }).click();
@@ -265,7 +265,7 @@ test.describe('create workspace from TDEI', () => {
     await page.goto('/workspace/create/tdei');
     const pgInput = page.locator('#create_tdei_project_group');
     await pgInput.click();
-    await page.getByRole('listitem').filter({ hasText: 'Puget Sound' }).first().click();
+    await page.getByRole('option', { name: 'Puget Sound', exact: true }).click();
     await page.getByRole('combobox', { name: 'Dataset Selection' }).click();
     await page.getByRole('option', { name: /Downtown Sidewalks/ }).click();
 
