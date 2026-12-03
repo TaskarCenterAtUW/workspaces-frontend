@@ -434,13 +434,13 @@ async function loadInitialData(): Promise<void> {
   projectsLoadError.value = false;
 
   try {
-    const [loadedWorkspace, { items }] = await Promise.all([
+    const [loadedWorkspace, myProjectGroups] = await Promise.all([
       loadWorkspace(workspaceId, workspacesClient.clone(controller.signal)),
       tdeiUserClient.clone(controller.signal).getMyProjectGroups(1, '', 10000),
     ]);
 
     workspace.value = loadedWorkspace;
-    projectGroups.value = items;
+    projectGroups.value = myProjectGroups;
     await loadProjects();
   }
   catch (error: unknown) {
