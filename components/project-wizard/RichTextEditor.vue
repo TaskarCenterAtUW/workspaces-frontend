@@ -1,3 +1,19 @@
+<!--
+  Test outline → generated in test/unit/components/RichTextEditor.test.ts, test/e2e/project-create.spec.ts and test/e2e/project-edit.spec.ts
+  @test unit: renders a toolbar named "Instruction formatting" with type="button" buttons labelled Bold, Italic, Link, Bullet list, Numbered list, Image, Table and Quote, in that order, above an editable text area holding the v-model HTML (an empty paragraph for ''); mounting emits no update:modelValue
+  @test unit: assistive technology sees the text area as a multi-line text box (role="textbox", aria-multiline="true") named by the aria-label its parent passes, e.g. aria-label="Instructions"
+  @test e2e: the instructions text box is named for its heading: "Instructions" on the wizard's Settings step, "Detailed Task Instructions" on the project edit page
+  @test unit: typing emits update:modelValue with the editor's HTML (e.g. "<p>Check curb ramps</p>"); deleting all the text emits '' rather than "<p></p>"
+  @test unit: a parent that echoes each emitted value back doesn't reset the editor, so consecutive edits are kept; a different v-model value from the parent replaces the content without emitting, and '' empties it
+  @test unit: an address typed into the text becomes a link once a space follows it, with https:// added when it has no scheme (www.example.com links to https://www.example.com)
+  @test unit: Bold, Italic, Bullet list, Numbered list and Quote toggle <strong>, <em>, <ul>, <ol> and <blockquote> on the selection and emit the new HTML; pressing a toolbar button doesn't take the selection away from the text (its mousedown is cancelled), and after a button's action focus is back in the text
+  @test unit: Table inserts a 3×3 table whose first row is header cells; with the cursor in a table it does nothing, so no table goes inside a cell, while a second table can still go on the line the editor keeps below a table
+  @test unit: Image prompts "Enter image URL" pre-filled with "https://" and inserts an <img> with the trimmed address; Cancel or a blank entry inserts nothing
+  @test unit: Link prompts "Enter a URL", pre-filled with the address of the link at the cursor or else "https://"; a valid http(s) address, trimmed, links the selection (the whole link when editing one); Cancel changes nothing and a blank entry removes the link
+  @test unit: Link and Image accept only http(s) addresses: another scheme (javascript:, mailto:, ftp:) gets the alert "Only HTTP and HTTPS URLs are allowed." and an entry that can't be parsed, such as the untouched "https://", gets "Please enter a valid URL.", changing nothing; an address entered without a scheme, like www.example.com, is saved as https://www.example.com, as typed links are, not as a path inside this app
+  @test unit: the buttons for what is at the cursor (bold, italic, link, either list, image, table, quote) are highlighted, and the highlight follows the selection as it moves
+  @test unit: each toolbar button reports that state to assistive technology with aria-pressed: "true" while highlighted, "false" otherwise
+-->
 <template>
   <div class="project-wizard-rich-text-editor">
     <div
@@ -12,6 +28,7 @@
         :class="{ 'project-wizard-rich-text-editor-tool-active': tool.active }"
         type="button"
         :aria-label="tool.label"
+        :aria-pressed="tool.active"
         @mousedown.prevent
         @click="applyTool(tool.id)"
       >
@@ -47,6 +64,10 @@ type RichTextToolId
     | 'table'
     | 'quote';
 
+const props = defineProps<{
+  /** Names the text area for assistive technology, e.g. "Instructions". */
+  ariaLabel?: string;
+}>();
 const model = defineModel<string>({ default: '' });
 
 const TOOL_DEFINITIONS: Array<{ icon: string; id: RichTextToolId; label: string }> = [
@@ -69,6 +90,8 @@ const ACTIVE_TOOL_NAMES: Partial<Record<RichTextToolId, string>> = {
   'table': 'table',
   'quote': 'blockquote'
 };
+// The scheme an address starts with, such as "https:" or "javascript:".
+const URL_SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:/i;
 const activeToolIds = ref<Set<RichTextToolId>>(new Set());
 const lastEditorModelValue = ref(model.value);
 const tools = computed(() =>
@@ -99,7 +122,12 @@ const editor = useEditor({
   ],
   editorProps: {
     attributes: {
-      class: 'project-wizard-rich-text-editor-surface project-wizard-rich-text-content'
+      'class': 'project-wizard-rich-text-editor-surface project-wizard-rich-text-content',
+      // A named, multi-line text box. TipTap's own role="textbox" is lost once EditorContent
+      // mounts the editor, as that replaces these attributes, so it is set here as well.
+      'role': 'textbox',
+      'aria-multiline': 'true',
+      ...(props.ariaLabel ? { 'aria-label': props.ariaLabel } : {})
     }
   },
   onUpdate({ editor: currentEditor }) {
@@ -137,6 +165,31 @@ watch(
     lastEditorModelValue.value = value;
   }
 );
+
+/**
+ * The http(s) address to link to or show, or null once the user has been told why there is none.
+ * An address entered without a scheme, like www.example.com, gets https:// as typed links do,
+ * rather than being read as a path inside this app.
+ */
+function toHttpAddress(input: string): string | null {
+  const address = URL_SCHEME_PATTERN.test(input) ? input : `https://${input}`;
+  let url: URL;
+
+  try {
+    url = new URL(address);
+  }
+  catch {
+    alert('Please enter a valid URL.');
+    return null;
+  }
+
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    alert('Only HTTP and HTTPS URLs are allowed.');
+    return null;
+  }
+
+  return address;
+}
 
 function updateActiveTools(currentEditor: Editor) {
   activeToolIds.value = new Set(
@@ -176,19 +229,13 @@ function applyTool(toolId: RichTextToolId) {
         return;
       }
 
-      const trimmedHref = href.trim();
-      try {
-        const url = new URL(trimmedHref, window.location.origin);
-        if (!['http:', 'https:'].includes(url.protocol)) {
-          alert('Only HTTP and HTTPS URLs are allowed.');
-          return;
-        }
-      } catch {
-        alert('Please enter a valid URL.');
+      const address = toHttpAddress(href.trim());
+
+      if (!address) {
         return;
       }
 
-      currentEditor.chain().focus().extendMarkRange('link').setLink({ href: trimmedHref }).run();
+      currentEditor.chain().focus().extendMarkRange('link').setLink({ href: address }).run();
       return;
     }
     case 'bullet-list':
@@ -204,10 +251,22 @@ function applyTool(toolId: RichTextToolId) {
         return;
       }
 
-      currentEditor.chain().focus().setImage({ src: src.trim() }).run();
+      const address = toHttpAddress(src.trim());
+
+      if (!address) {
+        return;
+      }
+
+      currentEditor.chain().focus().setImage({ src: address }).run();
       return;
     }
     case 'table':
+      // Not inside a table, where the button shows lit: a table in a cell is cramped in the narrow
+      // panel mappers read instructions in. Another can still go on the line kept below a table.
+      if (currentEditor.isActive('table')) {
+        return;
+      }
+
       currentEditor.chain().focus().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run();
       return;
     case 'quote':

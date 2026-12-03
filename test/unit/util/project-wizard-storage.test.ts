@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createDefaultProjectWizardDraft } from '~/services/project-wizard-definitions';
-import { isValidProjectWizardStoredState } from '~/util/project-wizard-storage';
+import {
+  getLegacyProjectWizardStorageKey,
+  getProjectWizardStorageKey,
+  isValidProjectWizardStoredState
+} from '~/util/project-wizard-storage';
 
 import type {
   ProjectWizardAreaFeature,
@@ -381,5 +385,21 @@ describe('isValidProjectWizardStoredState settings values', () => {
         state.draft.settings.roleAssignments.push(assignment);
       }))).toBe(false);
     }
+  });
+});
+
+// @test unit: a user's saved progress for a workspace is kept under "project-wizard:<userId>:<workspaceId>", apart from other users' and other workspaces'; drafts saved before that used the workspace-only key "project-wizard:<workspaceId>"
+describe('project wizard storage keys', () => {
+  it('keeps each user\'s progress for each workspace under its own key', () => {
+    const userId = '0b5b3c56-4f1c-4a8e-9d2f-1c2d3e4f5a6b';
+
+    expect(getProjectWizardStorageKey(userId, 12)).toBe(`project-wizard:${userId}:12`);
+    expect(getProjectWizardStorageKey('another-user', 12)).not.toBe(getProjectWizardStorageKey(userId, 12));
+    expect(getProjectWizardStorageKey(userId, 13)).not.toBe(getProjectWizardStorageKey(userId, 12));
+  });
+
+  it('names the workspace-only key drafts were saved under before', () => {
+    expect(getLegacyProjectWizardStorageKey(12)).toBe('project-wizard:12');
+    expect(getLegacyProjectWizardStorageKey(12)).not.toBe(getProjectWizardStorageKey('user-1', 12));
   });
 });
