@@ -220,7 +220,6 @@ export function useProjectEditMembers(options: {
       || member.role === nextRole
     ) return;
 
-    const previousMembers = editableMembers.value;
     editableMembers.value = editableMembers.value.map(candidate =>
       candidate.id === member.id ? { ...candidate, role: nextRole } : candidate,
     );
@@ -228,7 +227,10 @@ export function useProjectEditMembers(options: {
     const persisted = await persistMemberRole(member, nextRole);
 
     if (!persisted) {
-      editableMembers.value = previousMembers;
+      // Put back only this member's role: other changes saved meanwhile stay.
+      editableMembers.value = editableMembers.value.map(candidate =>
+        candidate.id === member.id ? { ...candidate, role: member.role } : candidate
+      );
       mutatingMemberId.value = null;
       return;
     }
