@@ -513,6 +513,8 @@ function fitMapToData() {
       duration: 400,
       essential: true,
     });
+    // Fitted too: later resizes keep the user's view rather than easing back here.
+    hasFittedInitialBounds = true;
     return;
   }
 
