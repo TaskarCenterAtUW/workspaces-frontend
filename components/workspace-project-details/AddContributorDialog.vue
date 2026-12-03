@@ -210,6 +210,17 @@ const canSubmit = computed(() =>
   selectedUserId.value.trim().length > 0,
 );
 
+// Only ever add someone the list offers: a pick that a new search (or the project's own
+// list) takes away is dropped rather than added unseen.
+watch(displayUsers, (users) => {
+  if (
+    selectedUserId.value
+    && !users.some(({ existing, user }) => !existing && user.authUid === selectedUserId.value)
+  ) {
+    selectedUserId.value = '';
+  }
+});
+
 defineExpose({ hide, show });
 
 function show() {
