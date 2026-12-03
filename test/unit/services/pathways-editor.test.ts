@@ -42,6 +42,17 @@ function captureAppends() {
   return { added, script };
 }
 
+/** What `fn` throws, or undefined if it returns. */
+function thrownBy(fn: () => void): unknown {
+  try {
+    fn();
+  }
+  catch (err) {
+    return err;
+  }
+  return undefined;
+}
+
 describe('PathwaysEditorManager.load', () => {
   const newManager = () =>
     new PathwaysEditorManager(EDITOR_URL, 'http://api.test/osm/', { accessToken: 'token-1', ok: true } as TdeiAuthStore);
@@ -128,7 +139,7 @@ describe('PathwaysEditorManager.load', () => {
     expect(manager.loadError.value).toBe('The Pathways editor script failed to load. Reload the page to try again.');
   });
 
-  // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, it logs "Failed to set up the Pathways editor:" with the error, and loadError is "The Pathways editor couldn't be set up. Reload the page to try again."; either way loaded stays false and editorContext stays unset
+  // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, loadError is "The Pathways editor couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and editorContext stays unset
   it('says the script was not loaded when it loads without defining iD', () => {
     const { script } = captureAppends();
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -143,8 +154,8 @@ describe('PathwaysEditorManager.load', () => {
     expect(manager.editorContext).toBeNull();
   });
 
-  // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, it logs "Failed to set up the Pathways editor:" with the error, and loadError is "The Pathways editor couldn't be set up. Reload the page to try again."; either way loaded stays false and editorContext stays unset
-  it('says the editor couldn\'t be set up when embedding its context throws', () => {
+  // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, loadError is "The Pathways editor couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and editorContext stays unset
+  it('says the editor couldn\'t be set up when embedding its context throws, and rethrows the error', () => {
     const { script } = captureAppends();
     const failure = new Error('embed failed');
     const context = fakeContext();
@@ -152,20 +163,18 @@ describe('PathwaysEditorManager.load', () => {
       throw failure;
     });
     stubID(context);
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const manager = newManager();
 
     manager.load();
-    (script().onload as () => void)();
 
-    expect(logged).toHaveBeenCalledWith('Failed to set up the Pathways editor:', failure);
+    expect(thrownBy(script().onload as () => void)).toBe(failure);
     expect(manager.loadError.value).toBe('The Pathways editor couldn\'t be set up. Reload the page to try again.');
     expect(manager.loaded.value).toBe(false);
     expect(manager.editorContext).toBeNull();
   });
 
-  // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, it logs "Failed to set up the Pathways editor:" with the error, and loadError is "The Pathways editor couldn't be set up. Reload the page to try again."; either way loaded stays false and editorContext stays unset
-  it('says the editor couldn\'t be set up when creating its context throws', () => {
+  // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, loadError is "The Pathways editor couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and editorContext stays unset
+  it('says the editor couldn\'t be set up when creating its context throws, and rethrows the error', () => {
     const { script } = captureAppends();
     const failure = new TypeError('iD.coreContext is not a function');
     vi.stubGlobal('iD', {
@@ -173,13 +182,11 @@ describe('PathwaysEditorManager.load', () => {
         throw failure;
       })
     });
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const manager = newManager();
 
     manager.load();
-    (script().onload as () => void)();
 
-    expect(logged).toHaveBeenCalledWith('Failed to set up the Pathways editor:', failure);
+    expect(thrownBy(script().onload as () => void)).toBe(failure);
     expect(manager.loadError.value).toBe('The Pathways editor couldn\'t be set up. Reload the page to try again.');
     expect(manager.loaded.value).toBe(false);
     expect(manager.editorContext).toBeNull();

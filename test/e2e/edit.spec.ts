@@ -554,30 +554,37 @@ test.describe('workspace edit (editor host)', () => {
     });
   }
 
-  // @test e2e: when the editor's script loads but doesn't define the editor, the page says so in place of the spinner ("Rapid script was not loaded." for Rapid 2 and Rapid 3, "Pathways editor script was not loaded." for the Pathways editor); when Rapid 2 or the Pathways editor can't be set up from its script, it says that ("Rapid couldn't be set up. Reload the page to try again." or "The Pathways editor couldn't be set up. Reload the page to try again.")
-  for (const [name, query, script, when, body, reason] of [
-    ['Rapid 2', 'datatype=osw', '**/rapid/rapid.js', 'its script doesn\'t define it', '', 'Rapid script was not loaded.'],
+  // @test e2e: when the editor's script loads but doesn't define the editor, the page says so in place of the spinner ("Rapid script was not loaded." for Rapid 2 and Rapid 3, "Pathways editor script was not loaded." for the Pathways editor); when the editor can't be set up from its script, it says that ("Rapid couldn't be set up. Reload the page to try again." for Rapid 2 and Rapid 3, "The Pathways editor couldn't be set up. Reload the page to try again." for the Pathways editor), and the error the setup threw is left uncaught on the page, as thrown, for Sentry to report
+  for (const [name, query, script, when, body, reason, uncaught] of [
+    ['Rapid 2', 'datatype=osw', '**/rapid/rapid.js', 'its script doesn\'t define it', '', 'Rapid script was not loaded.', []],
     ['Rapid 3', 'datatype=pathways&editor=rapid3', '**/rapid3/js/rapid-dev.min.js', 'its script doesn\'t define it', '',
-      'Rapid script was not loaded.'],
+      'Rapid script was not loaded.', []],
     ['the Pathways editor', 'datatype=pathways', '**/pathways/iD.js', 'its script doesn\'t define it', '',
-      'Pathways editor script was not loaded.'],
+      'Pathways editor script was not loaded.', []],
     ['Rapid 2', 'datatype=osw', '**/rapid/rapid.js', 'it can\'t be set up from its script',
-      'window.Rapid = { Context: class { embed() { throw new Error(\'broken\'); } } };',
-      'Rapid couldn\'t be set up. Reload the page to try again.'],
+      'window.Rapid = { Context: class { embed() { throw new Error(\'Rapid 2 broke\'); } } };',
+      'Rapid couldn\'t be set up. Reload the page to try again.', ['Rapid 2 broke']],
+    ['Rapid 3', 'datatype=pathways&editor=rapid3', '**/rapid3/js/rapid-dev.min.js', 'it can\'t be set up from its script',
+      'window.Rapid = { utilDetect: () => ({ isSupported: true }), Context: class { embed() { throw new Error(\'Rapid 3 broke\'); } } };',
+      'Rapid couldn\'t be set up. Reload the page to try again.', ['Rapid 3 broke']],
     ['the Pathways editor', 'datatype=pathways', '**/pathways/iD.js', 'it can\'t be set up from its script',
-      'window.iD = { coreContext: () => { throw new Error(\'broken\'); } };',
-      'The Pathways editor couldn\'t be set up. Reload the page to try again.']
+      'window.iD = { coreContext: () => { throw new Error(\'Pathways editor broke\'); } };',
+      'The Pathways editor couldn\'t be set up. Reload the page to try again.', ['Pathways editor broke']]
   ] as const) {
     test(`says why ${name} couldn't start when ${when}`, async ({ page }) => {
       await seedAuthenticatedSession(page);
       await stubAllEditors(page);
       await page.route(script, EDITOR_SCRIPT_WITH(body));
+      const pageErrors: string[] = [];
+      page.on('pageerror', error => pageErrors.push(error.message));
 
       await page.goto(`/workspace/1/edit?${query}`);
 
       const loading = page.locator('.edit-page .editor-loading');
       await expect(loading.getByRole('alert')).toHaveText(`The editor couldn't start. ${reason}`);
       await expect(loading.getByRole('status')).toHaveCount(0);
+      // The setup's own error, uncaught, is what Sentry reports.
+      await expect.poll(() => pageErrors).toEqual(uncaught);
     });
   }
 

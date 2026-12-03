@@ -2,7 +2,7 @@
 // @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>rapid.css"> to the head and an async, crossorigin="anonymous" <script src="<base>rapid.js"> to the body (<base> = the base URL), only once: a later call adds nothing, whether the script is still loading or has loaded
 // @test unit: when the script loads, one Rapid Context is created and embedded (embed(true)) with the manager's container node and <base> as its asset path; it becomes rapidContext, and only then does loaded turn true
 // @test unit: a script that fails to load logs "Failed to load Rapid script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
-// @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, it logs "Failed to set up Rapid:" with the error, and loadError is "Rapid couldn't be set up. Reload the page to try again."; either way loaded stays false and rapidContext stays unset
+// @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and rapidContext stays unset
 
 import { ref } from 'vue';
 import { tdeiOsmAuth } from '~/services/osm-auth';
@@ -97,8 +97,8 @@ export class RapidManager {
    * Adds the Rapid script and stylesheet to the document, once: later calls do
    * nothing, including while the script is still loading (a second copy would
    * replace the context that `init` is starting), so a returning page waits on
-   * the same load. If the script fails to load, or Rapid can't be set up from
-   * it, the failure is logged and {@link loadError} says so.
+   * the same load. If the script fails to load, the failure is logged and
+   * {@link loadError} says so, as it does when Rapid can't be set up from it.
    */
   load() {
     if (this.#loadStarted) {
@@ -200,9 +200,10 @@ export class RapidManager {
 
   /**
    * Script onload handler: creates and embeds the Rapid `Context`, then sets
-   * {@link loaded}. If the script at `src` didn't define `Rapid`, or setting it
-   * up throws, logs that and sets {@link loadError} instead, so the page says
-   * so rather than waiting for Rapid forever.
+   * {@link loaded}. If the script at `src` didn't define `Rapid`, logs that and
+   * sets {@link loadError} instead; if setting Rapid up throws, sets
+   * {@link loadError} and rethrows. Either way the page says so rather than
+   * waiting for Rapid forever.
    */
   #onLoaded(src: string) {
     if (typeof Rapid === 'undefined') {
@@ -219,9 +220,10 @@ export class RapidManager {
       context.assetPath = this.#baseUrl;
     }
     catch (err) {
-      console.error('Failed to set up Rapid:', err);
       this.loadError.value = 'Rapid couldn\'t be set up. Reload the page to try again.';
-      return;
+      // Left uncaught so it reaches Sentry as an issue, with Rapid's details (a
+      // console.error would only reach its logs).
+      throw err;
     }
 
     this.rapidContext = context;

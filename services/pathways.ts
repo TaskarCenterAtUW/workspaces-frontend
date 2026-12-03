@@ -2,7 +2,7 @@
 // @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>iD.css"> to the head and an async, crossorigin="anonymous" <script src="<base>iD.js"> to the body (<base> = the base URL), only once: a later call adds nothing, whether the script is still loading or has loaded
 // @test unit: when the script loads, one iD context is created (iD.coreContext()) and embedded (embed(true)) with the manager's container node and <base> as its asset path, without setting the document title; it becomes editorContext, and only then does loaded turn true
 // @test unit: a script that fails to load logs "Failed to load Pathways editor script from:" with its URL, and loadError is "The Pathways editor script failed to load. Reload the page to try again."
-// @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, it logs "Failed to set up the Pathways editor:" with the error, and loadError is "The Pathways editor couldn't be set up. Reload the page to try again."; either way loaded stays false and editorContext stays unset
+// @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, loadError is "The Pathways editor couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and editorContext stays unset
 
 import {
   BlobReader,
@@ -420,8 +420,9 @@ export class PathwaysEditorManager {
    * Adds the editor's script and stylesheet to the document, once: later calls
    * do nothing, including while the script is still loading (a second copy
    * would replace the context that `init` is starting), so a returning page
-   * waits on the same load. If the script fails to load, or the editor can't be
-   * set up from it, the failure is logged and {@link loadError} says so.
+   * waits on the same load. If the script fails to load, the failure is logged
+   * and {@link loadError} says so, as it does when the editor can't be set up
+   * from it.
    */
   load() {
     if (this.#loadStarted) {
@@ -476,9 +477,10 @@ export class PathwaysEditorManager {
 
   /**
    * Script onload handler: creates and embeds the editor's iD context, then
-   * sets {@link loaded}. If the script at `src` didn't define `iD`, or setting
-   * it up throws, logs that and sets {@link loadError} instead, so the page says
-   * so rather than waiting for the editor forever.
+   * sets {@link loaded}. If the script at `src` didn't define `iD`, logs that
+   * and sets {@link loadError} instead; if setting the editor up throws, sets
+   * {@link loadError} and rethrows. Either way the page says so rather than
+   * waiting for the editor forever.
    */
   #onLoaded(src: string) {
     if (!window.iD) {
@@ -496,9 +498,10 @@ export class PathwaysEditorManager {
       context.setsDocumentTitle(false);
     }
     catch (err) {
-      console.error('Failed to set up the Pathways editor:', err);
       this.loadError.value = 'The Pathways editor couldn\'t be set up. Reload the page to try again.';
-      return;
+      // Left uncaught so it reaches Sentry as an issue, with the editor's details
+      // (a console.error would only reach its logs).
+      throw err;
     }
 
     this.editorContext = context;

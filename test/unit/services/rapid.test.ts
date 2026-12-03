@@ -38,6 +38,17 @@ function captureAppends() {
   return { added, script };
 }
 
+/** What `fn` throws, or undefined if it returns. */
+function thrownBy(fn: () => void): unknown {
+  try {
+    fn();
+  }
+  catch (err) {
+    return err;
+  }
+  return undefined;
+}
+
 // Written to the @test unit outline in services/rapid.ts.
 describe('RapidManager.load', () => {
   const newManager = () =>
@@ -124,7 +135,7 @@ describe('RapidManager.load', () => {
     expect(manager.loadError.value).toBe('The Rapid script failed to load. Reload the page to try again.');
   });
 
-  // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, it logs "Failed to set up Rapid:" with the error, and loadError is "Rapid couldn't be set up. Reload the page to try again."; either way loaded stays false and rapidContext stays unset
+  // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and rapidContext stays unset
   it('says the script was not loaded when it loads without defining Rapid', () => {
     const { script } = captureAppends();
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -139,8 +150,8 @@ describe('RapidManager.load', () => {
     expect(manager.rapidContext).toBeNull();
   });
 
-  // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, it logs "Failed to set up Rapid:" with the error, and loadError is "Rapid couldn't be set up. Reload the page to try again."; either way loaded stays false and rapidContext stays unset
-  it('says Rapid couldn\'t be set up when embedding its context throws', () => {
+  // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and rapidContext stays unset
+  it('says Rapid couldn\'t be set up when embedding its context throws, and rethrows the error', () => {
     const { script } = captureAppends();
     const failure = new Error('embed failed');
     stubRapid({
@@ -148,34 +159,30 @@ describe('RapidManager.load', () => {
         throw failure;
       })
     });
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const manager = newManager();
 
     manager.load();
-    (script().onload as () => void)();
 
-    expect(logged).toHaveBeenCalledWith('Failed to set up Rapid:', failure);
+    expect(thrownBy(script().onload as () => void)).toBe(failure);
     expect(manager.loadError.value).toBe('Rapid couldn\'t be set up. Reload the page to try again.');
     expect(manager.loaded.value).toBe(false);
     expect(manager.rapidContext).toBeNull();
   });
 
-  // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, it logs "Failed to set up Rapid:" with the error, and loadError is "Rapid couldn't be set up. Reload the page to try again."; either way loaded stays false and rapidContext stays unset
-  it('says Rapid couldn\'t be set up when creating its context throws', () => {
+  // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and rapidContext stays unset
+  it('says Rapid couldn\'t be set up when creating its context throws, and rethrows the error', () => {
     const { script } = captureAppends();
-    const failure = new TypeError('Rapid.Context is not a constructor');
+    const failure = new Error('context failed');
     vi.stubGlobal('Rapid', {
       Context: vi.fn(function () {
         throw failure;
       })
     });
-    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
     const manager = newManager();
 
     manager.load();
-    (script().onload as () => void)();
 
-    expect(logged).toHaveBeenCalledWith('Failed to set up Rapid:', failure);
+    expect(thrownBy(script().onload as () => void)).toBe(failure);
     expect(manager.loadError.value).toBe('Rapid couldn\'t be set up. Reload the page to try again.');
     expect(manager.loaded.value).toBe(false);
     expect(manager.rapidContext).toBeNull();
