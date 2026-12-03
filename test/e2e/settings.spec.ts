@@ -178,8 +178,7 @@ test.describe('workspace settings', () => {
     await page.route('**/workspaces/1', (route) => {
       const req = route.request();
       if (req.method() === 'GET') {
-        // Apps.vue binds the checkbox with :true-value="1"; seed externalAppAccess
-        // as 1 (published) so it renders checked, matching the true-value.
+        // Published (externalAppAccess 1), so the switch starts checked.
         // overrideConflicts seeded true; this test doesn't touch the "During
         // conflicts" radios, so the value should pass through unchanged.
         return route.fulfill({ json: { ...aWorkspace, externalAppAccess: 1, overrideConflicts: true } });
@@ -201,7 +200,7 @@ test.describe('workspace settings', () => {
 
     const apps = page.locator('form.card', { hasText: 'External Apps' });
     const publish = apps.getByLabel(/Publish this workspace/i);
-    // externalAppAccess === 1 (published, matching true-value), so it starts checked.
+    // externalAppAccess 1 (published), so it starts checked.
     await expect(publish).toBeChecked();
 
     await publish.uncheck();

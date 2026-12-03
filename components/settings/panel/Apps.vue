@@ -21,11 +21,9 @@
       <div class="form-check form-switch">
         <label class="form-check-label">
           <input
-            v-model="workspace.externalAppAccess"
+            v-model="isPublished"
             type="checkbox"
             class="form-check-input"
-            :true-value="1"
-            :false-value="0"
             :disabled="!isLead || isSaving"
           >
           Publish this workspace for external apps
@@ -217,7 +215,7 @@ import { isHttpUrl, normalizeUrl } from '~/util/url';
 import { toast } from 'vue3-toastify';
 import 'vue3-toastify/dist/index.css';
 
-import type { Workspace } from '~/types/workspaces';
+import type { Workspace, WorkspaceAppAccess } from '~/types/workspaces';
 
 const longFormQuestSchemaUrl = import.meta.env.VITE_LONG_FORM_QUEST_SCHEMA;
 const longFormQuestExampleUrl = import.meta.env.VITE_LONG_FORM_QUEST_EXAMPLE_URL;
@@ -226,9 +224,18 @@ const workspace = inject<Workspace>('workspace')!;
 const { isLead } = useWorkspaceRole();
 const isSaving = ref(false);
 
+// Any access but 0 publishes the workspace: 1 is Public, 2 Project Group Only.
+const isPublished = ref(workspace.externalAppAccess !== 0);
+
 // The quest-definition controls only apply when the workspace is published for
 // external apps, so they're disabled when "Publish" is off, while saving, or for non-leads.
-const appControlsDisabled = computed(() => !isLead.value || !workspace.externalAppAccess || isSaving.value);
+const appControlsDisabled = computed(() => !isLead.value || !isPublished.value || isSaving.value);
+
+// An untouched switch keeps the stored access (e.g. Project Group Only);
+// turning it on publishes to the public.
+function externalAppAccessToSave(): WorkspaceAppAccess {
+  return isPublished.value ? workspace.externalAppAccess || 1 : 0;
+}
 
 const [longFormQuestSettings] = await Promise.all([
   workspacesClient.getLongFormQuestSettings(workspace.id),
@@ -247,7 +254,7 @@ watch(
     longFormQuestType,
     longFormQuestDef,
     longFormQuestUrl,
-    () => workspace.externalAppAccess,
+    isPublished,
   ],
   () => { clearExternalAppMessages(); },
 );
@@ -306,9 +313,11 @@ async function saveExternalAppConfiguration() {
       }
     }
 
+    const externalAppAccess = externalAppAccessToSave();
+
     await Promise.all([
       workspacesClient.updateWorkspace(workspace.id, {
-        externalAppAccess: workspace.externalAppAccess,
+        externalAppAccess,
         overrideConflicts: workspaceOverrideConflicts.value,
       }),
       workspacesClient.saveLongFormQuestSettings(workspace.id, {
@@ -318,6 +327,7 @@ async function saveExternalAppConfiguration() {
       }),
     ]);
 
+    workspace.externalAppAccess = externalAppAccess;
     toast.success('Changes saved.');
     longFormQuestType.value = type;
     longFormQuestDef.value = definition;
