@@ -241,6 +241,8 @@ function saveButton(page: Page) {
 async function openAddContributor(page: Page) {
   await contributorsCard(page).getByRole('button', { name: /Add Contributor/ }).click();
   await expect(addContributorDialog(page)).toBeVisible();
+  // The dialog takes focus once it has opened; typing before then would be cut off.
+  await expect(addContributorDialog(page)).toBeFocused();
 }
 
 async function pickDialogRole(page: Page, role: 'Validator' | 'Contributor') {
