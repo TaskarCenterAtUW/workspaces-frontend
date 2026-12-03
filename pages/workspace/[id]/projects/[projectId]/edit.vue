@@ -10,7 +10,7 @@
           class="project-edit-breadcrumbs"
           aria-label="Breadcrumb"
         >
-          <nuxt-link :to="projectsRoute">Workspaces</nuxt-link>
+          <nuxt-link to="/dashboard">Workspaces</nuxt-link>
           <span aria-hidden="true">&gt;</span>
           <nuxt-link :to="projectsRoute">{{ workspace.title }}</nuxt-link>
           <span aria-hidden="true">&gt;</span>
@@ -595,7 +595,7 @@ if (!canEditProjectMetadata.value) {
   });
 }
 
-const project = ref(await loadProjectDetail());
+const project = ref(await loadProject(workspaceId, projectId));
 const currentUserIdForRole = workspaceProjectsClient.auth.subject || null;
 const {
   canManageContributors,
@@ -882,19 +882,6 @@ async function handleSave() {
   }
   catch {
     toast.warning('The project was updated, but the next page could not be opened. Please reload.');
-  }
-}
-
-async function loadProjectDetail(): Promise<WorkspaceProjectDetail> {
-  try {
-    return await workspaceProjectsClient.getWorkspaceProjectDetail(workspaceId, projectId);
-  }
-  catch (error) {
-    throw createError({
-      statusCode: 500,
-      statusMessage: 'Failed to load project details',
-      data: error,
-    });
   }
 }
 

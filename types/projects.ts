@@ -166,7 +166,10 @@ export interface WorkspaceProjectTaskListItem {
   geometry?: Polygon;
   taskNumber: number;
   mapperName: string;
+  /** The last update as a short date, for display. */
   updatedAt: string;
+  /** The last update as the API sent it (ISO 8601), for sorting. */
+  updatedAtIso: string;
   lock: WorkspaceProjectTaskApiLock | null;
   locked: boolean;
   lastMapperId: string | null;
@@ -178,7 +181,6 @@ export interface WorkspaceProjectTaskDetail extends WorkspaceProjectTaskListItem
   createdAt: Date;
   feedback: WorkspaceProjectTaskFeedback[];
   lastMapperName: string | null;
-  updatedAtIso: string;
 }
 
 export interface WorkspaceProjectTaskFeedback {

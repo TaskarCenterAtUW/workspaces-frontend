@@ -57,10 +57,7 @@
 <script setup lang="ts">
 import { rapid3Manager, rapidManager, workspaceProjectsClient } from '~/services/index';
 import { WorkspaceProjectsClientError } from '~/services/projects';
-import type {
-  WorkspaceProjectDetail,
-  WorkspaceProjectTaskDetail,
-} from '~/types/projects';
+import type { WorkspaceProjectTaskDetail } from '~/types/projects';
 import type { TaskEditorActionId } from '~/types/task-editor';
 import { shapeToCenter } from '~/util/geojson';
 
@@ -81,10 +78,22 @@ const apiUrl = import.meta.env.VITE_API_URL;
 let allowNextRouteLeave = false;
 let resolvePendingRouteLeave: ((shouldLeave: boolean) => void) | null = null;
 
-const [project, task] = await Promise.all([
-  loadProjectDetail(),
+// A missing project's tasks are missing too, so the project's error is the one to show.
+const [projectResult, taskResult] = await Promise.allSettled([
+  loadProject(workspaceId, projectId),
   loadTaskDetail(),
 ]);
+
+if (projectResult.status === 'rejected') {
+  throw projectResult.reason;
+}
+
+if (taskResult.status === 'rejected') {
+  throw taskResult.reason;
+}
+
+const project = projectResult.value;
+const task = taskResult.value;
 const changesetTag = `#tm-${projectId}-${task.taskNumber}`;
 
 const {
@@ -233,19 +242,6 @@ onBeforeUnmount(() => {
   stopStateChangeListener?.();
   stopUploadResultListener?.();
 });
-
-async function loadProjectDetail(): Promise<WorkspaceProjectDetail> {
-  try {
-    return await workspaceProjectsClient.getWorkspaceProjectDetail(workspaceId, projectId);
-  }
-  catch (error) {
-    throw createError({
-      statusCode: 500,
-      statusMessage: 'Failed to load project details',
-      data: error,
-    });
-  }
-}
 
 async function loadTaskDetail(): Promise<WorkspaceProjectTaskDetail> {
   try {

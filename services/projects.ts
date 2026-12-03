@@ -7,8 +7,8 @@
 // @test unit: updateWorkspaceProject PATCHes the snake_case fields given (omitting undefined ones) and resolves with the re-fetched detail; close/reset POST …/close and …/reset; delete DELETEs the project
 // @test unit: getWorkspaceProjectAoi returns a Feature with the response geometry and properties defaulting to {}
 // @test unit: getWorkspaceProjectTasks requests page 1 at page_size 1000, then the remaining pages at most 4 at a time, concatenated in page order
-// @test unit: tasks normalize to a string id, label "Task #N", status (to_validate/to_review → ready_for_validation, more_mapping_needed/to_remap → needs_more_mapping, done/completed → completed, to_map → ready_for_mapping; any other status → ready_for_mapping with a warning), locked = lock present, mapperName = last mapper (even while another user holds the lock) or 'Unassigned', updatedAt as a locale date (raw string if unparsable)
-// @test unit: getWorkspaceProjectTaskDetail adds areaSquareKilometers, createdAt, lastMapperName (null if none), updatedAtIso and normalized feedback ([] when absent)
+// @test unit: tasks normalize to a string id, label "Task #N", status (to_validate/to_review → ready_for_validation, more_mapping_needed/to_remap → needs_more_mapping, done/completed → completed, to_map → ready_for_mapping; any other status → ready_for_mapping with a warning), locked = lock present, mapperName = last mapper (even while another user holds the lock) or 'Unassigned', updatedAt as a locale date (raw string if unparsable) and updatedAtIso as the API sent it, which the Tasks tab sorts by
+// @test unit: getWorkspaceProjectTaskDetail adds areaSquareKilometers, createdAt, lastMapperName (null if none) and normalized feedback ([] when absent)
 // @test unit: getWorkspaceProjectRoles maps results to { id, name, role, updatedAt }; getWorkspaceProjectUserRole resolves the role, null on 404, rethrows other errors; add POSTs { user_id, role }, update PUTs { role }, delete DELETEs roles/{userId}
 // @test unit: lock POSTs tasks/{n}/lock and returns the normalized task; unlock DELETEs tasks/{n}/lock?force=false (true when forced); submit POSTs { done, feedback: { notes, reason_category } } (feedback omitted when absent); submit-changeset POSTs { osm_changeset_id }
 
@@ -164,6 +164,7 @@ function normalizeProjectTask(task: WorkspaceProjectTaskApiItem): WorkspaceProje
     // The last user to map the task, even while it is locked: the lock owner is in `lock`.
     mapperName: task.last_mapper?.user_name ?? 'Unassigned',
     updatedAt: formatProjectTaskDate(task.updated_at),
+    updatedAtIso: task.updated_at,
     lock: task.lock,
     locked: task.lock !== null,
     lastMapperId: task.last_mapper?.user_id ?? null,
@@ -178,7 +179,6 @@ function normalizeProjectTaskDetail(task: WorkspaceProjectTaskApiItem): Workspac
     createdAt: new Date(task.created_at),
     feedback: (task.feedback ?? []).map(normalizeProjectTaskFeedback),
     lastMapperName: task.last_mapper?.user_name ?? null,
-    updatedAtIso: task.updated_at,
   };
 }
 

@@ -515,6 +515,7 @@ describe('WorkspaceProjectsClient task normalization', () => {
       taskNumber: 7,
       mapperName: 'Ada Lovelace',
       updatedAt: formatTaskDate('2026-07-23T09:07:38.989055Z'),
+      updatedAtIso: '2026-07-23T09:07:38.989055Z',
       lock: null,
       locked: false,
       lastMapperId: USER_ID,
@@ -561,6 +562,7 @@ describe('WorkspaceProjectsClient task normalization', () => {
     const [task] = await normalize({ ...makeTask(1), updated_at: 'not a date' });
 
     expect(task!.updatedAt).toBe('not a date');
+    expect(task!.updatedAtIso).toBe('not a date');
   });
 });
 
