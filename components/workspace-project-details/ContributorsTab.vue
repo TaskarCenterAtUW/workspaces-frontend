@@ -1,3 +1,27 @@
+<!--
+  Test outline → generated in test/unit/components/WorkspaceProjectDetailsContributorsTab.test.ts and test/e2e/project-contributors.spec.ts
+  @test e2e: a workspace lead's Contributors tab lists the people on the project from the API: "Contributors (<n>)" and, for each, their name and "<Role> access"; the project's lead has a read-only "Lead" with no role select or Remove button
+  @test e2e: "Add Contributor" opens a dialog, and opening it the first time loads the project group's TDEI users (if that fails, an error toast shows the API's message and opening it again tries again); people already on the project show "Already added"; a search goes out once typing pauses, and an older, slower search never replaces newer results
+  @test e2e: adding someone as Validator or Contributor posts { user_id, role } to .../roles; the dialog stays open while that saves, with a spinner on Add and Add and Cancel disabled, then closes, and the reloaded list shows them; a failed add keeps the dialog open with the person and role still chosen and shows an error toast with the API's message; if the add is saved but the list can't be reloaded, the dialog still closes and a warning says "Contributor added, but the list could not be refreshed."
+  @test e2e: changing someone's role in their row shows it at once and sends PUT .../roles/<userId> { role }; if the API refuses, the row goes back to the old role and an error toast shows the API's message
+  @test e2e: Remove asks "Remove <name> from this project?"; Remove sends DELETE .../roles/<userId> and drops them from the list, Cancel changes nothing, and a failure shows an error toast and keeps them
+  @test e2e: if the project's contributor list can't be loaded, the Contributors tab says "Contributors couldn't be loaded. Refresh the page to try again." where the list would be, with no count and no Add Contributor, and the Contributions tab says the same in place of its counts; when the reload as the page opens succeeds, the list shows
+  @test unit: the heading counts every contributor, whatever the search or Role filter ("Contributors (3)"); each row shows an avatar initial (first letter of the trimmed name, uppercased, "?" when blank), the name and "<Role> access" ("Lead access", "Validator access", "Contributor access")
+  @test unit: rows are sorted by updatedAt, newest first, with missing or invalid dates last; ties are ordered by name A→Z
+  @test unit: the search box (trimmed, case-insensitive) keeps contributors whose name or role contains the text, not ones that match only on their hidden user id; the Role filter (All Roles, Lead, Validator, Contributor) keeps one role and combines with the search
+  @test unit: when nothing matches, the list shows "No contributors match these filters." and the footer "Showing 0 contributors"
+  @test unit: the lead's row shows a read-only "Lead" label with no role select and no Remove button; every other row has a role select whose name starts "Change role for <name>", offering only Validator and Contributor
+  @test unit: picking a different role emits update-role { contributorId, role } and the select shows it at once; switching back to the row's saved role before the page updates the list emits nothing more
+  @test unit: when the contributors prop changes, each role select shows that prop's role again (e.g. the page puts the old role back after a failed save)
+  @test unit: Remove ("Remove <name>") emits remove-contributor with that contributor; while updatingContributorId is a row's id, that row's role select and Remove are disabled and other rows stay enabled
+  @test unit: without canManage there is no Add Contributor button and no Remove buttons, and every role select is disabled
+  @test unit: 10 rows per page by default; Rows per page offers 10, 20 or 50 and shows that many; the footer reads "<first>-<last> of <total>" (23 contributors: page 2 → "11-20 of 23", page 3 → "21-23 of 23"); changing the search, Role filter or rows per page returns to page 1
+  @test unit: Previous is disabled on page 1 and Next on the last page; Next and Previous move one page and page buttons go to their page, with the current one marked aria-current="page"; past 7 pages the buttons collapse with an ellipsis (80 contributors, page 1 → 1 2 3 4 5 6 ... 8)
+  @test unit: when the list shrinks so the current page no longer exists (e.g. the only row on the last page is removed), the new last page shows
+  @test unit: Add Contributor (disabled while addingContributor) emits open-add-contributor and opens the Add Contributor dialog; closeAddContributorDialog() closes it
+  @test unit: the dialog lists availableUsers with current contributors marked "Already added" and shows "Loading users..." while availableUsersLoading; adding a user there emits add-contributor { role, userId } and leaves the dialog open, its Add button a spinner while addingContributor; typing in its search emits search-available-users with the text
+  @test unit: with loadFailed, it says "Contributors couldn't be loaded. Refresh the page to try again." where the list would be, with no count in the heading and no search, Role filter, paging or Add Contributor button
+-->
 <template>
   <section class="project-detail-card project-detail-contributors-card">
     <header class="project-detail-contributors-header">
