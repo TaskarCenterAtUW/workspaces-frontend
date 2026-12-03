@@ -3,6 +3,9 @@
 // @test e2e: a task whose details the API can't load shows the error page "Failed to load task details", never a blank page, whether the
 //            editor is opened directly or from the project page ("Map a Task"). That includes a task the API answers 404 to by id and
 //            whose lookup by task number in the project's task list then fails
+// @test e2e: if Rapid can't start because its script can't load, doesn't define Rapid or can't set Rapid up, the sidebar says so and
+//            why ("Rapid could not start." and the reason, e.g. "The Rapid script failed to load. Reload the page to try again."), with
+//            the rest of the page still there, rather than the editor staying blank
 
 <template>
   <app-page
@@ -182,6 +185,7 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
 }
 
 let stopLoadedWatch: (() => void) | null = null;
+let stopLoadErrorWatch: (() => void) | null = null;
 let stopStateChangeListener: (() => void) | null = null;
 let stopUploadResultListener: (() => void) | null = null;
 
@@ -217,6 +221,13 @@ onMounted(() => {
   syncTaskHash();
 
   if (!manager.loaded.value) {
+    // Rapid's script couldn't load or set Rapid up, now or on an earlier page: say why, rather
+    // than leave the editor blank.
+    stopLoadErrorWatch = watch(manager.loadError, (reason) => {
+      if (reason) {
+        editorLoadErrorMessage.value = `Rapid could not start. ${reason}`;
+      }
+    }, { immediate: true });
     stopLoadedWatch = watch(manager.loaded, (isLoaded) => {
       if (!isLoaded) {
         return;
@@ -245,6 +256,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload);
   stopLoadedWatch?.();
+  stopLoadErrorWatch?.();
   stopStateChangeListener?.();
   stopUploadResultListener?.();
 });

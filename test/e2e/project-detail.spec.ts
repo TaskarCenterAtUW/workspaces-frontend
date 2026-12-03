@@ -1940,6 +1940,46 @@ test.describe('project page load failures', () => {
   }
 });
 
+// The task editor page's outline: Rapid 2 that can't start (cases as in edit.spec.ts).
+test.describe('task editor page', () => {
+  const rapidScriptWith = (body: string) => (route: Route) => route.fulfill({
+    contentType: 'application/javascript',
+    headers: { 'Access-Control-Allow-Origin': '*' }, // the app loads editor scripts with CORS
+    body
+  });
+  const startFailures = [
+    {
+      when: 'its script can\'t load',
+      serve: (route: Route) => route.abort(),
+      reason: 'The Rapid script failed to load. Reload the page to try again.'
+    },
+    {
+      when: 'its script doesn\'t define Rapid',
+      serve: rapidScriptWith(''),
+      reason: 'Rapid script was not loaded.'
+    },
+    {
+      when: 'Rapid can\'t be set up from its script',
+      serve: rapidScriptWith('window.Rapid = { Context: class { embed() { throw new Error(\'Rapid 2 broke\'); } } };'),
+      reason: 'Rapid couldn\'t be set up. Reload the page to try again.'
+    }
+  ];
+
+  for (const { when, serve, reason } of startFailures) {
+    test(`says Rapid could not start, and why, when ${when}`, async ({ page }) => {
+      await stubProjectApi(page);
+      await page.route('**/rapid/rapid.js', serve);
+
+      await page.goto(`${PROJECT_PATH}/tasks/1/editor`);
+
+      await expect(page.getByRole('alert').filter({ hasText: 'Rapid could not start.' }))
+        .toHaveText(`Rapid could not start. ${reason}`);
+      // The rest of the page is there: the task, and the way back to the project's tasks.
+      await expect(page.getByText('Task #1', { exact: true }).first()).toBeVisible();
+    });
+  }
+});
+
 test.describe('project page API contract', () => {
   test('the page\'s task, lock and contributor calls match the OpenAPI spec', async ({ page }) => {
     const contract = recordContract(page);
