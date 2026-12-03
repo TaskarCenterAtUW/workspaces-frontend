@@ -653,6 +653,14 @@ async function generateOnTasksTab(page: Page, api: ProjectApi) {
 
 // ---------------------------------------------------------------------------------------------
 
+// On the dev server, a runtime error in any open page makes Nuxt push its error overlay into
+// every open page, including those of tests running at the same time in other workers. The
+// overlay takes the focus when it mounts, which closes an open list or menu mid-test. Production
+// builds have no overlay, so it is kept out of this spec's pages.
+test.beforeEach(async ({ page }) => {
+  await page.route('**/__nuxt_dev__/error-overlay/**', route => route.fulfill({ status: 404 }));
+});
+
 test.describe('project page header', () => {
   test('shows the breadcrumb, the full name as the heading and "<name> | Projects" as the title', async ({ page }) => {
     const api = await stubProjectApi(page);
