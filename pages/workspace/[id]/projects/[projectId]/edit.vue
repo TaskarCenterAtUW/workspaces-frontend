@@ -166,6 +166,7 @@
               <client-only fallback-tag="div">
                 <project-wizard-rich-text-editor
                   v-model="form.instructions"
+                  aria-label="Detailed Task Instructions"
                 />
               </client-only>
               <p

@@ -53,7 +53,8 @@ test.describe('project edit', () => {
     await stubProjectEdit(page);
     await page.goto('/workspace/1/projects/18/edit?section=instructions');
 
-    const editor = page.locator('.project-wizard-rich-text-editor-surface');
+    // @test e2e: the instructions text box is named for its heading: "Detailed Task Instructions" on the project edit page
+    const editor = page.getByRole('textbox', { name: 'Detailed Task Instructions' });
     await expect(editor).toBeVisible();
     await editor.evaluate((el, text) => {
       el.textContent = text;

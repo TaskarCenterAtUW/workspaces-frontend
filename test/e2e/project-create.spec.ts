@@ -431,3 +431,14 @@ test.describe('project create wizard: area map', () => {
     expect(within(ring, BOSTON_EXTENT)).toBe(true);
   });
 });
+
+// @test e2e: the instructions text box is named for its heading: "Instructions" on the wizard's Settings step
+test('names the instructions text box on the Settings step', async ({ page }) => {
+  await stubWizard(page);
+  await openAreaStep(page);
+  await uploadArea(page);
+
+  await page.getByRole('button', { name: 'Next' }).click();
+
+  await expect(page.getByRole('textbox', { name: 'Instructions' })).toBeVisible();
+});
