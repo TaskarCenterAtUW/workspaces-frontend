@@ -155,6 +155,8 @@ let lockedTaskMarkersKey: string | null = null;
 let mapResizeObserver: ResizeObserver | null = null;
 const mapReady = ref(false);
 let hasFittedInitialBounds = false;
+// The outlines the view was last fitted to; the view is fitted again only when they change.
+let fittedOutlines: string | null = null;
 
 const showLegend = computed(() =>
   Boolean(props.aoi)
@@ -259,7 +261,9 @@ onMounted(async () => {
 
 /**
  * When any of the key data props change (AOI, tasks, task grid), push the updated
- * FeatureCollections into the MapLibre sources and re-fit the viewport.
+ * FeatureCollections into the MapLibre sources. The viewport is re-fitted only when an
+ * outline changed: a reload with the same outlines (e.g. the task list after an unlock)
+ * keeps the user's pan and zoom.
  *
 **/
 watch(
@@ -270,15 +274,20 @@ watch(
     () => mapReady.value,
   ],
   () => {
-    // Whenever props change, reset the fit flag so we attempt to fit the new data
-    hasFittedInitialBounds = false;
-
     if (!mapReady.value) {
       return;
     }
 
     syncSources();
-    fitMapToData();
+
+    const outlines = getDataOutlines();
+
+    if (outlines !== fittedOutlines) {
+      fittedOutlines = outlines;
+      // Reset the fit flag so the new data is fitted, now or on the first resize that sizes the map.
+      hasFittedInitialBounds = false;
+      fitMapToData();
+    }
   },
   { deep: true },
 );
@@ -311,6 +320,18 @@ onBeforeUnmount(() => {
   detailMap?.remove();
   detailMap = null;
 });
+
+/**
+ * The outlines the view is fitted to: the AOI's, the tasks' and the task grid's geometry.
+ * Compared by value, because a reload brings new objects even when nothing moved.
+ */
+function getDataOutlines(): string {
+  return JSON.stringify([
+    props.aoi?.geometry ?? null,
+    props.tasks.map(task => task.geometry ?? null),
+    props.taskGrid?.features.map(feature => feature.geometry) ?? null,
+  ]);
+}
 
 /**
  *
