@@ -1,3 +1,22 @@
+// Test outline → generated in test/unit/services/rapid3.test.ts
+// @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>css/rapid.css"> to the head and an async, crossorigin="anonymous" <script src="<base>js/rapid-dev.min.js"> to the body (<base> = the base URL with exactly one trailing slash), only once: a later call adds nothing, whether the script is still loading or has loaded
+// @test unit: when the script loads, one Rapid Context is created and embedded (embed(true)) with the manager's container node and <base> as its asset path; it becomes rapidContext (and globalThis.rapidContext) and loaded turns true
+// @test unit: with no Rapid global, outside a secure context, or when Rapid.utilDetect() reports the browser unsupported, no Context is created, loaded stays false, and loadError (also shown in the container) is "Rapid script was not loaded." / "Rapid requires a secure context (https: or localhost)." / "Your browser is currently unsupported."
+// @test unit: a script that fails to load logs "Failed to load Rapid3 script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
+// @test unit: init(workspaceId, datatype) records the datatype; sets the context's workspaceId, tdeiAuth and preauth { url, apiUrl } (the OSM URL without trailing slashes); drops the geoscribble, keepright, mapwithai, nsi and osmose services; then runs prepareAsync, the network/OSM/locale customizations, initAsync, the imagery/style/schema customizations, startAsync and chooseBackgroundForWorkspace(context) in that order, resolving after the last and rejecting if any step fails
+// @test unit: Rapid's requests to the workspace OSM API (URLs under <OSM URL>/api/0.6/, with a relative OSM URL such as /osm/ matched both as given and resolved against the page) get Authorization: Bearer <the TDEI access token at request time> and X-Workspace: <the context's current workspace id>, keeping their other headers (given as Headers, pairs or an object); every other request passes through unchanged, including one to another host whose URL merely contains /api/0.6 (e.g. custom map data from a data= link), so the TDEI token goes nowhere else
+// @test unit: Rapid's OSM service counts as signed in while the TDEI session is ok; its logout() refreshes the TDEI session instead (one refresh for overlapping calls, signed out until it finishes) and returns the service; getUserDetailsAsync resolves null, getUserChangesetsAsync []; the post-save screen gets an empty community index and renders no community data
+// @test unit: on each change to an English locale, the OSM-branded strings get workspace wording (e.g. core.commit.title "Upload Changes", core.map_data.layers.osm.title "Workspace Data", core.loading_auth "Connecting...") under 'en', and also under the locale's own code for en-* variants other than en-US; non-English locales keep Rapid's own strings
+// @test unit: for a pathways workspace, every locale change (English or not) also writes the schema's field option labels (e.g. is_bidirectional 1 "Bidirectional") at [code, 'tagging', 'presets', 'fields', field, 'options', value] and the five GTFS validators' strings at [code, 'core', 'issues', validator id, key], under 'en' (Rapid's fallback for strings a locale lacks) and an English variant's own code; an osw workspace gets neither
+// @test unit: before start, the Mapbox imagery and the Mapbox locator overlay are removed (an imagery override, and the overlay dropped from the active overlays) and the WA-Proviso style overrides for marked crossings, sidewalks and pedestrian streets are merged
+// @test unit: for a pathways workspace, the GTFS Pathways schema is merged and the tag value labels and suggestions, single-choice dropdowns, combo descriptions, reference/required-fields/completeness/connectivity/levels validators, close-nodes filter, workspace revalidation and Issues-pane rules are installed; the suggestion and description lookups answer from the level tools' referenceChoices(key, first selected id) (nothing before the level tools exist), and the reference and levels validators get the current level tools; an osw workspace gets none of these
+// @test unit: once a pathways workspace has started, levelTools holds a Rapid3LevelTools for the context, given fetchReference, and the whole workspace starts loading; an osw workspace gets no level tools and loads nothing more
+// @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and OSM parser (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing)
+// @test unit: a workspace with no bbox is 'loaded' without a request; a failed bbox lookup, an error envelope or a rejected fetch is retried after 2 s and again after 5 s, and a third failure logs an error and sets 'failed'; the level tools' retryWorkspaceLoad starts over from the first attempt
+// @test unit: a whole-workspace load whose bbox, result or failure arrives after the workspace has changed or Rapid's OSM connection was reset is ignored (no request, merge, status change or retry), and a retry still waiting then is dropped (no further lookup or status change), so only the newest load sets the status
+// @test unit: for a pathways workspace, each Rapid reset reloads the whole workspace (the context's current one) once the reset finishes, once for concurrent calls sharing a reset; a failed reset reloads nothing and the caller still gets its rejection
+// @test unit: switchWorkspace(id) sets the context's workspaceId, dispatches a hashchange event whose old and new URL are the current URL (so Rapid re-reads the URL hash), resets Rapid, then chooses the background for the new workspace, resolving after both
+
 import { ref, shallowRef } from 'vue'
 import { tdeiOsmAuth } from '~/services/osm-auth'
 import type { TdeiAuthStore } from '~/services/tdei'
@@ -51,9 +70,17 @@ export class Rapid3Manager {
   #tdeiAuth: TdeiAuthStore
   #refreshAuth: () => Promise<void>
   #fetchReference: ((url: string) => Promise<unknown>) | undefined
+  /** Whether {@link load} has added the script and stylesheet, which it does once. */
+  #loadStarted = false
 
   /** Reactive flag indicating whether the Rapid 3 script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>
+
+  /**
+   * Why Rapid 3 can't start, when its script couldn't load or this browser
+   * can't run it (for the edit page to show); undefined otherwise.
+   */
+  loadError = ref<string>()
 
   /** The DOM element that the Rapid editor mounts into. */
   containerNode: HTMLDivElement
@@ -102,15 +129,18 @@ export class Rapid3Manager {
   /**
    * Injects the Rapid v3.x JavaScript and CSS into the document.
    *
-   * This is a one-time operation — subsequent calls are no-ops if the script
-   * has already been loaded. Once the script loads, {@link #onRapidLoaded} is
-   * called to prepare the Rapid context. If the script fails to load, an error
-   * is logged to the console.
+   * This is a one-time operation — subsequent calls are no-ops, including while
+   * the script is still loading (a second copy would replace the context that
+   * `init` is starting), so a returning page waits on the same load. Once the
+   * script loads, {@link #onRapidLoaded} is called to prepare the Rapid
+   * context. If the script fails to load, an error is logged to the console
+   * and {@link loadError} says so.
    */
   load() {
-    if (this.loaded.value) {
+    if (this.#loadStarted) {
       return
     }
+    this.#loadStarted = true
 
     const style = document.createElement('link')
     style.setAttribute('href', this.#baseUrl + 'css/rapid.css')
@@ -127,6 +157,7 @@ export class Rapid3Manager {
     script.onload = this.#onRapidLoaded.bind(this)
     script.onerror = (e) => {
       console.error('Failed to load Rapid3 script from:', script.src, e)
+      this.loadError.value = 'The Rapid script failed to load. Reload the page to try again.'
     }
     document.body.appendChild(script)
   }
@@ -135,7 +166,8 @@ export class Rapid3Manager {
    * Script onload handler. Creates the Rapid `Context`, configures it for
    * embedded mode, and runs `prepareAsync()`. Sets {@link loaded} to `true`
    * once preparation is complete, signaling to the edit page that
-   * {@link init} can be called.
+   * {@link init} can be called; if Rapid can't run here, sets
+   * {@link loadError} to the reason instead.
    */
   #onRapidLoaded() {
     const container = this.containerNode;
@@ -152,6 +184,7 @@ export class Rapid3Manager {
     if (error) {
       container.innerHTML = error
       container.style.padding = '20px'
+      this.loadError.value = error
     } else {
       const context = new Rapid.Context()
       context.embed(true); // hide the account management control
@@ -235,7 +268,14 @@ export class Rapid3Manager {
    * Once loaded, outlines the levels that have stops but no outline, unless
    * that has to wait for a restore (see `outlineMissingLevelsWhenSettled`).
    */
-  async #loadWholeWorkspace(workspaceId: number, attempt = 0) {
+  async #loadWholeWorkspace(workspaceId: number, attempt = 0, connection = this.rapidContext.services.osm._connectionID) {
+    const context = this.rapidContext
+    const osm = context.services.osm
+    // Rapid reset since this load began (e.g. restoring edits, or switching
+    // workspaces), which starts a new load, or the workspace changed: only the
+    // newest load, retries included, may change anything.
+    const stale = () => osm._connectionID !== connection || context.workspaceId !== workspaceId
+    if (stale()) return // a retry that was still waiting
     const tools = this.levelTools.value
     const setStatus = (status: 'loading' | 'loaded' | 'failed') => {
       if (tools && this.rapidContext.workspaceId === workspaceId) tools.workspaceLoad.value = status
@@ -251,7 +291,7 @@ export class Rapid3Manager {
         setStatus('failed')
         return
       }
-      setTimeout(() => this.#loadWholeWorkspace(workspaceId, attempt + 1), delay)
+      setTimeout(() => this.#loadWholeWorkspace(workspaceId, attempt + 1, connection), delay)
     }
 
     let bbox: string | undefined
@@ -259,10 +299,10 @@ export class Rapid3Manager {
       const { osmClient } = await import('~/services/index')
       bbox = await osmClient.getExportBbox(workspaceId)
     } catch (err) {
-      retryOrFail(err)
+      if (!stale()) retryOrFail(err)
       return
     }
-    if (this.rapidContext.workspaceId !== workspaceId) return
+    if (stale()) return
     if (!bbox) {
       setStatus('loaded') // no bbox: nothing to load beyond what's viewed
       return
@@ -275,10 +315,7 @@ export class Rapid3Manager {
     // cancels tile requests) or timed out, so they're dropped from every later
     // response and never load until the page reloads. Loading everything here
     // (merging what's already loaded is harmless) brings those back too.
-    const context = this.rapidContext
-    const osm = context.services.osm
     const json = osm.preferJSON ? '.json' : ''
-    const connection = osm._connectionID
     context.systems.network.fetchEnvelope(`${osm._apiroot}/api/0.6/map${json}?bbox=${bbox}`, {
       requestID: `osm-whole-workspace-${workspaceId}-${Date.now()}`,
       listenerID: 'osmService:fetchAndParse',
@@ -286,8 +323,7 @@ export class Rapid3Manager {
       resultPriority: 'normal',
       timeout: WHOLE_LOAD_TIMEOUT_MS
     }).then((envelope: any) => {
-      // Rapid reset mid-load (e.g. restoring edits), which starts a new load.
-      if (osm._connectionID !== connection || context.workspaceId !== workspaceId) return
+      if (stale()) return
       if (!envelope.ok) {
         retryOrFail(envelope)
         return
@@ -299,7 +335,7 @@ export class Rapid3Manager {
         this.levelTools.value?.outlineMissingLevelsWhenSettled()
       }
     }).catch((err: any) => {
-      if (osm._connectionID !== connection || context.workspaceId !== workspaceId) return
+      if (stale()) return
       retryOrFail(err)
     })
   }
@@ -326,11 +362,23 @@ export class Rapid3Manager {
 
     //
     // Customize Network system
-    // - Add request interceptor to apply TDEI headers to `/api/0.6` requests only.
+    // - Add request interceptor to apply TDEI headers to the workspace's OSM API
+    //   requests only, never to another host (e.g. custom map data from a link's
+    //   `data=`). URLs are compared resolved against the page, as fetch resolves
+    //   them: Rapid passes a relative OSM URL (dev's `/osm/`) as given on the main
+    //   thread, but resolved for worker fetches.
     //
     const network = context.systems.network
+    const apiRoot = new URL(`${this.#osmUrl}/api/0.6/`, window.location.href).href
+    const isWorkspaceApi = (url: string) => {
+      try {
+        return new URL(url, window.location.href).href.startsWith(apiRoot)
+      } catch {
+        return false // not a URL fetch could request either
+      }
+    }
     const interceptor = (url: string, init: RequestInit): RequestInit => {
-      if (url.includes('/api/0.6')) {
+      if (isWorkspaceApi(url)) {
         const headers = Object.fromEntries(new Headers(init.headers).entries())
         headers['Authorization'] = 'Bearer ' + this.#tdeiAuth.accessToken
         headers['X-Workspace'] = context.workspaceId
@@ -373,15 +421,12 @@ export class Rapid3Manager {
     //
     const l10n = context.systems.l10n;
     l10n.prependListener('localechange', () => {
-      // The replacements below are English, so only apply them to English locales.
-      // Other locales keep Rapid's own translations.
       const code = String(l10n.localeCode ?? '').toLowerCase();
-      if (code !== 'en' && !code.startsWith('en-')) {
-        return;
-      }
+      const english = code === 'en' || code.startsWith('en-');
       // Internally 'en-US' is stored under 'en'; other English variants (e.g. 'en-GB')
       // fall back to 'en', so write the overrides there and under the variant itself.
-      const codes = code === 'en' || code === 'en-us' ? ['en'] : ['en', l10n.localeCode];
+      // Every other locale falls back to 'en' too, for strings it lacks.
+      const codes = !english || code === 'en' || code === 'en-us' ? ['en'] : ['en', l10n.localeCode];
       // Change strings
       const replacements = {
         'loading_auth': 'Connecting...', // was: "Connecting to OpenStreetMap..."
@@ -403,15 +448,21 @@ export class Rapid3Manager {
         'shortcuts.command.toggle_osm_data.label': 'Toggle Workspace data', // was: "Toggle OpenStreetMap data"
         'shortcuts.command.toggle_osm_notes.label': 'Toggle Workspace notes' // was: "Toggle OpenStreetMap notes"
       };
-      for (const c of codes) {
-        for (const [k, v] of Object.entries(replacements)) {
-          l10n._store.set(`${c}.core.${k}`, v);
+      // The replacements are English, so only apply them to English locales.
+      // Other locales keep Rapid's own translations.
+      if (english) {
+        for (const c of codes) {
+          for (const [k, v] of Object.entries(replacements)) {
+            l10n._store.set(`${c}.core.${k}`, v);
+          }
         }
       }
 
       // Rapid reads field option labels only from its translation strings, so copy
       // the pathways schema's `strings.options` labels (e.g. is_bidirectional 0/1)
-      // into the tagging strings that its radio/combo fields look up.
+      // into the tagging strings that its radio/combo fields look up. Rapid has no
+      // translations of these or of the GTFS validators' strings, so every locale
+      // gets them, in English: under 'en', which it falls back to.
       if (this.datatype === 'pathways') {
         type LabeledField = { strings?: { options?: Record<string, string> } };
         const fields = pathwaysSchema.scopes[0]!.fields as Record<string, LabeledField>;

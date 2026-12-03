@@ -8,7 +8,7 @@
 // @test e2e: Rapid 3 on a pathways workspace shows a level panel next to the editor; other editors and datatypes don't
 // @test e2e: while the editor is loading, the page shows a loading spinner over the editor area; it goes away once the editor has started
 // @test e2e: leaving this page and coming back while the editor is still starting shows the spinner again until it has started
-// @test e2e: if the editor fails to start, the page says so in place of the spinner
+// @test e2e: if the editor fails to start, the page says so in place of the spinner; when Rapid 3's script can't load, or the browser can't run Rapid 3, it also says why
 // @test e2e: opening this page with no map location in the URL starts the editor at the extent of the workspace's data; a location in the URL is kept, and an empty workspace keeps the editor's default
 // @test e2e: validate that all the API calls used on this page match the Swagger spec (https://api.workspaces-stage.sidewalks.washington.edu/openapi.json)
 
@@ -31,7 +31,7 @@
         v-else
         role="alert"
       >
-        The editor couldn't start. Reload the page to try again.
+        The editor couldn't start. {{ loadError ?? 'Reload the page to try again.' }}
       </span>
     </div>
     <edit-pathways-level-panel
@@ -83,6 +83,14 @@ function waitForStart(started: Promise<void>) {
 if (starting) {
   waitForStart(starting);
 }
+
+// Why Rapid 3 can't start, if its script didn't load or this browser can't run it.
+const loadError = computed(() => (isRapid3 ? rapid3Manager?.loadError.value : undefined));
+watch(loadError, (error) => {
+  if (error) {
+    editorState.value = 'failed';
+  }
+}, { immediate: true });
 
 function onEditorLoaded() {
   editorContainer.value!.appendChild(manager.containerNode);
@@ -140,7 +148,8 @@ onMounted(async () => {
 
   if (!manager.loaded.value) {
     watch(manager.loaded, (val) => {
-      if (val) {
+      // Not if this page was left meanwhile: coming back waits on the same load.
+      if (val && editorContainer.value) {
         onEditorLoaded();
       }
     });
