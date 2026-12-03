@@ -2,6 +2,7 @@
 // @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>css/rapid.css"> to the head and an async, crossorigin="anonymous" <script src="<base>js/rapid-dev.min.js"> to the body (<base> = the base URL with exactly one trailing slash), only once: a later call adds nothing, whether the script is still loading or has loaded
 // @test unit: when the script loads, one Rapid Context is created and embedded (embed(true)) with the manager's container node and <base> as its asset path; it becomes rapidContext (and globalThis.rapidContext) and loaded turns true
 // @test unit: with no Rapid global, outside a secure context, or when Rapid.utilDetect() reports the browser unsupported, no Context is created, loaded stays false, and loadError (also shown in the container) is "Rapid script was not loaded." / "Rapid requires a secure context (https: or localhost)." / "Your browser is currently unsupported."
+// @test unit: if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); loaded stays false and rapidContext (and globalThis.rapidContext) stay unset
 // @test unit: a script that fails to load logs "Failed to load Rapid3 script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
 // @test unit: init(workspaceId, datatype) records the datatype; sets the context's workspaceId, tdeiAuth and preauth { url, apiUrl } (the OSM URL without trailing slashes); drops the geoscribble, keepright, mapwithai, nsi and osmose services; then runs prepareAsync, the network/OSM/locale customizations, initAsync, the imagery/style/schema customizations, startAsync and chooseBackgroundForWorkspace(context) in that order, resolving after the last and rejecting if any step fails
 // @test unit: Rapid's requests to the workspace OSM API (URLs under <OSM URL>/api/0.6/, with a relative OSM URL such as /osm/ matched both as given and resolved against the page) get Authorization: Bearer <the TDEI access token at request time> and X-Workspace: <the context's current workspace id>, keeping their other headers (given as Headers, pairs or an object); every other request passes through unchanged, including one to another host whose URL merely contains /api/0.6 (e.g. custom map data from a data= link), so the TDEI token goes nowhere else
@@ -167,7 +168,8 @@ export class Rapid3Manager {
    * embedded mode, and runs `prepareAsync()`. Sets {@link loaded} to `true`
    * once preparation is complete, signaling to the edit page that
    * {@link init} can be called; if Rapid can't run here, sets
-   * {@link loadError} to the reason instead.
+   * {@link loadError} to the reason instead, and if setting Rapid up throws,
+   * sets {@link loadError} and rethrows.
    */
   #onRapidLoaded() {
     const container = this.containerNode;
@@ -186,10 +188,18 @@ export class Rapid3Manager {
       container.style.padding = '20px'
       this.loadError.value = error
     } else {
-      const context = new Rapid.Context()
-      context.embed(true); // hide the account management control
-      context.containerNode = container
-      context.assetPath = this.#baseUrl
+      let context;
+      try {
+        context = new Rapid.Context();
+        context.embed(true); // hide the account management control
+        context.containerNode = container;
+        context.assetPath = this.#baseUrl;
+      }
+      catch (err) {
+        this.loadError.value = 'Rapid couldn\'t be set up. Reload the page to try again.';
+        // Left uncaught so it reaches Sentry as an issue, with Rapid's details.
+        throw err;
+      }
 
       this.rapidContext = context;
       (globalThis as any).rapidContext = context;

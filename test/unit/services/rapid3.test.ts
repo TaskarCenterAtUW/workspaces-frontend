@@ -168,6 +168,17 @@ function captureAppends() {
   return { added, script };
 }
 
+/** What `fn` throws, or undefined if it returns. */
+function thrownBy(fn: () => void): unknown {
+  try {
+    fn();
+  }
+  catch (err) {
+    return err;
+  }
+  return undefined;
+}
+
 describe('Rapid3Manager.load', () => {
   const newManager = (baseUrl = RAPID_URL) =>
     new Rapid3Manager(baseUrl, OSM_URL, { accessToken: 'token-1', ok: true } as TdeiAuthStore, vi.fn(async () => {}));
@@ -249,6 +260,45 @@ describe('Rapid3Manager.load', () => {
       expect(manager.containerNode.textContent).toBe(reason);
     });
   }
+
+  // @test unit: if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); loaded stays false and rapidContext (and globalThis.rapidContext) stay unset
+  it('says Rapid couldn\'t be set up when creating its context throws, and rethrows the error', async () => {
+    const { script } = captureAppends();
+    const failure = new Error('context failed');
+    const Rapid = stubRapid(fakeContext());
+    Rapid.Context.mockImplementation(function () {
+      throw failure;
+    });
+    const manager = newManager();
+
+    manager.load();
+
+    expect(thrownBy(script().onload as () => void)).toBe(failure);
+    expect(manager.loadError.value).toBe('Rapid couldn\'t be set up. Reload the page to try again.');
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.rapidContext).toBeNull();
+    expect((globalThis as any).rapidContext).toBeUndefined();
+  });
+
+  // @test unit: if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); loaded stays false and rapidContext (and globalThis.rapidContext) stay unset
+  it('says Rapid couldn\'t be set up when embedding its context throws, and rethrows the error', async () => {
+    const { script } = captureAppends();
+    const failure = new Error('embed failed');
+    const context = fakeContext();
+    context.embed.mockImplementation(() => {
+      throw failure;
+    });
+    stubRapid(context);
+    const manager = newManager();
+
+    manager.load();
+
+    expect(thrownBy(script().onload as () => void)).toBe(failure);
+    expect(manager.loadError.value).toBe('Rapid couldn\'t be set up. Reload the page to try again.');
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.rapidContext).toBeNull();
+    expect((globalThis as any).rapidContext).toBeUndefined();
+  });
 
   // @test unit: a script that fails to load logs "Failed to load Rapid3 script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
   it('logs a script that fails to load, and gives that as the reason it can\'t start', async () => {

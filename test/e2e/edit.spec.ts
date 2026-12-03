@@ -118,8 +118,8 @@ const RAPID3_SCRIPT = (route: Route) => route.fulfill({
   `
 });
 
-// Serves something else as Rapid 3's script, e.g. one that can't run in this browser.
-const RAPID3_SCRIPT_WITH = (body: string) => (route: Route) => route.fulfill({
+// Serves something else as an editor's script, e.g. one that can't run in this browser.
+const EDITOR_SCRIPT_WITH = (body: string) => (route: Route) => route.fulfill({
   contentType: 'application/javascript',
   headers: { 'Access-Control-Allow-Origin': '*' },
   body
@@ -156,6 +156,12 @@ const PATHWAYS_SCRIPT = (route: Route) => route.fulfill({
     })();
   `
 });
+
+// Follows a link within the app (no reload), as the app's own links do.
+async function followLink(page: import('@playwright/test').Page, url: string) {
+  await page.evaluate(to => (document.querySelector('#__nuxt') as any).__vue_app__
+    .config.globalProperties.$router.push(to), url);
+}
 
 // Stub all three editors' assets so any code path is inert and never 500s.
 async function stubAllEditors(page: import('@playwright/test').Page) {
@@ -402,7 +408,7 @@ test.describe('workspace edit (editor host)', () => {
     });
   }
 
-  // @test e2e: leaving this page and coming back while the editor is still starting shows the spinner again until it has started
+  // @test e2e: leaving this page and coming back while the editor is still starting shows the spinner again until it has started; coming back while the editor's script is still loading (Rapid 2, Rapid 3 or the Pathways editor) waits for that same script, which is added to the page only once
   test('shows the spinner again on coming back while the editor is still starting', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubAllEditors(page);
@@ -431,51 +437,59 @@ test.describe('workspace edit (editor host)', () => {
     await expect(loading).toHaveCount(0);
   });
 
-  // @test e2e: leaving this page and coming back while the editor is still starting shows the spinner again until it has started
-  test('waits on the same Rapid 3 script on coming back while it is still loading', async ({ page }) => {
-    await seedAuthenticatedSession(page);
-    await stubAllEditors(page);
-    // Workspace 2 has data, so its page puts the extent in the URL just before
-    // it loads the editor: a sign it's waiting.
-    await page.route(/\/workspaces\/2\/bbox/, route => route.fulfill({
-      json: { min_lat: 47.6, min_lon: -122.34, max_lat: 47.62, max_lon: -122.32 }
-    }));
-    // Hold Rapid 3's script back until released.
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
+  // @test e2e: leaving this page and coming back while the editor is still starting shows the spinner again until it has started; coming back while the editor's script is still loading (Rapid 2, Rapid 3 or the Pathways editor) waits for that same script, which is added to the page only once
+  for (const [name, query, script, stylesheet, fake, startedWorkspace] of [
+    ['Rapid 2', 'datatype=osw', '/rapid/rapid.js', '/rapid/rapid.css', RAPID2_SCRIPT,
+      () => (window as any).__fakeRapidContext.workspaceId],
+    ['Rapid 3', 'datatype=osw&editor=rapid3', '/rapid3/js/rapid-dev.min.js', '/rapid3/css/rapid.css', RAPID3_SCRIPT,
+      () => (window as any).rapidContext.workspaceId],
+    ['Pathways editor', 'datatype=pathways', '/pathways/iD.js', '/pathways/iD.css', PATHWAYS_SCRIPT,
+      () => (window as any).iD.coreContext().workspaceId]
+  ] as const) {
+    test(`waits on the same ${name} script on coming back while it is still loading`, async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubAllEditors(page);
+      // Workspace 2 has data, so its page puts the extent in the URL just before
+      // it loads the editor: a sign it's waiting.
+      await page.route(/\/workspaces\/2\/bbox/, route => route.fulfill({
+        json: { min_lat: 47.6, min_lon: -122.34, max_lat: 47.62, max_lon: -122.32 }
+      }));
+      // Hold the editor's script back until released.
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let scriptRequests = 0;
+      await page.route(`**${script}`, async (route) => {
+        scriptRequests++;
+        await held;
+        await fake(route);
+      });
+
+      // Don't wait for `load`: the held script could hold it back until released.
+      await page.goto(`/workspace/1/edit?${query}`, { waitUntil: 'domcontentloaded' });
+      const loading = page.locator('.edit-page .editor-loading');
+      await expect(loading.getByRole('status')).toBeVisible();
+
+      // Leave for another workspace's editor in the app (no reload) while the script is still loading.
+      await followLink(page, `/workspace/2/edit?${query}`);
+      await expect(page).toHaveURL(/\/workspace\/2\/edit\?.*#map=/);
+      await expect(page.locator('.edit-page')).toHaveCount(1);
+      await expect(loading.getByRole('status')).toBeVisible();
+
+      release();
+
+      await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
+      await expect(loading).toHaveCount(0);
+      expect(await page.evaluate(startedWorkspace)).toBe(2);
+      // The script and stylesheet were added once.
+      await expect(page.locator(`script[src$="${script}"]`)).toHaveCount(1);
+      await expect(page.locator(`link[href$="${stylesheet}"]`)).toHaveCount(1);
+      expect(scriptRequests).toBe(1);
     });
-    let scriptRequests = 0;
-    await page.route('**/rapid3/js/rapid-dev.min.js', async (route) => {
-      scriptRequests++;
-      await held;
-      await RAPID3_SCRIPT(route);
-    });
+  }
 
-    // Don't wait for `load`: the held script could hold it back until released.
-    await page.goto('/workspace/1/edit?datatype=osw&editor=rapid3', { waitUntil: 'domcontentloaded' });
-    const loading = page.locator('.edit-page .editor-loading');
-    await expect(loading.getByRole('status')).toBeVisible();
-
-    // Leave for another workspace's editor in the app (no reload) while the script is still loading.
-    await page.evaluate(() => (document.querySelector('#__nuxt') as any).__vue_app__
-      .config.globalProperties.$router.push('/workspace/2/edit?datatype=osw&editor=rapid3'));
-    await expect(page).toHaveURL(/\/workspace\/2\/edit\?.*#map=/);
-    await expect(page.locator('.edit-page')).toHaveCount(1);
-    await expect(loading.getByRole('status')).toBeVisible();
-
-    release();
-
-    await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
-    await expect(loading).toHaveCount(0);
-    expect(await page.evaluate(() => (window as any).rapidContext.workspaceId)).toBe(2);
-    // The script and stylesheet were added once.
-    await expect(page.locator('script[src$="/rapid3/js/rapid-dev.min.js"]')).toHaveCount(1);
-    await expect(page.locator('link[href$="/rapid3/css/rapid.css"]')).toHaveCount(1);
-    expect(scriptRequests).toBe(1);
-  });
-
-  // @test e2e: if the editor fails to start, the page says so in place of the spinner
+  // @test e2e: if the editor fails to start, the page says so in place of the spinner; when the editor's script can't load, it also says so, naming the editor ("The Rapid script failed to load. Reload the page to try again." for Rapid 2 and Rapid 3, "The Pathways editor script failed to load. Reload the page to try again." for the Pathways editor), and says it again on coming back, without adding the script again; when the browser can't run Rapid 3, it says why
   test('says so when the editor fails to start', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubAllEditors(page);
@@ -490,12 +504,42 @@ test.describe('workspace edit (editor host)', () => {
     await expect(loading.getByRole('status')).toHaveCount(0);
   });
 
-  // @test e2e: if the editor fails to start, the page says so in place of the spinner; when Rapid 3's script can't load, or the browser can't run Rapid 3, it also says why
+  // @test e2e: if the editor fails to start, the page says so in place of the spinner; when the editor's script can't load, it also says so, naming the editor ("The Rapid script failed to load. Reload the page to try again." for Rapid 2 and Rapid 3, "The Pathways editor script failed to load. Reload the page to try again." for the Pathways editor), and says it again on coming back, without adding the script again; when the browser can't run Rapid 3, it says why
+  for (const [name, query, script, reason] of [
+    ['Rapid 2', 'datatype=osw', '**/rapid/rapid.js', 'The Rapid script failed to load. Reload the page to try again.'],
+    ['the Pathways editor', 'datatype=pathways', '**/pathways/iD.js',
+      'The Pathways editor script failed to load. Reload the page to try again.']
+  ] as const) {
+    test(`says why ${name} couldn't start when its script can't load, also on coming back`, async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubAllEditors(page);
+      let scriptRequests = 0;
+      await page.route(script, (route) => {
+        scriptRequests++;
+        return route.abort();
+      });
+
+      await page.goto(`/workspace/1/edit?${query}`);
+
+      const loading = page.locator('.edit-page .editor-loading');
+      await expect(loading.getByRole('alert')).toHaveText(`The editor couldn't start. ${reason}`);
+      await expect(loading.getByRole('status')).toHaveCount(0);
+
+      // Another workspace's editor in the app (no reload) can't start either: the script isn't added again.
+      await followLink(page, `/workspace/2/edit?${query}`);
+      await expect(page).toHaveURL(/\/workspace\/2\/edit/);
+      await expect(page.locator('.edit-page')).toHaveCount(1);
+      await expect(loading.getByRole('alert')).toHaveText(`The editor couldn't start. ${reason}`);
+      await expect(loading.getByRole('status')).toHaveCount(0);
+      expect(scriptRequests).toBe(1);
+    });
+  }
+
+  // @test e2e: if the editor fails to start, the page says so in place of the spinner; when the editor's script can't load, it also says so, naming the editor ("The Rapid script failed to load. Reload the page to try again." for Rapid 2 and Rapid 3, "The Pathways editor script failed to load. Reload the page to try again." for the Pathways editor), and says it again on coming back, without adding the script again; when the browser can't run Rapid 3, it says why
   for (const [when, serve, reason] of [
     ['its script can\'t load', (route: Route) => route.abort(), 'The Rapid script failed to load. Reload the page to try again.'],
-    ['the browser can\'t run it', RAPID3_SCRIPT_WITH('window.Rapid = { utilDetect: () => ({ isSupported: false }) };'),
-      'Your browser is currently unsupported.'],
-    ['its script doesn\'t define Rapid', RAPID3_SCRIPT_WITH('// not Rapid'), 'Rapid script was not loaded.']
+    ['the browser can\'t run it', EDITOR_SCRIPT_WITH('window.Rapid = { utilDetect: () => ({ isSupported: false }) };'),
+      'Your browser is currently unsupported.']
   ] as const) {
     test(`says why Rapid 3 couldn't start when ${when}`, async ({ page }) => {
       await seedAuthenticatedSession(page);
@@ -507,6 +551,40 @@ test.describe('workspace edit (editor host)', () => {
       const loading = page.locator('.edit-page .editor-loading');
       await expect(loading.getByRole('alert')).toHaveText(`The editor couldn't start. ${reason}`);
       await expect(loading.getByRole('status')).toHaveCount(0);
+    });
+  }
+
+  // @test e2e: when the editor's script loads but doesn't define the editor, the page says so in place of the spinner ("Rapid script was not loaded." for Rapid 2 and Rapid 3, "Pathways editor script was not loaded." for the Pathways editor); when the editor can't be set up from its script, it says that ("Rapid couldn't be set up. Reload the page to try again." for Rapid 2 and Rapid 3, "The Pathways editor couldn't be set up. Reload the page to try again." for the Pathways editor), and the error the setup threw is left uncaught on the page, as thrown, for Sentry to report
+  for (const [name, query, script, when, body, reason, uncaught] of [
+    ['Rapid 2', 'datatype=osw', '**/rapid/rapid.js', 'its script doesn\'t define it', '', 'Rapid script was not loaded.', []],
+    ['Rapid 3', 'datatype=pathways&editor=rapid3', '**/rapid3/js/rapid-dev.min.js', 'its script doesn\'t define it', '',
+      'Rapid script was not loaded.', []],
+    ['the Pathways editor', 'datatype=pathways', '**/pathways/iD.js', 'its script doesn\'t define it', '',
+      'Pathways editor script was not loaded.', []],
+    ['Rapid 2', 'datatype=osw', '**/rapid/rapid.js', 'it can\'t be set up from its script',
+      'window.Rapid = { Context: class { embed() { throw new Error(\'Rapid 2 broke\'); } } };',
+      'Rapid couldn\'t be set up. Reload the page to try again.', ['Rapid 2 broke']],
+    ['Rapid 3', 'datatype=pathways&editor=rapid3', '**/rapid3/js/rapid-dev.min.js', 'it can\'t be set up from its script',
+      'window.Rapid = { utilDetect: () => ({ isSupported: true }), Context: class { embed() { throw new Error(\'Rapid 3 broke\'); } } };',
+      'Rapid couldn\'t be set up. Reload the page to try again.', ['Rapid 3 broke']],
+    ['the Pathways editor', 'datatype=pathways', '**/pathways/iD.js', 'it can\'t be set up from its script',
+      'window.iD = { coreContext: () => { throw new Error(\'Pathways editor broke\'); } };',
+      'The Pathways editor couldn\'t be set up. Reload the page to try again.', ['Pathways editor broke']]
+  ] as const) {
+    test(`says why ${name} couldn't start when ${when}`, async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubAllEditors(page);
+      await page.route(script, EDITOR_SCRIPT_WITH(body));
+      const pageErrors: string[] = [];
+      page.on('pageerror', error => pageErrors.push(error.message));
+
+      await page.goto(`/workspace/1/edit?${query}`);
+
+      const loading = page.locator('.edit-page .editor-loading');
+      await expect(loading.getByRole('alert')).toHaveText(`The editor couldn't start. ${reason}`);
+      await expect(loading.getByRole('status')).toHaveCount(0);
+      // The setup's own error, uncaught, is what Sentry reports.
+      await expect.poll(() => pageErrors).toEqual(uncaught);
     });
   }
 
@@ -578,6 +656,39 @@ test.describe('workspace edit (editor host)', () => {
       await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
       expect(await hashAtStart(page)).toBe('');
     });
+  });
+
+  // @test e2e: following a link to this page whose hash holds the editor's parameters (#map=…, #id=…), whether loading the page or within the app, logs no Vue Router warning: the hash isn't read as a page anchor
+  test('logs no Vue Router warning for the editor\'s parameters in the hash', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubAllEditors(page);
+    // e.g. [VUE_ROUTER_R0041] The selector "#map=…" is invalid. (Vue Router warns only in development.)
+    const routerWarnings: string[] = [];
+    page.on('console', (message) => {
+      if (/vue.?router/i.test(message.text())) {
+        routerWarnings.push(message.text());
+      }
+    });
+
+    await page.goto('/workspace/1/edit?datatype=osw#map=15/40/-70');
+    await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
+    // Within the app: another workspace's editor, an element on that page, then back.
+    await followLink(page, '/workspace/2/edit?datatype=osw#map=16/41/-71&id=n5');
+    await expect.poll(() => page.evaluate(() => (window as any).__fakeRapidContext.workspaceId)).toBe(2);
+    await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
+    await followLink(page, '/workspace/2/edit?datatype=osw#id=n6');
+    await expect(page).toHaveURL(/#id=n6$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/#map=16\/41\/-71&id=n5$/);
+
+    // A page anchor is still scrolled to, as Nuxt does; by then the router has
+    // handled the links above.
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+      '<div style="height: 200vh"></div><p id="anchor">An anchor</p>'));
+    await expect(page.locator('#anchor')).not.toBeInViewport();
+    await followLink(page, '/workspace/2/edit?datatype=osw#anchor');
+    await expect(page.locator('#anchor')).toBeInViewport();
+    expect(routerWarnings).toEqual([]);
   });
 
   // @test e2e: validate that all the API calls used on this page match the Swagger spec
