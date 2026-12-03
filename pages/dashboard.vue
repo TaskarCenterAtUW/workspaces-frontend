@@ -1,3 +1,14 @@
+// Test outline
+// @test e2e: the page renders with a simulated API response with no project groups
+// @test e2e: the page renders with a simulated API response with no datasets in a project group
+// @test e2e: clicking on a dataset updates the metadata panel on the right and shows the data extent in the map
+// @test e2e: clicking the edit button redirects to the RapID editor
+// @test e2e: the edit button shows two RapID editor versions in a dropdown (playwright snapshot this)
+// @test e2e: the "review" button opens the changeset editor, with simulated API responses (playwright snapshot this)
+// @test e2e: the "export" button opens the export screen
+// @test e2e: the "settings" button opens the settings screen
+// @test e2e: validate that all the API calls used on this page match the Swagger spec (https://api.workspaces-stage.sidewalks.washington.edu/openapi.json)
+
 <template>
   <app-page
     fluid

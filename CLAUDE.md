@@ -187,8 +187,9 @@ too**). There is no `isContributor`/`isPoc` helper at the workspace-role layer.
 
 Project Lead
 * Edit Metadata — ✅ enforced (`isLead`, [General.vue](components/settings/panel/General.vue))
-* Edit Longform Quests — ⚠️ enforced but also requires the workspace be
-  published for external apps: `appControlsDisabled = !isLead || !externalAppAccess`
+* Edit Longform Quests — ⚠️ enforced but also requires Publish to be on (the
+  workspace published for external apps), and is locked while a save runs:
+  `appControlsDisabled = !isLead || !isPublished || isSaving`
   ([Apps.vue](components/settings/panel/Apps.vue))
 * Toggle App-Enabled Flag — ✅ enforced (`isLead`, [Apps.vue](components/settings/panel/Apps.vue))
 * Delete Workspace — ✅ enforced (`isLead`, [Delete.vue](components/settings/panel/Delete.vue))
