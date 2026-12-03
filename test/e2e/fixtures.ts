@@ -91,9 +91,8 @@ export async function seedProjectGroupSelection(page: Page, group: { id: string;
 }
 
 // A blank map style, served in place of OpenFreeMap's (util/map-style.ts
-// OPENFREEMAP_STYLE_URL). `glyphs` is required because the project wizard's map
-// adds a symbol layer with text-field, which the style spec rejects without it.
-// No glyph is ever requested, because the style draws no text.
+// OPENFREEMAP_STYLE_URL). `glyphs` lets a map add a text (symbol) layer, which
+// the style spec rejects without it; no glyph is requested unless one does.
 export const BLANK_MAP_STYLE = {
   version: 8,
   glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
@@ -137,6 +136,12 @@ export async function stubMapNetwork(page: Page) {
 export const test = base.extend({
   page: async ({ page }, use) => {
     await stubMapNetwork(page);
+
+    // On the dev server, a runtime error in any open page makes Nuxt push its
+    // error overlay into every open page, including other workers' tests. The
+    // overlay takes the focus when it mounts, which closes an open list or menu
+    // mid-test. Production builds have no overlay, so this changes nothing there.
+    await page.route('**/__nuxt_dev__/error-overlay/**', route => route.fulfill({ status: 404 }));
 
     await page.route(`${TEST_API_BASE}workspaces/mine`, route =>
       route.fulfill({ json: myWorkspaces })

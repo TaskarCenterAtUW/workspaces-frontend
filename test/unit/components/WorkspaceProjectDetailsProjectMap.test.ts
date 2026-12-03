@@ -365,6 +365,7 @@ function task(taskNumber: number, overrides: Partial<WorkspaceProjectTaskListIte
     taskNumber,
     mapperName: 'Unassigned',
     updatedAt: '15 Jan 2026',
+    updatedAtIso: '2026-01-15T12:00:00Z',
     lock: null,
     locked: false,
     lastMapperId: null,
