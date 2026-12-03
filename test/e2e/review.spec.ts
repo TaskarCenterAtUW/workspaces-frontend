@@ -1302,8 +1302,7 @@ test.describe('workspace review', () => {
       route.fulfill({ json: { changeset: { ...changesets.changesets[0], comments } } })
     );
 
-    // Select by clicking rather than a ?changeset= deep link, which is flaky
-    // headless (see the changeset deep links tests).
+    // Select the changeset by clicking it in the list, as a user does.
     await page.goto('/workspace/1/review');
     // Selecting a changeset sets ?changeset=, which makes the page reload the
     // list (changesets, then notes) with resolved items included. That swaps
