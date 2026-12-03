@@ -374,6 +374,29 @@ describe('AddContributorDialog', () => {
     expect(wrapper.emitted('submit')).toEqual([[{ role: 'contributor', userId: 'ada-uid' }]]);
   });
 
+  // @test unit: while users are loading (e.g. a new search), "Add Contributor" is disabled and submits nothing, even with a user picked from the previous list; once the list arrives and still offers them, they stay picked and it is enabled again
+  it('can\'t add the previous pick while a new list loads', async () => {
+    const wrapper = await openDialog();
+    await click(option('Ada Lovelace'));
+    expect(addButton().disabled).toBe(false);
+
+    await wrapper.setProps({ loading: true });
+
+    expect(results().textContent).toContain('Loading users...');
+    expect(addButton().disabled).toBe(true);
+    // Fire the click even though the button is disabled: the dialog still submits nothing.
+    addButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await nextTick();
+    expect(wrapper.emitted('submit')).toBeUndefined();
+
+    await wrapper.setProps({ loading: false, users: [ada, cara] });
+
+    expect(selectedNames()).toEqual(['Ada Lovelace']);
+    expect(addButton().disabled).toBe(false);
+    await click(addButton());
+    expect(wrapper.emitted('submit')).toEqual([[{ role: 'contributor', userId: 'ada-uid' }]]);
+  });
+
   // @test unit: while saving, Cancel and "Add Contributor" are disabled and the Add button shows a spinner instead of its label
   it('disables Cancel and Add, with a spinner on Add, while saving', async () => {
     const wrapper = await openDialog();

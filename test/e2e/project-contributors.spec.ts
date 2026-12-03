@@ -358,6 +358,35 @@ test.describe('project contributors', () => {
       await expect(dialog.getByRole('option')).toHaveText([/Bob Baker/]);
     });
 
+    test('while a search loads, Add is disabled, even with someone picked from the previous results', async ({ page }) => {
+      const api = await openContributorsTab(page);
+      const slowSearch = gate();
+      await page.route(isUsersUrl, async (route) => {
+        if (searchTextOf(route.request()) === 'an') {
+          await slowSearch.opened;
+        }
+        await route.fallback();
+      });
+
+      await openAddContributor(page);
+      const dialog = addContributorDialog(page);
+      await dialog.getByRole('option', { name: /Ann Andrews/ }).click();
+      await expect(saveButton(page)).toBeEnabled();
+
+      await dialog.getByLabel('Search users').fill('an');
+      await expect.poll(() => api.userSearches).toEqual(['', 'an']);
+      await expect(dialog.getByText('Loading users...')).toBeVisible();
+      await expect(saveButton(page)).toBeDisabled();
+
+      // The results for "an" still offer Ann, so she stays picked.
+      slowSearch.open();
+
+      await expect(dialog.getByRole('option')).toHaveText([/Ann Andrews/]);
+      await expect(dialog.getByRole('option', { name: /Ann Andrews/ })).toHaveAttribute('aria-selected', 'true');
+      await expect(saveButton(page)).toBeEnabled();
+      expect(api.roleWrites).toEqual([]);
+    });
+
     test('adding someone as Validator saves { user_id, role }, keeps the dialog open and busy while it saves, then closes and lists them', async ({ page }) => {
       const api = await openContributorsTab(page);
       const saving = gate();

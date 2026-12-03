@@ -11,6 +11,7 @@
   @test unit: when the list changes (e.g. after a search) and no longer offers the selected user, the selection clears and "Add Contributor" is disabled again; a selected user who is still offered stays selected
   @test unit: the role select offers only Validator and Contributor and starts on Contributor
   @test unit: "Add Contributor" is disabled until a user is selected; clicking it emits submit { role, userId } with the chosen role and the user's authUid, and the dialog stays open with that user and role still chosen until it is closed (the page closes it once the add is saved)
+  @test unit: while users are loading (e.g. a new search), "Add Contributor" is disabled and submits nothing, even with a user picked from the previous list; once the list arrives and still offers them, they stay picked and it is enabled again
   @test unit: while saving, Cancel and "Add Contributor" are disabled and the Add button shows a spinner instead of its label
   @test unit: however the dialog closes (Cancel, the header close button, Escape or hide()), it clears the search text and the selected user, resets the role to Contributor and emits update:search with ""
   @test unit: Escape in the open role list closes only the list; the dialog stays open with the selected user and role kept
@@ -223,8 +224,10 @@ const displayUsers = computed(() => {
     }));
 });
 
+// While a new list loads, the pick from the old one is hidden behind "Loading users...", so
+// it can't be added unseen. The new list then keeps or drops it (below).
 const canSubmit = computed(() =>
-  selectedUserId.value.trim().length > 0,
+  !props.loading && selectedUserId.value.trim().length > 0
 );
 
 // Only ever add someone the list offers: a pick that a new search (or the project's own
