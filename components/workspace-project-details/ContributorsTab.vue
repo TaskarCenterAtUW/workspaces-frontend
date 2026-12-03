@@ -19,7 +19,7 @@
   @test unit: 10 rows per page by default; Rows per page offers 10, 20 or 50 and shows that many; the footer reads "<first>-<last> of <total>" (23 contributors: page 2 → "11-20 of 23", page 3 → "21-23 of 23"); changing the search, Role filter or rows per page returns to page 1
   @test unit: Previous is disabled on page 1 and Next on the last page; Next and Previous move one page and page buttons go to their page, with the current one marked aria-current="page"; past 7 pages the buttons collapse with an ellipsis (80 contributors, page 1 → 1 2 3 4 5 6 ... 8)
   @test unit: when the list shrinks so the current page no longer exists (e.g. the only row on the last page is removed), the new last page shows
-  @test unit: Add Contributor (disabled while addingContributor) emits open-add-contributor and opens the Add Contributor dialog; closeAddContributorDialog() closes it
+  @test unit: Add Contributor (disabled while addingContributor) emits open-add-contributor and opens the Add Contributor dialog; closeAddContributorDialog() closes it; however the dialog closes, it emits close-add-contributor once, and no search-available-users
   @test unit: the dialog lists availableUsers with current contributors marked "Already added" and shows "Loading users..." while availableUsersLoading; adding a user there emits add-contributor { role, userId } and leaves the dialog open, its Add button a spinner while addingContributor; typing in its search emits search-available-users with the text
   @test unit: with loadFailed, it says "Contributors couldn't be loaded. Refresh the page to try again." where the list would be, with no count in the heading and no search, Role filter, paging or Add Contributor button
 -->
@@ -249,6 +249,7 @@
       :loading="props.availableUsersLoading"
       :saving="props.addingContributor"
       :users="props.availableUsers"
+      @closed="emit('close-add-contributor')"
       @submit="emit('add-contributor', $event)"
       @update:search="emit('search-available-users', $event)"
     />
@@ -286,6 +287,8 @@ interface Props {
 const props = defineProps<Props>();
 const emit = defineEmits<{
   'add-contributor': [payload: { role: WorkspaceProjectContributorRole; userId: string }];
+  /** The Add Contributor dialog has started to close, however it was closed. */
+  'close-add-contributor': [];
   'open-add-contributor': [];
   'remove-contributor': [contributor: WorkspaceProjectContributor];
   'search-available-users': [value: string];

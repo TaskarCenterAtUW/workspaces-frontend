@@ -13,7 +13,7 @@
   @test unit: "Add Contributor" is disabled until a user is selected; clicking it emits submit { role, userId } with the chosen role and the user's authUid, and the dialog stays open with that user and role still chosen until it is closed (the page closes it once the add is saved)
   @test unit: while users are loading (e.g. a new search), "Add Contributor" is disabled and submits nothing, even with a user picked from the previous list; once the list arrives and still offers them, they stay picked and it is enabled again
   @test unit: while saving, Cancel, "Add Contributor" and the header close button are disabled, the Add button shows a spinner instead of its label, and neither Escape nor a click outside closes the dialog (as other project dialogs do while busy); hide() still closes it, as the page does once the add is saved
-  @test unit: however the dialog closes (Cancel, the header close button, Escape, a click outside or hide()), it clears the search text and the selected user, resets the role to Contributor and emits update:search with ""
+  @test unit: however the dialog closes (Cancel, the header close button, Escape, a click outside or hide()), it emits closed once, as it starts to close, then clears the search text and the selected user and resets the role to Contributor; clearing the search this way emits no update:search, so closing starts no search
   @test unit: Escape in the open role list closes only the list; the dialog stays open with the selected user and role kept
 -->
 <template>
@@ -22,6 +22,7 @@
     no-footer
     :no-close-on-backdrop="saving"
     :no-close-on-esc="saving"
+    @hide="emit('closed')"
     @hidden="resetForm"
   >
     <!-- While an add saves, only the page (hide()) closes the dialog, as with the other
@@ -201,6 +202,8 @@ interface Props {
 
 const props = defineProps<Props>();
 const emit = defineEmits<{
+  /** The dialog has started to close, however it was closed. */
+  'closed': [];
   'submit': [payload: { role: WorkspaceProjectContributorRole; userId: string }];
   'update:search': [value: string];
 }>();
@@ -271,11 +274,12 @@ function hide() {
   modal.value?.hide();
 }
 
+// Once closed, the dialog starts over. Clearing the search isn't sent as update:search, which
+// would start a search behind the closed dialog; the page resets its search on `closed`.
 function resetForm() {
   searchQuery.value = '';
   selectedRole.value = 'contributor';
   selectedUserId.value = '';
-  emit('update:search', '');
 }
 
 // The dialog stays open until the page has saved the add and closes it, so a failed add

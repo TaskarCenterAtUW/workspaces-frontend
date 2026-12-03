@@ -77,6 +77,9 @@
 //            the reloaded list shows them; a failed add keeps the dialog open with the person and role still chosen and shows the API's
 //            message; an add whose reload fails still closes, with a warning that the list couldn't be refreshed, and lists the
 //            person with their new role anyway, as the Edit Project page does
+// @test e2e: closing the Add Contributor dialog sends no user search, and drops a search still waiting to go out or loading, so no error
+//            shows once it has closed; it reopens with an empty search listing the unfiltered users, reloaded only if a search had
+//            replaced them (or their load had failed)
 // @test e2e: removing a contributor asks "Remove {name} from this project?"; Remove sends DELETE .../roles/{userId} and drops them from the list,
 //            Cancel changes nothing, and a failure shows an error toast and keeps them
 // @test e2e: changing a contributor's role in their row (Validator or Contributor) shows it at once and sends PUT .../roles/{userId} {role}; if
@@ -321,6 +324,7 @@
               :load-failed="projectContributorsLoadFailed"
               :updating-contributor-id="mutatingContributorId"
               @add-contributor="handleAddContributor"
+              @close-add-contributor="handleCloseAddContributorDialog"
               @open-add-contributor="handleOpenAddContributorDialog"
               @remove-contributor="confirmRemoveContributor"
               @search-available-users="handleSearchAvailableUsers"
@@ -589,7 +593,9 @@ const currentUserId = computed(() => workspaceProjectsClient.auth.subject || nul
 const addingContributor = ref(false);
 const isActivatingProject = ref(false);
 const projectGroupUserSearchQuery = ref('');
-const projectGroupUsersLoaded = ref(false);
+// The search text projectGroupUsers answers ('' for the unfiltered list), or null while none
+// has loaded.
+const projectGroupUsersSearchText = ref<string | null>(null);
 const projectGroupUsersLoading = ref(false);
 const mutatingContributorId = ref<string | null>(null);
 const mutatingTaskNumber = ref<number | null>(null);
@@ -878,11 +884,15 @@ async function loadProjectGroupUsers(searchText: string = '') {
     }
 
     projectGroupUsers.value = users;
-    projectGroupUsersLoaded.value = true;
+    projectGroupUsersSearchText.value = searchText;
   }
   catch (error) {
+    const message = await resolveHttpErrorMessage(error, 'Failed to load workspace users');
+
+    // Only the latest search reports, and only while the dialog is open: closing it drops
+    // its searches (handleCloseAddContributorDialog).
     if (requestId === projectGroupUserSearchRequestId) {
-      toast.error(await resolveHttpErrorMessage(error, 'Failed to load workspace users'));
+      toast.error(message);
     }
   }
   finally {
@@ -897,11 +907,28 @@ function handleOpenAddContributorDialog() {
     return;
   }
 
-  if (projectGroupUsersLoaded.value || projectGroupUsersLoading.value) {
+  // The dialog opens with an empty search, so it lists the unfiltered users: loaded the first
+  // time, and again if that failed or a search has since replaced them.
+  if (projectGroupUsersSearchText.value === '' || projectGroupUsersLoading.value) {
     return;
   }
 
-  void loadProjectGroupUsers(projectGroupUserSearchQuery.value);
+  // Users found by a search don't match the empty search box, even if the reload fails.
+  projectGroupUsers.value = [];
+  void loadProjectGroupUsers('');
+}
+
+// Closing the dialog sends no search, and drops one still waiting to go out or loading, so
+// nothing runs, or reports an error, behind the closed dialog.
+function handleCloseAddContributorDialog() {
+  if (projectGroupUserSearchDebounce) {
+    clearTimeout(projectGroupUserSearchDebounce);
+    projectGroupUserSearchDebounce = undefined;
+  }
+
+  projectGroupUserSearchRequestId += 1;
+  projectGroupUsersLoading.value = false;
+  projectGroupUserSearchQuery.value = '';
 }
 
 function handleSearchAvailableUsers(value: string) {

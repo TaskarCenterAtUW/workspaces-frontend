@@ -476,7 +476,7 @@ describe('ContributorsTab', () => {
     expect(nextButton().disabled).toBe(true);
   });
 
-  // @test unit: Add Contributor (disabled while addingContributor) emits open-add-contributor and opens the Add Contributor dialog; closeAddContributorDialog() closes it
+  // @test unit: Add Contributor (disabled while addingContributor) emits open-add-contributor and opens the Add Contributor dialog; closeAddContributorDialog() closes it; however the dialog closes, it emits close-add-contributor once, and no search-available-users
   it('opens the Add Contributor dialog, and closes it when asked', async () => {
     const wrapper = await mountTab();
     expect(isDialogOpen()).toBe(false);
@@ -484,9 +484,29 @@ describe('ContributorsTab', () => {
     await openAddContributor();
     expect(wrapper.emitted('open-add-contributor')).toEqual([[]]);
     expect(dialog().querySelector('.modal-title')?.textContent?.trim()).toBe('Add Contributor');
+    expect(wrapper.emitted('close-add-contributor')).toBeUndefined();
 
     wrapper.vm.closeAddContributorDialog();
     await vi.waitFor(() => expect(isDialogOpen()).toBe(false));
+    expect(wrapper.emitted('close-add-contributor')).toEqual([[]]);
+    expect(wrapper.emitted('search-available-users')).toBeUndefined();
+  });
+
+  it('says when the dialog closes, without a search, however it was closed', async () => {
+    const wrapper = await mountTab({ availableUsers: [availableUser('new-uid', 'Nia New')] });
+    await openAddContributor();
+    const input = dialog().querySelector<HTMLInputElement>('#project-detail-add-contributor-search')!;
+    input.value = 'nia';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+
+    // The dialog's own Cancel.
+    await click(dialog().querySelectorAll<HTMLButtonElement>('.project-detail-add-contributor-actions button')[0]!);
+    await vi.waitFor(() => expect(isDialogOpen()).toBe(false));
+
+    expect(wrapper.emitted('close-add-contributor')).toEqual([[]]);
+    // Only the search typed: clearing the box on close starts none.
+    expect(wrapper.emitted('search-available-users')).toEqual([['nia']]);
   });
 
   it('disables Add Contributor while an add is saving', async () => {

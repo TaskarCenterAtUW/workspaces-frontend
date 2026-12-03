@@ -451,19 +451,21 @@ describe('AddContributorDialog', () => {
     expect(isOpen()).toBe(true);
     expect(selectedNames()).toEqual(['Ada Lovelace']);
     expect(roleValue()).toBe('Validator');
+    expect(wrapper.emitted('closed')).toBeUndefined();
 
     wrapper.vm.hide();
     await vi.waitFor(() => expect(isOpen()).toBe(false));
+    expect(wrapper.emitted('closed')).toEqual([[]]);
   });
 
-  // @test unit: however the dialog closes (Cancel, the header close button, Escape, a click outside or hide()), it clears the search text and the selected user, resets the role to Contributor and emits update:search with ""
+  // @test unit: however the dialog closes (Cancel, the header close button, Escape, a click outside or hide()), it emits closed once, as it starts to close, then clears the search text and the selected user and resets the role to Contributor; clearing the search this way emits no update:search, so closing starts no search
   it.each<[string, (wrapper: DialogWrapper) => void]>([
     ['Cancel', () => cancelButton().click()],
     ['the header close button', () => closeButton().click()],
     ['Escape', pressEscape],
     ['a click outside', clickOutside],
     ['hide()', wrapper => wrapper.vm.hide()]
-  ])('resets the search, pick and role when closed by %s', async (_, close) => {
+  ])('says it closed, and resets the search, pick and role, when closed by %s', async (_, close) => {
     const wrapper = await openDialog();
     await type('ad');
     await click(option('Ada Lovelace'));
@@ -471,8 +473,13 @@ describe('AddContributorDialog', () => {
 
     close(wrapper);
 
+    // At once, before its closing transition has run.
+    expect(wrapper.emitted('closed')).toEqual([[]]);
     await vi.waitFor(() => expect(isOpen()).toBe(false));
-    await vi.waitFor(() => expect(wrapper.emitted('update:search')).toEqual([['ad'], ['']]));
+    await settle();
+    expect(wrapper.emitted('closed')).toEqual([[]]);
+    // Only the search typed: none for the search box being cleared.
+    expect(wrapper.emitted('update:search')).toEqual([['ad']]);
 
     await show(wrapper);
     expect(searchInput().value).toBe('');
@@ -497,5 +504,6 @@ describe('AddContributorDialog', () => {
     expect(selectedNames()).toEqual(['Ada Lovelace']);
     expect(roleValue()).toBe('Validator');
     expect(wrapper.emitted('update:search')).toBeUndefined();
+    expect(wrapper.emitted('closed')).toBeUndefined();
   });
 });
