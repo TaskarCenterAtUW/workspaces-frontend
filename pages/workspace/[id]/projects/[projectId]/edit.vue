@@ -10,7 +10,7 @@
           class="project-edit-breadcrumbs"
           aria-label="Breadcrumb"
         >
-          <nuxt-link :to="projectsRoute">Workspaces</nuxt-link>
+          <nuxt-link to="/dashboard">Workspaces</nuxt-link>
           <span aria-hidden="true">&gt;</span>
           <nuxt-link :to="projectsRoute">{{ workspace.title }}</nuxt-link>
           <span aria-hidden="true">&gt;</span>
