@@ -296,7 +296,7 @@ onBeforeUnmount(() => {
 /**
  *
  * Layer order (painter's algorithm — later layers paint over earlier ones):
- *   aoiFill → taskGridFill → taskGridLine → taskFill → taskLine → aoiLine
+ *   aoiFill → taskGridFill → taskGridLine → taskFill → taskLine → aoiLine → smallTaskGridLine
  */
 function ensureLayers() {
   if (!detailMap || detailMap.getSource(AOI_SOURCE_ID)) {
@@ -436,11 +436,13 @@ function ensureLayers() {
     },
   };
 
+  // The page also passes saved tasks as the task grid: its grey lines go under the tasks,
+  // so they don't cover the status-coloured and selected outlines.
   detailMap.addLayer(aoiFillLayer);
   detailMap.addLayer(taskGridFillLayer);
+  detailMap.addLayer(taskGridLineLayer);
   detailMap.addLayer(taskFillLayer);
   detailMap.addLayer(taskLineLayer);
-  detailMap.addLayer(taskGridLineLayer);
   detailMap.addLayer(aoiLineLayer);
   detailMap.addLayer(smallTaskGridLineLayer);
 }
