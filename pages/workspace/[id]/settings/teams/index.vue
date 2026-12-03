@@ -2,6 +2,7 @@
 // @test e2e: only users with POC or team lead permissions should be able to access this page
 // @test e2e: there should be two primary features: 1) a way to edit the team, including it's name and members, and a way to delete the team;
 //            and 2) a way to show a QR code to participants to join the team.
+// @test e2e: a team with a linked campaign shows a "Campaign: {code}" badge, which appears as soon as a POC links one in the Invite dialog
 // @test e2e: validate that all the API calls used on this page match the Swagger spec (https://api.workspaces-stage.sidewalks.washington.edu/openapi.json)
 
 <template>

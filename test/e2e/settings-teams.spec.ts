@@ -352,7 +352,22 @@ test.describe('workspace settings — teams', () => {
       await expect(dialog.getByRole('link', { name: /\/join\/1\?team=10&code=AVI-DNV-AVQC-CA$/ })).toBeVisible();
       await expect(dialog.getByText(/works only for people already in the project group/i)).toHaveCount(0);
       expect(puts).toEqual([{ name: 'Field Surveyors', campaignId: SPRING.id, campaignCode: SPRING.code }]);
+      // The list shows the newly linked campaign without a reload.
+      await expect(page.getByRole('listitem').filter({ hasText: 'Field Surveyors' })
+        .getByText(`Campaign: ${SPRING.code}`)).toBeVisible();
       expect(contract.violations()).toEqual([]);
+    });
+
+    // @test e2e: a team with a linked campaign shows a "Campaign: {code}" badge, which appears as soon as a POC links one in the Invite dialog
+    test('the teams list shows which teams have a campaign linked', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace, [{ ...teams[0]!, campaign: SPRING }, teams[1]!]);
+      await page.goto('/workspace/1/settings/teams');
+
+      const team = (name: string) => page.getByRole('listitem').filter({ hasText: name });
+      await expect(team('Field Surveyors').getByText(`Campaign: ${SPRING.code}`)).toBeVisible();
+      await expect(team('Mappers')).toBeVisible();
+      await expect(team('Mappers').getByText(/campaign:/i)).toHaveCount(0);
     });
 
     test('a rejected campaign link shows why and keeps the QR as it was', async ({ page }) => {
