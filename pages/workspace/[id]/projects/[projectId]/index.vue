@@ -1,3 +1,91 @@
+// Test outline → generated in test/e2e/project-detail.spec.ts (the page's pure logic is in util/project-detail.ts, with its own unit outline)
+// @test e2e: opening a project shows the breadcrumb "Workspaces > {workspace title} > {project name}" (a name over 24 characters cut to 24 + "..."),
+//            the full name as the heading and "{name} | Projects" as the browser title; "Workspaces" links to /dashboard and the workspace title
+//            to /workspace/{id}/projects (assert() the hrefs)
+// @test e2e: the header shows "{completed}/{total} Tasks Completed" (completed = listed tasks with status completed, an exact count never marked
+//            "About"; total = the larger of the project's task_count and the number of listed tasks), the percent complete rounded to the
+//            nearest whole percent, and a progressbar at that aria-valuenow: 2 of 3 shows "2/3 Tasks Completed" and 67%; a project without
+//            tasks shows 0/0 and 0%
+// @test e2e: the Overview tab, shown by default, lists Status (Draft / In Progress / Completed for API draft / open / done), Created By ("Unknown"
+//            when the API gives no name), Total Tasks, Created Date (e.g. "Jan 15, 2026") and the description as plain text, markup shown
+//            literally and line breaks kept, or "Project description is not available." when blank (playwright ARIA snapshot this)
+// @test e2e: the Instructions tab renders the instructions' formatting (headings, lists, links) with scripts and event handlers stripped, or
+//            "Project instructions are not available." when they are blank or only whitespace
+// @test e2e: the tabs Overview, Instructions, Tasks and Contributions, plus Contributors for a workspace lead, project lead or project-group POC,
+//            are links that switch the panel through ?tab=, so a reload keeps the tab; an unknown ?tab, or ?tab=contributors for anyone else,
+//            shows Overview; only the active tab carries aria-current="page"
+// @test e2e: a workspace lead or project-group POC sees "Edit project" (opens /workspace/{id}/projects/{projectId}/edit) and, on a draft project,
+//            "Activate Project"; anyone else, a project lead included, sees neither
+// @test e2e: "Activate Project" posts to .../activate, shows a spinner and stays disabled while waiting, then the project shows In Progress and the
+//            button goes away; a refused activation (e.g. 422 "Project must have at least one task") shows an error dialog titled
+//            "Activation failed", not "Task update failed", with the API's message, leaves the project a draft and re-enables the button
+// @test e2e: when the user's project role can't be loaded (an error other than the 404 that means they have none), an alert says "Your project
+//            role could not be loaded. Refresh the page to try again.", without claiming actions are unavailable, and the page works from their
+//            workspace role (a workspace contributor can still map); a failed TDEI project-group roles lookup alone shows no alert, as the
+//            workspace API already reports a project-group POC as a lead
+// @test e2e: the Tasks tab lists the project's tasks (ID, status, who holds the lock or "Not locked", last update); clicking a task's ID selects
+//            it and opens the bottom bar with "Selected Task", its label and its status ("Mapping" or "Validating" while someone holds a task
+//            ready for mapping or validation); Close clears the selection, as does a reloaded task list without that task (playwright ARIA
+//            snapshot the bar)
+// @test e2e: the bar's action follows the user's role on this project (a project role, when they have one, decides over their workspace role; a
+//            workspace lead is always a lead): "Map a Task" on a ready or more-mapping task for any role, "Validate Task" on a task awaiting
+//            validation for validators and leads (none for contributors), a disabled "Task Locked" while someone else holds the lock, a
+//            disabled "Cannot Validate Own Mapping" on a task awaiting validation that the user mapped last, and none for a completed task
+//            or in a draft project
+// @test e2e: the action on an unlocked task locks it (POST .../tasks/{n}/lock, with a spinner and disabled meanwhile) and opens
+//            /workspace/{id}/projects/{projectId}/tasks/{n}/editor without reloading the task list first; on a task the user already holds it
+//            opens the editor with no lock request; a refused lock stays on the page with a "Task update failed" dialog showing the API's
+//            message, e.g. "User already holds a lock in this project. Existing lock: Task #3." (Close, the X and Escape dismiss it)
+// @test e2e: the lock holder can unlock their task from the list ("Unlock task" in its lock menu, named "Locked by you", sends DELETE
+//            .../tasks/{n}/lock?force=false), and the reloaded list shows it "Not locked"; a workspace lead or project-group POC can also unlock
+//            anyone else's lock: its "Unlock task" first asks to confirm, naming who holds it ("Task #{n} is locked by {name}. Unlock it?"), and
+//            Unlock sends DELETE .../tasks/{n}/lock?force=true while Cancel sends nothing; anyone else sees only a lock indicator on other
+//            people's locks; a failed unlock shows the "Task update failed" dialog with the API's message
+// @test e2e: when the API accepts a change but the reload after it fails, the page doesn't report the change as failed: a granted lock still
+//            opens the editor, an activated project shows In Progress without "Activate Project", an unlocked task gets a warning that the
+//            list couldn't be refreshed instead of an error dialog, and a changed role keeps its new value with a warning that the list
+//            couldn't be refreshed
+// @test e2e: on a project with no tasks (the task list loaded empty and task_count 0), a workspace lead or project-group POC gets the "Tasks
+//            generation" panel on the Tasks tab instead of the list; anyone else, a project lead included, gets the empty task list (the API
+//            refuses them generation with 403)
+// @test e2e: if the task list can't be loaded, the Tasks tab says "Tasks couldn't be loaded. Refresh the page to try again." where the list
+//            would be, instead of "No tasks match these filters.", no one is offered task generation, and the header shows no completed count
+//            or percentage until the tasks load; the rest of the page renders
+// @test e2e: if the contributor list can't be loaded, the Contributions and Contributors tabs say so where the list would be instead of showing
+//            nobody, and no one is offered to add against the empty list; the rest of the page renders
+// @test e2e: if the project's area can't be used (its request fails or its geometry is unusable), the panel says "Area of interest unavailable"
+//            and Generate Tasks stays disabled; the rest of the page still renders
+// @test e2e: "Generate Tasks" posts to .../tasks/grid with the slider's task area as cell_size_meters (671 at the default 0.45 km², 1000 at
+//            1 km²), then shows "Tasks created" with the number of tasks to save and reads "Generate Again"; moving the slider afterwards
+//            drops that grid (back to "Generate Tasks"); Reset clears the grid and the small-task review and returns the slider to 0.45 km²;
+//            a failed generate shows "Generate failed" with the API's message, and "Try Again" resends it
+// @test e2e: when the generated grid has tasks under 0.002 km², the panel warns with their count; "Review tasks on map" steps through them
+//            ("Task 1 of {n}", previous/next), "Keep this task" keeps one, and "Discard Remaining & Save" saves only the regular tasks and the
+//            kept ones (assert() the features in the save request)
+// @test e2e: "Save Tasks" posts the grid to .../tasks/save, then a "Tasks saved" dialog says "{n} tasks are now available for this project."
+//            (Continue closes it) and the Tasks tab lists the saved tasks reloaded from the API, with the header total updated; until that
+//            reload arrives, or if it fails, the panel keeps the saved grid ("Tasks saved") rather than an empty task list; a failed save shows
+//            "Save failed" with the API's message, and "Try Again" resends it
+// @test e2e: the Contributions tab counts the people on the project by role: Total Contributors, Leads, Validators and Contributors,
+//            zero-padded (e.g. "03")
+// @test e2e: the Contributors tab shows "Contributors ({n})" and each person's role; the project's lead is a read-only "Lead" with no role select
+//            or remove button
+// @test e2e: "Add Contributor" opens a dialog, and opening it the first time loads the project group's TDEI users (if that fails, an error toast
+//            shows the API's message and reopening the dialog tries again); a search goes out once typing pauses (250 ms), and an older,
+//            slower search never replaces newer results; people already on the project show "Already added"; adding someone as Validator or
+//            Contributor posts {user_id, role} to .../roles, and the dialog stays open with a spinner until the API answers, then closes and
+//            the reloaded list shows them; a failed add keeps the dialog open with the person and role still chosen and shows the API's
+//            message; an add whose reload fails still closes, with a warning that the list couldn't be refreshed
+// @test e2e: removing a contributor asks "Remove {name} from this project?"; Remove sends DELETE .../roles/{userId} and drops them from the list,
+//            Cancel changes nothing, and a failure shows an error toast and keeps them
+// @test e2e: changing a contributor's role in their row (Validator or Contributor) shows it at once and sends PUT .../roles/{userId} {role}; if
+//            the API refuses, the row goes back to the old role and an error toast shows the API's message
+// @test e2e: a project the API can't load shows the error page "Failed to load project details", never a blank page, whether opened directly or
+//            from the project list; one the API answers 404 to, or a project id that isn't a number, shows "Project not found" and "This
+//            project does not exist or has been deleted." with "View my workspaces", as a missing workspace shows "Workspace not found"; the
+//            project's edit page and its task editor page do the same
+// @test e2e: validate that all the API calls used on this page match the Swagger spec (https://api.workspaces-stage.sidewalks.washington.edu/openapi.json)
+
 <template>
   <app-page
     fluid
