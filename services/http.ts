@@ -1,3 +1,9 @@
+// Test outline → generated in test/unit/services/http.test.ts
+// @test unit: resolveHttpErrorMessage gives the server's reason for a failed request from a JSON body: its detail (a string, a detail object's own detail, message or error, or the messages of a detail list, such as a 422's validation errors, joined with "; "), else its message or error; a detail with an existing_lock task number adds " Existing lock: Task #<n>."
+// @test unit: a body that isn't JSON is the reason only when its Content-Type is text/plain; any other body, such as a proxy's HTML error page, or one that gives no reason (empty, blank, or JSON without one) gives the caller's fallback
+// @test unit: the server's reason is at most 300 characters (an emoji counting as one, never split): a longer one is cut short, ending with "…", and keeps the existing-lock note after it
+// @test unit: an error without a response gives its own message, else (no message, or not an Error) the caller's fallback
+
 export type FetchConfig = Omit<RequestInit, 'headers'> & {
   headers?: Record<string, string>;
 };
@@ -13,8 +19,27 @@ export class BaseHttpClientError extends Error {
   }
 }
 
+// The most of the server's reason that is shown: room for a sentence or two, not for
+// a stack trace or a page of markup.
+const MAX_REASON_LENGTH = 300;
+
 function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+// Cuts a reason longer than maxLength characters to maxLength, the last one "…".
+// Counts code points, so that the cut can't split an emoji in two.
+function shortenReason(reason: string, maxLength = MAX_REASON_LENGTH): string {
+  const characters = Array.from(reason);
+  return characters.length > maxLength
+    ? `${characters.slice(0, maxLength - 1).join('').trimEnd()}…`
+    : reason;
+}
+
+// Whether the response is plain text, such as "text/plain; charset=utf-8".
+function isPlainText(response: Response): boolean {
+  const mediaType = response.headers.get('Content-Type')?.split(';')[0] ?? '';
+  return mediaType.trim().toLowerCase() === 'text/plain';
 }
 
 function resolveJsonErrorMessage(body: unknown): string | null {
@@ -36,8 +61,9 @@ function resolveJsonErrorMessage(body: unknown): string | null {
       })
       .filter((message): message is string => Boolean(message));
 
+    // Several validation errors, such as a 422's, read as a list.
     if (messages.length > 0) {
-      return messages.join(' ');
+      return messages.join('; ');
     }
   }
 
@@ -64,8 +90,12 @@ function resolveJsonErrorMessage(body: unknown): string | null {
     typeof taskNumber === 'number'
     || (typeof taskNumber === 'string' && taskNumber.trim())
   ) {
-    const normalizedMessage = /[.!?]$/.test(message) ? message : `${message}.`;
-    return `${normalizedMessage} Existing lock: Task #${String(taskNumber).trim()}.`;
+    const lockNote = ` Existing lock: Task #${String(taskNumber).trim()}.`;
+    // Shortened to leave room for a period and the note, so that a long message
+    // can't push the note past the limit.
+    const reason = shortenReason(message, Math.max(MAX_REASON_LENGTH - lockNote.length - 1, 1));
+    const normalizedMessage = /[.!?…]$/.test(reason) ? reason : `${reason}.`;
+    return `${normalizedMessage}${lockNote}`;
   }
 
   return message;
@@ -84,18 +114,19 @@ export async function resolveHttpErrorMessage(
       const message = resolveJsonErrorMessage(await response.clone().json());
 
       if (message) {
-        return message;
+        return shortenReason(message);
       }
     }
     catch {
       try {
-        const contentType = response.headers.get('Content-Type') ?? '';
-        const message = contentType.includes('application/json')
-          ? ''
-          : (await response.clone().text()).trim();
+        // Only plain text reads as a reason: any other body, such as a proxy's HTML
+        // error page, would show as markup.
+        const message = isPlainText(response)
+          ? (await response.clone().text()).trim()
+          : '';
 
         if (message) {
-          return message;
+          return shortenReason(message);
         }
       }
       catch {

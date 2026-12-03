@@ -215,7 +215,8 @@ test.describe('create landing page', () => {
   test('the file form shows an error + "Try again" on API failure, and "Try again" resets the form (snapshot)', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubProjectGroups(page);
-    // Fail the workspace creation.
+    // Fail the workspace creation. A body with no Content-Type isn't a reason to show
+    // (only JSON or plain text is), so the page gives its own message.
     await page.route('**/api.test/workspaces/from-file', (route) => {
       if (route.request().method() === 'POST') {
         return route.fulfill({ status: 500, body: 'boom' });
