@@ -197,7 +197,7 @@ describe('RapidManager subscriptions', () => {
       '/rapid/',
       'https://www.openstreetmap.org/',
       { ok: true } as TdeiAuthStore,
-      vi.fn().mockResolvedValue(undefined),
+      vi.fn().mockResolvedValue(undefined)
     );
     manager.rapidContext = {
       initAsync: vi.fn().mockResolvedValue(undefined),
@@ -206,27 +206,27 @@ describe('RapidManager subscriptions', () => {
         osm: {
           _oauth: {
             authenticated: vi.fn(),
-            fetch: vi.fn(),
+            fetch: vi.fn()
           },
-          userDetails: vi.fn(),
-        },
+          userDetails: vi.fn()
+        }
       },
       systems: {
         urlhash: {
-          initialHashParams: new Map<string, string>(),
+          initialHashParams: new Map<string, string>()
         },
         editor: {
           changes: () => ({ created: [], deleted: [], modified: [{}] }),
           on: (_event: string, handler: () => void) => {
             stableChangeHandler = handler;
-          },
+          }
         },
         uploader: {
           on: (_event: string, handler: (result: unknown) => void) => {
             uploadResultHandler = handler;
-          },
-        },
-      },
+          }
+        }
+      }
     };
 
     const stateCallback = vi.fn();
@@ -252,7 +252,7 @@ describe('RapidManager subscriptions', () => {
 
   it('replaces the initial changeset hashtag when initializing another task', async () => {
     const initialHashParams = new Map<string, string>([
-      ['hashtags', '#tm-39-1'],
+      ['hashtags', '#tm-39-1']
     ]);
     const rapidContext = {
       initAsync: vi.fn(),
@@ -263,12 +263,12 @@ describe('RapidManager subscriptions', () => {
         osm: {
           _oauth: {
             authenticated: vi.fn(),
-            fetch: vi.fn(),
+            fetch: vi.fn()
           },
-          userDetails: vi.fn(),
-        },
+          userDetails: vi.fn()
+        }
       },
-      systems: {} as Record<string, unknown>,
+      systems: {} as Record<string, unknown>
     };
 
     // On a fresh load, Rapid creates its hash settings during init.
@@ -277,9 +277,9 @@ describe('RapidManager subscriptions', () => {
         urlhash: { initialHashParams },
         editor: {
           changes: () => ({ created: [], deleted: [], modified: [] }),
-          on: vi.fn(),
+          on: vi.fn()
         },
-        uploader: { on: vi.fn() },
+        uploader: { on: vi.fn() }
       };
     });
 
@@ -287,7 +287,7 @@ describe('RapidManager subscriptions', () => {
       '/rapid/',
       'https://www.openstreetmap.org/',
       { ok: true } as TdeiAuthStore,
-      vi.fn().mockResolvedValue(undefined),
+      vi.fn().mockResolvedValue(undefined)
     );
     manager.rapidContext = rapidContext;
 

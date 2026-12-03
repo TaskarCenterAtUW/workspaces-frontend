@@ -642,7 +642,7 @@ test.describe('workspace review', () => {
       uid: number,
       user: string,
       createdAt: string,
-      needsReview: boolean = false,
+      needsReview: boolean = false
     ) {
       return {
         ...changesets.changesets[0]!,
@@ -898,7 +898,7 @@ test.describe('workspace review', () => {
           types: query.get('types'),
           from: query.get('from'),
           user: query.get('user'),
-          teams: query.get('teams'),
+          teams: query.get('teams')
         };
       }).toEqual({ types: 'feedback', from: null, user: null, teams: null });
     });

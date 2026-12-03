@@ -3,8 +3,8 @@ import { hasCreationRole } from '~/composables/useUserCapabilities';
 
 vi.mock('~/services/index', () => ({
   tdeiUserClient: {
-    getMyProjectGroups: vi.fn(),
-  },
+    getMyProjectGroups: vi.fn()
+  }
 }));
 
 describe('hasCreationRole', () => {

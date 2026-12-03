@@ -347,10 +347,10 @@ test.describe('dashboard', () => {
             [46.3678626, -120.2938718],
             [46.3896327, -120.2938718],
             [46.3896327, -120.3228517],
-            [46.3678626, -120.3228517],
-          ]],
-        },
-      }],
+            [46.3678626, -120.3228517]
+          ]]
+        }
+      }]
     };
     let bboxRequestCount = 0;
 
@@ -360,8 +360,8 @@ test.describe('dashboard', () => {
     await page.route('**/workspaces/1', route => route.fulfill({
       json: {
         ...aWorkspace,
-        tdeiMetadata: { metadata: { dataset_detail: { dataset_area: reversedDatasetArea } } },
-      },
+        tdeiMetadata: { metadata: { dataset_detail: { dataset_area: reversedDatasetArea } } }
+      }
     }));
     await page.route('**/project-group-roles/**', route => route.fulfill({ json: projectGroups }));
     await page.route('**/workspaces/1/bbox', (route) => {
@@ -379,7 +379,7 @@ test.describe('dashboard', () => {
     // A broad default dataset area, as an empty workspace's TDEI metadata may carry.
     const broadDatasetArea = {
       type: 'Polygon',
-      coordinates: [[[-170, -60], [170, -60], [170, 75], [-170, 75], [-170, -60]]],
+      coordinates: [[[-170, -60], [170, -60], [170, 75], [-170, 75], [-170, -60]]]
     };
 
     await seedAuthenticatedSession(page);
@@ -388,8 +388,8 @@ test.describe('dashboard', () => {
     await page.route('**/workspaces/1', route => route.fulfill({
       json: {
         ...aWorkspace,
-        tdeiMetadata: { metadata: { dataset_detail: { dataset_area: broadDatasetArea } } },
-      },
+        tdeiMetadata: { metadata: { dataset_detail: { dataset_area: broadDatasetArea } } }
+      }
     }));
     await page.route('**/project-group-roles/**', route => route.fulfill({ json: projectGroups }));
     await page.route('**/workspaces/1/bbox', route => route.fulfill({ status: 204 }));

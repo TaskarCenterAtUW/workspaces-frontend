@@ -8,8 +8,8 @@ const getWorkspace = vi.hoisted(() => vi.fn());
 
 vi.mock('~/services/index', () => ({
   workspacesClient: {
-    getWorkspace,
-  },
+    getWorkspace
+  }
 }));
 
 const workspace = { id: 7, title: 'Seattle sidewalks' };
@@ -37,7 +37,7 @@ describe('loadWorkspace', () => {
       status: 404,
       statusText: 'Workspace not found',
       message: 'This workspace does not exist or you do not have permission to access it.',
-      fatal: true,
+      fatal: true
     });
   });
 
@@ -75,7 +75,7 @@ describe('loadWorkspace', () => {
   it.each([Number.NaN, 0, -1, 1.5])('treats id %s as not found without asking the API', async (id) => {
     await expect(loadWorkspace(id)).rejects.toMatchObject({
       status: 404,
-      statusText: 'Workspace not found',
+      statusText: 'Workspace not found'
     });
     expect(getWorkspace).not.toHaveBeenCalled();
   });

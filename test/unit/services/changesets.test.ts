@@ -10,7 +10,7 @@ import type { OsmChangeset } from '~/types/osm';
 
 const changeset = {
   id: 42,
-  open: false,
+  open: false
 } as OsmChangeset;
 
 const adiff: AugmentedDiff = { actions: [] };
@@ -18,17 +18,17 @@ const adiff: AugmentedDiff = { actions: [] };
 function makeManager(adiffCache: Pick<AugmentedDiffCache, 'get' | 'set' | 'prune'>) {
   const osmClient = {} as OsmApiClient;
   const workspacesClient = {
-    getChangesetAdiff: vi.fn().mockResolvedValue(adiff),
+    getChangesetAdiff: vi.fn().mockResolvedValue(adiff)
   } as unknown as WorkspacesClient;
   const oscCache = {
-    prune: vi.fn().mockResolvedValue(undefined),
+    prune: vi.fn().mockResolvedValue(undefined)
   } as unknown as OsmChangeCache;
 
   const manager = new ChangesetManager(
     osmClient,
     workspacesClient,
     oscCache,
-    adiffCache as AugmentedDiffCache,
+    adiffCache as AugmentedDiffCache
   );
 
   return { manager, workspacesClient };
@@ -43,7 +43,7 @@ describe('ChangesetManager.getAdiff', () => {
     const cache = {
       get: vi.fn().mockResolvedValue(undefined),
       set: vi.fn().mockRejectedValue(new Error('Quota exceeded')),
-      prune: vi.fn().mockResolvedValue(undefined),
+      prune: vi.fn().mockResolvedValue(undefined)
     };
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -56,7 +56,7 @@ describe('ChangesetManager.getAdiff', () => {
     const cache = {
       get: vi.fn().mockRejectedValue(new Error('IndexedDB unavailable')),
       set: vi.fn().mockResolvedValue(undefined),
-      prune: vi.fn().mockResolvedValue(undefined),
+      prune: vi.fn().mockResolvedValue(undefined)
     };
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -71,7 +71,7 @@ describe('ChangesetManager.getAdiff', () => {
     const cache = {
       get: vi.fn().mockResolvedValue(cachedAdiff),
       set: vi.fn().mockResolvedValue(undefined),
-      prune: vi.fn().mockResolvedValue(undefined),
+      prune: vi.fn().mockResolvedValue(undefined)
     };
 
     const { manager, workspacesClient } = makeManager(cache);
@@ -87,7 +87,7 @@ describe('ReviewListItem.awaitOsmChange', () => {
     const item = new ReviewListItem($CHANGESET, changeset);
 
     await expect(item.awaitOsmChange(Promise.reject(new Error('Network error')))).rejects.toThrow(
-      'Network error',
+      'Network error'
     );
 
     expect(item.loadingChangeset).toBe(false);

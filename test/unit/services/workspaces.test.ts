@@ -217,12 +217,12 @@ describe('WorkspacesClient.checkWorkspaceTitleAvailability', () => {
 
     await expect(client.checkWorkspaceTitleAvailability({
       title: 'Existing workspace',
-      tdeiProjectGroupId: '11111111-1111-4111-8111-111111111111',
+      tdeiProjectGroupId: '11111111-1111-4111-8111-111111111111'
     })).resolves.toEqual({ available: false });
 
     expect(receivedBody).toEqual({
       title: 'Existing workspace',
-      tdeiProjectGroupId: '11111111-1111-4111-8111-111111111111',
+      tdeiProjectGroupId: '11111111-1111-4111-8111-111111111111'
     });
   });
 });
@@ -245,7 +245,7 @@ describe('WorkspacesClient.checkWorkspaceCreate', () => {
     const request = {
       type: 'osw' as const,
       tdeiProjectGroupId: '11111111-1111-4111-8111-111111111111',
-      tdeiRecordId: '22222222-2222-4222-8222-222222222222',
+      tdeiRecordId: '22222222-2222-4222-8222-222222222222'
     };
     await expect(client.checkWorkspaceCreate(request))
       .resolves.toEqual({ canCreate: false, reason: 'Not allowed' });
@@ -266,7 +266,7 @@ describe('WorkspacesClient.checkWorkspaceCreate', () => {
 
     await expect(client.checkWorkspaceCreate({
       type: 'osw',
-      tdeiProjectGroupId: '11111111-1111-4111-8111-111111111111',
+      tdeiProjectGroupId: '11111111-1111-4111-8111-111111111111'
     })).rejects.toThrow();
   });
 });

@@ -21,17 +21,17 @@ describe('GeoJSON bounds utilities', () => {
             [-120.2938718, 46.3678626],
             [-120.2938718, 46.3896327],
             [-120.3228517, 46.3896327],
-            [-120.3228517, 46.3678626],
-          ]],
-        },
-      }],
+            [-120.3228517, 46.3678626]
+          ]]
+        }
+      }]
     };
 
     const bounds = getGeoJsonBounds(datasetArea);
 
     expect(bounds).toEqual([
       [-120.3228517, 46.3678626],
-      [-120.2938718, 46.3896327],
+      [-120.2938718, 46.3896327]
     ]);
     expect(bounds && isValidGeoJsonBounds(bounds)).toBe(true);
   });
@@ -48,10 +48,10 @@ describe('GeoJSON bounds utilities', () => {
             [46.3678626, -120.2938718],
             [46.3896327, -120.2938718],
             [46.3896327, -120.3228517],
-            [46.3678626, -120.3228517],
-          ]],
-        },
-      }],
+            [46.3678626, -120.3228517]
+          ]]
+        }
+      }]
     };
 
     const bounds = getGeoJsonBounds(datasetArea);

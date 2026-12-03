@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   authSessionState,
   cancelSessionReauthentication,
-  SessionRecoveryCancelledError,
+  SessionRecoveryCancelledError
 } from '~/services/auth-session';
 import { TdeiAuthStore, TdeiClient, TdeiUserClient } from '~/services/tdei';
 import { createGtfsArchive } from '~/util/gtfs';
@@ -53,7 +53,7 @@ describe('TdeiClient session recovery', () => {
           access_token: accessToken('user-2'),
           refresh_token: 'new-refresh-token',
           expires_in: 3_600,
-          refresh_expires_in: 7_200,
+          refresh_expires_in: 7_200
         });
       })
     );
@@ -66,7 +66,7 @@ describe('TdeiClient session recovery', () => {
     const responses = await Promise.all([
       client.sendProtectedRequest(send),
       client.sendProtectedRequest(send),
-      client.sendProtectedRequest(send),
+      client.sendProtectedRequest(send)
     ]);
 
     expect(refreshCalls).toBe(1);
@@ -114,7 +114,7 @@ describe('TdeiClient session recovery', () => {
           access_token: accessToken('user-2'),
           refresh_token: 'new-refresh-token',
           expires_in: 3_600,
-          refresh_expires_in: 7_200,
+          refresh_expires_in: 7_200
         });
       })
     );

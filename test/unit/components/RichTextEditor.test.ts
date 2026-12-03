@@ -131,13 +131,13 @@ describe('RichTextEditor', () => {
     const wrapper = mount(RichTextEditor, {
       props: {
         'modelValue': '',
-        'onUpdate:modelValue': value => wrapper.setProps({ modelValue: value }),
+        'onUpdate:modelValue': value => wrapper.setProps({ modelValue: value })
       },
       global: {
         stubs: {
-          AppIcon: true,
-        },
-      },
+          AppIcon: true
+        }
+      }
     });
 
     await flushPromises();
@@ -152,7 +152,7 @@ describe('RichTextEditor', () => {
     await flushPromises();
 
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual([
-      '<p>Editable instructions</p>',
+      '<p>Editable instructions</p>'
     ]);
     expect(wrapper.get('[contenteditable="true"]').text()).toBe('Editable instructions');
     wrapper.unmount();
@@ -221,13 +221,13 @@ describe('RichTextEditor', () => {
     const wrapper = mount(RichTextEditor, {
       props: {
         'modelValue': '<p>Initial</p>',
-        'onUpdate:modelValue': value => wrapper.setProps({ modelValue: value }),
+        'onUpdate:modelValue': value => wrapper.setProps({ modelValue: value })
       },
       global: {
         stubs: {
-          AppIcon: true,
-        },
-      },
+          AppIcon: true
+        }
+      }
     });
 
     await flushPromises();
