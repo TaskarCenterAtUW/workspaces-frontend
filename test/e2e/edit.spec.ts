@@ -118,8 +118,8 @@ const RAPID3_SCRIPT = (route: Route) => route.fulfill({
   `
 });
 
-// Serves something else as Rapid 3's script, e.g. one that can't run in this browser.
-const RAPID3_SCRIPT_WITH = (body: string) => (route: Route) => route.fulfill({
+// Serves something else as an editor's script, e.g. one that can't run in this browser.
+const EDITOR_SCRIPT_WITH = (body: string) => (route: Route) => route.fulfill({
   contentType: 'application/javascript',
   headers: { 'Access-Control-Allow-Origin': '*' },
   body
@@ -538,9 +538,8 @@ test.describe('workspace edit (editor host)', () => {
   // @test e2e: if the editor fails to start, the page says so in place of the spinner; when the editor's script can't load, it also says so, naming the editor ("The Rapid script failed to load. Reload the page to try again." for Rapid 2 and Rapid 3, "The Pathways editor script failed to load. Reload the page to try again." for the Pathways editor), and says it again on coming back, without adding the script again; when the browser can't run Rapid 3, it says why
   for (const [when, serve, reason] of [
     ['its script can\'t load', (route: Route) => route.abort(), 'The Rapid script failed to load. Reload the page to try again.'],
-    ['the browser can\'t run it', RAPID3_SCRIPT_WITH('window.Rapid = { utilDetect: () => ({ isSupported: false }) };'),
-      'Your browser is currently unsupported.'],
-    ['its script doesn\'t define Rapid', RAPID3_SCRIPT_WITH('// not Rapid'), 'Rapid script was not loaded.']
+    ['the browser can\'t run it', EDITOR_SCRIPT_WITH('window.Rapid = { utilDetect: () => ({ isSupported: false }) };'),
+      'Your browser is currently unsupported.']
   ] as const) {
     test(`says why Rapid 3 couldn't start when ${when}`, async ({ page }) => {
       await seedAuthenticatedSession(page);
@@ -548,6 +547,33 @@ test.describe('workspace edit (editor host)', () => {
       await page.route('**/rapid3/js/rapid-dev.min.js', serve);
 
       await page.goto('/workspace/1/edit?datatype=pathways&editor=rapid3');
+
+      const loading = page.locator('.edit-page .editor-loading');
+      await expect(loading.getByRole('alert')).toHaveText(`The editor couldn't start. ${reason}`);
+      await expect(loading.getByRole('status')).toHaveCount(0);
+    });
+  }
+
+  // @test e2e: when the editor's script loads but doesn't define the editor, the page says so in place of the spinner ("Rapid script was not loaded." for Rapid 2 and Rapid 3, "Pathways editor script was not loaded." for the Pathways editor); when Rapid 2 or the Pathways editor can't be set up from its script, it says that ("Rapid couldn't be set up. Reload the page to try again." or "The Pathways editor couldn't be set up. Reload the page to try again.")
+  for (const [name, query, script, when, body, reason] of [
+    ['Rapid 2', 'datatype=osw', '**/rapid/rapid.js', 'its script doesn\'t define it', '', 'Rapid script was not loaded.'],
+    ['Rapid 3', 'datatype=pathways&editor=rapid3', '**/rapid3/js/rapid-dev.min.js', 'its script doesn\'t define it', '',
+      'Rapid script was not loaded.'],
+    ['the Pathways editor', 'datatype=pathways', '**/pathways/iD.js', 'its script doesn\'t define it', '',
+      'Pathways editor script was not loaded.'],
+    ['Rapid 2', 'datatype=osw', '**/rapid/rapid.js', 'it can\'t be set up from its script',
+      'window.Rapid = { Context: class { embed() { throw new Error(\'broken\'); } } };',
+      'Rapid couldn\'t be set up. Reload the page to try again.'],
+    ['the Pathways editor', 'datatype=pathways', '**/pathways/iD.js', 'it can\'t be set up from its script',
+      'window.iD = { coreContext: () => { throw new Error(\'broken\'); } };',
+      'The Pathways editor couldn\'t be set up. Reload the page to try again.']
+  ] as const) {
+    test(`says why ${name} couldn't start when ${when}`, async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubAllEditors(page);
+      await page.route(script, EDITOR_SCRIPT_WITH(body));
+
+      await page.goto(`/workspace/1/edit?${query}`);
 
       const loading = page.locator('.edit-page .editor-loading');
       await expect(loading.getByRole('alert')).toHaveText(`The editor couldn't start. ${reason}`);

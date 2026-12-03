@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { watch } from 'vue';
 import { PathwaysEditorManager } from '~/services/pathways';
 
 import type { TdeiAuthStore } from '~/services/tdei';
@@ -84,13 +85,16 @@ describe('PathwaysEditorManager.load', () => {
     expect(iD.coreContext).toHaveBeenCalledOnce();
   });
 
-  // @test unit: when the script loads, one iD context is created (iD.coreContext()) and embedded (embed(true)) with the manager's container node and <base> as its asset path, without setting the document title; it becomes editorContext and loaded turns true
+  // @test unit: when the script loads, one iD context is created (iD.coreContext()) and embedded (embed(true)) with the manager's container node and <base> as its asset path, without setting the document title; it becomes editorContext, and only then does loaded turn true
   it('creates and embeds one editor context once the script has loaded', () => {
     const { script } = captureAppends();
     const context = fakeContext();
     const iD = stubID(context);
     vi.spyOn(console, 'info').mockImplementation(() => {});
     const manager = newManager();
+    // What a page watching `loaded` finds the moment it turns true.
+    const contextWhenLoaded: unknown[] = [];
+    watch(manager.loaded, () => contextWhenLoaded.push(manager.editorContext), { flush: 'sync' });
 
     manager.load();
     expect(manager.loaded.value).toBe(false);
@@ -103,6 +107,8 @@ describe('PathwaysEditorManager.load', () => {
     expect(context.setsDocumentTitle).toHaveBeenCalledWith(false);
     expect(manager.editorContext).toBe(context);
     expect(manager.loaded.value).toBe(true);
+    expect(contextWhenLoaded).toHaveLength(1);
+    expect(contextWhenLoaded[0]).toBe(context);
     expect(manager.loadError.value).toBeUndefined();
   });
 
@@ -120,5 +126,62 @@ describe('PathwaysEditorManager.load', () => {
     expect(logged).toHaveBeenCalledWith('Failed to load Pathways editor script from:', 'https://pathways.test/dist/iD.js', failure);
     expect(manager.loaded.value).toBe(false);
     expect(manager.loadError.value).toBe('The Pathways editor script failed to load. Reload the page to try again.');
+  });
+
+  // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, it logs "Failed to set up the Pathways editor:" with the error, and loadError is "The Pathways editor couldn't be set up. Reload the page to try again."; either way loaded stays false and editorContext stays unset
+  it('says the script was not loaded when it loads without defining iD', () => {
+    const { script } = captureAppends();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    (script().onload as () => void)(); // e.g. the host served an empty file
+
+    expect(logged).toHaveBeenCalledWith('Pathways editor script loaded without defining iD:', 'https://pathways.test/dist/iD.js');
+    expect(manager.loadError.value).toBe('Pathways editor script was not loaded.');
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.editorContext).toBeNull();
+  });
+
+  // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, it logs "Failed to set up the Pathways editor:" with the error, and loadError is "The Pathways editor couldn't be set up. Reload the page to try again."; either way loaded stays false and editorContext stays unset
+  it('says the editor couldn\'t be set up when embedding its context throws', () => {
+    const { script } = captureAppends();
+    const failure = new Error('embed failed');
+    const context = fakeContext();
+    context.embed = vi.fn(() => {
+      throw failure;
+    });
+    stubID(context);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    (script().onload as () => void)();
+
+    expect(logged).toHaveBeenCalledWith('Failed to set up the Pathways editor:', failure);
+    expect(manager.loadError.value).toBe('The Pathways editor couldn\'t be set up. Reload the page to try again.');
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.editorContext).toBeNull();
+  });
+
+  // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, it logs "Failed to set up the Pathways editor:" with the error, and loadError is "The Pathways editor couldn't be set up. Reload the page to try again."; either way loaded stays false and editorContext stays unset
+  it('says the editor couldn\'t be set up when creating its context throws', () => {
+    const { script } = captureAppends();
+    const failure = new TypeError('iD.coreContext is not a function');
+    vi.stubGlobal('iD', {
+      coreContext: vi.fn(() => {
+        throw failure;
+      })
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    (script().onload as () => void)();
+
+    expect(logged).toHaveBeenCalledWith('Failed to set up the Pathways editor:', failure);
+    expect(manager.loadError.value).toBe('The Pathways editor couldn\'t be set up. Reload the page to try again.');
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.editorContext).toBeNull();
   });
 });

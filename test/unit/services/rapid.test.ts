@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { watch } from 'vue';
 import { RapidManager } from '~/services/rapid';
 
 import type { TdeiAuthStore } from '~/services/tdei';
@@ -81,13 +82,16 @@ describe('RapidManager.load', () => {
     expect(Rapid.Context).toHaveBeenCalledOnce();
   });
 
-  // @test unit: when the script loads, one Rapid Context is created and embedded (embed(true)) with the manager's container node and <base> as its asset path; it becomes rapidContext and loaded turns true
+  // @test unit: when the script loads, one Rapid Context is created and embedded (embed(true)) with the manager's container node and <base> as its asset path; it becomes rapidContext, and only then does loaded turn true
   it('creates and embeds one Rapid context once the script has loaded', () => {
     const { script } = captureAppends();
     const context: Record<string, any> = { embed: vi.fn() };
     const Rapid = stubRapid(context);
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const manager = newManager();
+    // What a page watching `loaded` finds the moment it turns true.
+    const contextWhenLoaded: unknown[] = [];
+    watch(manager.loaded, () => contextWhenLoaded.push(manager.rapidContext), { flush: 'sync' });
 
     manager.load();
     expect(manager.loaded.value).toBe(false);
@@ -99,6 +103,8 @@ describe('RapidManager.load', () => {
     expect(context.assetPath).toBe(RAPID_URL);
     expect(manager.rapidContext).toBe(context);
     expect(manager.loaded.value).toBe(true);
+    expect(contextWhenLoaded).toHaveLength(1);
+    expect(contextWhenLoaded[0]).toBe(context);
     expect(manager.loadError.value).toBeUndefined();
   });
 
@@ -116,6 +122,63 @@ describe('RapidManager.load', () => {
     expect(logged).toHaveBeenCalledWith('Failed to load Rapid script from:', 'https://rapid.test/dist/rapid.js', failure);
     expect(manager.loaded.value).toBe(false);
     expect(manager.loadError.value).toBe('The Rapid script failed to load. Reload the page to try again.');
+  });
+
+  // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, it logs "Failed to set up Rapid:" with the error, and loadError is "Rapid couldn't be set up. Reload the page to try again."; either way loaded stays false and rapidContext stays unset
+  it('says the script was not loaded when it loads without defining Rapid', () => {
+    const { script } = captureAppends();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    (script().onload as () => void)(); // e.g. the host served an empty file
+
+    expect(logged).toHaveBeenCalledWith('Rapid script loaded without defining Rapid:', 'https://rapid.test/dist/rapid.js');
+    expect(manager.loadError.value).toBe('Rapid script was not loaded.');
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.rapidContext).toBeNull();
+  });
+
+  // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, it logs "Failed to set up Rapid:" with the error, and loadError is "Rapid couldn't be set up. Reload the page to try again."; either way loaded stays false and rapidContext stays unset
+  it('says Rapid couldn\'t be set up when embedding its context throws', () => {
+    const { script } = captureAppends();
+    const failure = new Error('embed failed');
+    stubRapid({
+      embed: vi.fn(() => {
+        throw failure;
+      })
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    (script().onload as () => void)();
+
+    expect(logged).toHaveBeenCalledWith('Failed to set up Rapid:', failure);
+    expect(manager.loadError.value).toBe('Rapid couldn\'t be set up. Reload the page to try again.');
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.rapidContext).toBeNull();
+  });
+
+  // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, it logs "Failed to set up Rapid:" with the error, and loadError is "Rapid couldn't be set up. Reload the page to try again."; either way loaded stays false and rapidContext stays unset
+  it('says Rapid couldn\'t be set up when creating its context throws', () => {
+    const { script } = captureAppends();
+    const failure = new TypeError('Rapid.Context is not a constructor');
+    vi.stubGlobal('Rapid', {
+      Context: vi.fn(function () {
+        throw failure;
+      })
+    });
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    (script().onload as () => void)();
+
+    expect(logged).toHaveBeenCalledWith('Failed to set up Rapid:', failure);
+    expect(manager.loadError.value).toBe('Rapid couldn\'t be set up. Reload the page to try again.');
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.rapidContext).toBeNull();
   });
 });
 

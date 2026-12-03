@@ -1,7 +1,8 @@
 // Test outline (PathwaysEditorManager) → generated in test/unit/services/pathways-editor.test.ts
 // @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>iD.css"> to the head and an async, crossorigin="anonymous" <script src="<base>iD.js"> to the body (<base> = the base URL), only once: a later call adds nothing, whether the script is still loading or has loaded
-// @test unit: when the script loads, one iD context is created (iD.coreContext()) and embedded (embed(true)) with the manager's container node and <base> as its asset path, without setting the document title; it becomes editorContext and loaded turns true
+// @test unit: when the script loads, one iD context is created (iD.coreContext()) and embedded (embed(true)) with the manager's container node and <base> as its asset path, without setting the document title; it becomes editorContext, and only then does loaded turn true
 // @test unit: a script that fails to load logs "Failed to load Pathways editor script from:" with its URL, and loadError is "The Pathways editor script failed to load. Reload the page to try again."
+// @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, it logs "Failed to set up the Pathways editor:" with the error, and loadError is "The Pathways editor couldn't be set up. Reload the page to try again."; either way loaded stays false and editorContext stays unset
 
 import {
   BlobReader,
@@ -396,7 +397,7 @@ export class PathwaysEditorManager {
   /** Reactive flag indicating whether the editor script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>;
 
-  /** Why the editor can't start, when its script couldn't load (for the edit page to show); undefined otherwise. */
+  /** Why the editor can't start, when its script couldn't load or set it up (for the edit page to show); undefined otherwise. */
   loadError = ref<string>();
 
   /** The DOM element that the editor mounts into. */
@@ -419,8 +420,8 @@ export class PathwaysEditorManager {
    * Adds the editor's script and stylesheet to the document, once: later calls
    * do nothing, including while the script is still loading (a second copy
    * would replace the context that `init` is starting), so a returning page
-   * waits on the same load. If the script fails to load, the failure is logged
-   * and {@link loadError} says so.
+   * waits on the same load. If the script fails to load, or the editor can't be
+   * set up from it, the failure is logged and {@link loadError} says so.
    */
   load() {
     if (this.#loadStarted) {
@@ -439,7 +440,7 @@ export class PathwaysEditorManager {
     // Loaded with CORS so the editor's errors reach Sentry with their details (wsrapid serves `Access-Control-Allow-Origin: *`)
     script.crossOrigin = 'anonymous';
     script.async = true;
-    script.onload = this.#onLoaded.bind(this);
+    script.onload = () => this.#onLoaded(script.src);
     script.onerror = (e) => {
       console.error('Failed to load Pathways editor script from:', script.src, e);
       this.loadError.value = 'The Pathways editor script failed to load. Reload the page to try again.';
@@ -473,16 +474,37 @@ export class PathwaysEditorManager {
     return Promise.resolve();
   }
 
-  #onLoaded() {
-    this.loaded.value = true;
+  /**
+   * Script onload handler: creates and embeds the editor's iD context, then
+   * sets {@link loaded}. If the script at `src` didn't define `iD`, or setting
+   * it up throws, logs that and sets {@link loadError} instead, so the page says
+   * so rather than waiting for the editor forever.
+   */
+  #onLoaded(src: string) {
+    if (!window.iD) {
+      console.error('Pathways editor script loaded without defining iD:', src);
+      this.loadError.value = 'Pathways editor script was not loaded.';
+      return;
+    }
 
-    this.editorContext = window.iD.coreContext();
-    this.editorContext.embed(true);
-    this.editorContext.containerNode(this.containerNode);
-    this.editorContext.assetPath(this.#baseUrl);
-    this.editorContext.setsDocumentTitle(false);
+    let context;
+    try {
+      context = window.iD.coreContext();
+      context.embed(true);
+      context.containerNode(this.containerNode);
+      context.assetPath(this.#baseUrl);
+      context.setsDocumentTitle(false);
+    }
+    catch (err) {
+      console.error('Failed to set up the Pathways editor:', err);
+      this.loadError.value = 'The Pathways editor couldn\'t be set up. Reload the page to try again.';
+      return;
+    }
 
+    this.editorContext = context;
     console.info('Pathways editor loaded', window.iD);
+    // Tell the page the editor is loaded only after its context is ready.
+    this.loaded.value = true;
   }
 
   #patchEditor() {
