@@ -12,17 +12,37 @@
   @test unit: the role select offers only Validator and Contributor and starts on Contributor
   @test unit: "Add Contributor" is disabled until a user is selected; clicking it emits submit { role, userId } with the chosen role and the user's authUid, and the dialog stays open with that user and role still chosen until it is closed (the page closes it once the add is saved)
   @test unit: while users are loading (e.g. a new search), "Add Contributor" is disabled and submits nothing, even with a user picked from the previous list; once the list arrives and still offers them, they stay picked and it is enabled again
-  @test unit: while saving, Cancel and "Add Contributor" are disabled and the Add button shows a spinner instead of its label
-  @test unit: however the dialog closes (Cancel, the header close button, Escape or hide()), it clears the search text and the selected user, resets the role to Contributor and emits update:search with ""
+  @test unit: while saving, Cancel, "Add Contributor" and the header close button are disabled, the Add button shows a spinner instead of its label, and neither Escape nor a click outside closes the dialog (as other project dialogs do while busy); hide() still closes it, as the page does once the add is saved
+  @test unit: however the dialog closes (Cancel, the header close button, Escape, a click outside or hide()), it clears the search text and the selected user, resets the role to Contributor and emits update:search with ""
   @test unit: Escape in the open role list closes only the list; the dialog stays open with the selected user and role kept
 -->
 <template>
   <b-modal
     ref="modal"
     no-footer
-    title="Add Contributor"
+    :no-close-on-backdrop="saving"
+    :no-close-on-esc="saving"
     @hidden="resetForm"
   >
+    <!-- While an add saves, only the page (hide()) closes the dialog, as with the other
+         project dialogs while busy. This is the modal's own header, with a close button
+         that can be disabled. -->
+    <template #header="{ close, id }">
+      <h5
+        :id="`${id}-label`"
+        class="modal-title"
+      >
+        Add Contributor
+      </h5>
+      <button
+        class="btn-close"
+        type="button"
+        aria-label="Close"
+        :disabled="saving"
+        @click="close()"
+      />
+    </template>
+
     <section class="project-detail-add-contributor">
       <p class="project-detail-add-contributor-copy">
         Select a workspace user and assign their project role.

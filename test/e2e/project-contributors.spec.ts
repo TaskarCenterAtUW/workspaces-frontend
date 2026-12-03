@@ -412,6 +412,16 @@ test.describe('project contributors', () => {
       await expect(saveButton(page).getByRole('status')).toBeVisible();
       await expect(saveButton(page)).not.toContainText('Add Contributor');
       await expect(cancelButton(page)).toBeDisabled();
+      await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeDisabled();
+
+      // Neither Escape (from inside the dialog) nor a click outside it closes it while it saves.
+      // A close would drop the modal's "show" class at once and hide it after its fade.
+      await dialog.getByLabel('Search users').press('Escape');
+      await page.mouse.click(5, 5);
+      await page.waitForTimeout(600);
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveClass(/(^|\s)show(\s|$)/);
+      await expect(dialog.getByRole('option', { name: /Ann Andrews/ })).toHaveAttribute('aria-selected', 'true');
 
       saving.open();
 

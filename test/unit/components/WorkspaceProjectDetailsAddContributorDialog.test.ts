@@ -142,6 +142,19 @@ function addButton() {
   return actionButtons()[1]!;
 }
 
+function closeButton() {
+  return modal().querySelector<HTMLButtonElement>('.modal-header .btn-close')!;
+}
+
+function pressEscape() {
+  searchInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+}
+
+// The modal covers the page around its dialog box, so a click outside the box lands on it.
+function clickOutside() {
+  modal().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+}
+
 async function click(element: HTMLElement) {
   element.click();
   await nextTick();
@@ -169,6 +182,8 @@ describe('AddContributorDialog', () => {
 
     await show(wrapper);
     expect(modal().querySelector('.modal-title')?.textContent?.trim()).toBe('Add Contributor');
+    // The dialog is named by its title.
+    expect(document.getElementById(modal().getAttribute('aria-labelledby')!)?.textContent?.trim()).toBe('Add Contributor');
 
     await click(cancelButton());
     await vi.waitFor(() => expect(isOpen()).toBe(false));
@@ -397,16 +412,18 @@ describe('AddContributorDialog', () => {
     expect(wrapper.emitted('submit')).toEqual([[{ role: 'contributor', userId: 'ada-uid' }]]);
   });
 
-  // @test unit: while saving, Cancel and "Add Contributor" are disabled and the Add button shows a spinner instead of its label
-  it('disables Cancel and Add, with a spinner on Add, while saving', async () => {
+  // @test unit: while saving, Cancel, "Add Contributor" and the header close button are disabled, the Add button shows a spinner instead of its label, and neither Escape nor a click outside closes the dialog (as other project dialogs do while busy); hide() still closes it, as the page does once the add is saved
+  it('disables Cancel, Add and the close button, with a spinner on Add, while saving', async () => {
     const wrapper = await openDialog();
     await click(option('Ada Lovelace'));
     await click(addButton());
+    expect(closeButton().disabled).toBe(false);
 
     await wrapper.setProps({ saving: true });
 
     expect(cancelButton().disabled).toBe(true);
     expect(addButton().disabled).toBe(true);
+    expect(closeButton().disabled).toBe(true);
     expect(addButton().querySelector('[role="status"].spinner-border')).not.toBeNull();
     expect(addButton().textContent).not.toContain('Add Contributor');
 
@@ -414,16 +431,37 @@ describe('AddContributorDialog', () => {
 
     expect(cancelButton().disabled).toBe(false);
     expect(addButton().disabled).toBe(false);
+    expect(closeButton().disabled).toBe(false);
     expect(addButton().textContent?.trim()).toBe('Add Contributor');
   });
 
-  // @test unit: however the dialog closes (Cancel, the header close button, Escape or hide()), it clears the search text and the selected user, resets the role to Contributor and emits update:search with ""
+  it('stays open on Escape or a click outside while saving, and hide() still closes it', async () => {
+    const wrapper = await openDialog();
+    await click(option('Ada Lovelace'));
+    await pickRole('Validator');
+    await click(addButton());
+    await wrapper.setProps({ saving: true });
+
+    pressEscape();
+    clickOutside();
+    // Fire the click even though the button is disabled: it still doesn't close the dialog.
+    closeButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+
+    expect(isOpen()).toBe(true);
+    expect(selectedNames()).toEqual(['Ada Lovelace']);
+    expect(roleValue()).toBe('Validator');
+
+    wrapper.vm.hide();
+    await vi.waitFor(() => expect(isOpen()).toBe(false));
+  });
+
+  // @test unit: however the dialog closes (Cancel, the header close button, Escape, a click outside or hide()), it clears the search text and the selected user, resets the role to Contributor and emits update:search with ""
   it.each<[string, (wrapper: DialogWrapper) => void]>([
     ['Cancel', () => cancelButton().click()],
-    ['the header close button', () => modal().querySelector<HTMLButtonElement>('.modal-header .btn-close')!.click()],
-    ['Escape', () => {
-      searchInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    }],
+    ['the header close button', () => closeButton().click()],
+    ['Escape', pressEscape],
+    ['a click outside', clickOutside],
     ['hide()', wrapper => wrapper.vm.hide()]
   ])('resets the search, pick and role when closed by %s', async (_, close) => {
     const wrapper = await openDialog();
