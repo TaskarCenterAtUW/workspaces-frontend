@@ -651,7 +651,9 @@ const expanded = ref(new Set<string>());
 const expandKey = (group: StationLevelGroup, levelId: string | undefined) => `${groupKey(group)}|${levelId ?? ''}`;
 
 function isExpanded(group: StationLevelGroup, levelId: string | undefined): boolean {
-  return expanded.value.has(expandKey(group, levelId));
+  // A list left with nothing in it (e.g. its level's last stop moved to another level) isn't shown.
+  return expanded.value.has(expandKey(group, levelId))
+    && (stopsIn(group, levelId).length > 0 || edgesIn(group, levelId).length > 0);
 }
 
 function toggleExpanded(group: StationLevelGroup, levelId: string | undefined) {

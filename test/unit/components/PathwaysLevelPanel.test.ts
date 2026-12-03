@@ -282,6 +282,33 @@ describe('PathwaysLevelPanel', () => {
     expect(wrapper.find('.level-view-row .level-zoom').exists()).toBe(false);
   });
 
+  // @test unit: a list of nodes and edges that empties (e.g. its level's last stop moves to another level) isn't shown, and its expand button reads as closed
+  it('stops showing a list of nodes and edges once it empties', async () => {
+    const tools = stubTools();
+    const wrapper = await mountPanel(tools);
+    const streetExpand = () => wrapper.findAll('.level-row').find(r => r.find('.level-title').text() === 'Street (L0)')!.find('.level-expand');
+    const noStationExpand = () => wrapper.find('.level-view-row .level-expand');
+    const lists = () => wrapper.findAll('.level-contents').map(list => list.attributes('aria-label'));
+
+    await streetExpand().trigger('click');
+    await noStationExpand().trigger('click');
+    expect(lists()).toEqual(['Contents with no station and no level', 'Contents of Street (L0)']);
+
+    // The platform and the entrance both move to the concourse.
+    tools.stopGroups.value = [
+      { level: concourse, stops: [node, { ...platform, levelId: 'L1' }, { ...entrance, levelId: 'L1' }] },
+      { level: street, stops: [] }
+    ];
+    await nextTick();
+
+    expect(lists()).toEqual([]);
+    for (const expand of [streetExpand(), noStationExpand()]) {
+      expect(expand.attributes('aria-expanded')).toBe('false');
+      expect(expand.attributes('aria-label')).toMatch(/^Show /);
+      expect(expand.attributes('disabled')).toBeDefined();
+    }
+  });
+
   it('hides No station when it has no levels and no stops outside a station', async () => {
     const tools = stubTools();
     tools.levelGroups.value = [{ station: undefined, levels: [] }];
