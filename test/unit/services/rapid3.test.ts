@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { osmClient } from '~/services/index';
 import { Rapid3Manager } from '~/services/rapid3';
 import {
   COMPLETENESS_VALIDATOR_ID,
@@ -89,21 +90,48 @@ function stubRapid(context: object) {
   return Rapid;
 }
 
-/** A manager with a started Rapid context, as `init` leaves it. */
-async function startedManager({ osmUrl = OSM_URL, datatype = 'osw' } = {}) {
-  const context = fakeContext();
+/** A manager whose Rapid script has loaded `context`, ready for `init`. */
+function loadedManager(context: Record<string, any>, osmUrl = OSM_URL) {
   stubRapid(context);
   const auth = { accessToken: 'token-1', ok: true } as TdeiAuthStore;
-  const manager = new Rapid3Manager(RAPID_URL, osmUrl, auth, vi.fn(async () => {}));
+  const refresh = vi.fn(async () => {});
+  const fetchReference = vi.fn(async () => ({}));
+  const manager = new Rapid3Manager(RAPID_URL, osmUrl, auth, refresh, fetchReference);
   manager.rapidContext = context;
-  await manager.init(7, datatype);
-  return { manager, context, auth };
+  return { manager, context, auth, refresh, fetchReference };
+}
+
+/** A manager with a started Rapid context for workspace 7, as `init` leaves it. */
+async function startedManager({ osmUrl = OSM_URL, datatype = 'osw', context = fakeContext() } = {}) {
+  const loaded = loadedManager(context, osmUrl);
+  await loaded.manager.init(7, datatype);
+  return loaded;
+}
+
+const getExportBbox = vi.mocked(osmClient.getExportBbox);
+
+/** A promise the test settles. */
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+/** Lets the whole-workspace load get as far as it can without time passing. */
+async function settle() {
+  await vi.dynamicImportSettled();
+  for (let i = 0; i < 20; i++) await Promise.resolve();
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   delete (globalThis as any).rapidContext;
 });
 
@@ -361,5 +389,121 @@ describe('Rapid3Manager strings', () => {
 
     expect(gtfsFor(switchTo('en'))).toEqual([]);
     expect(gtfsFor(switchTo('de'))).toEqual([]);
+  });
+});
+
+describe('Rapid3Manager whole-workspace load', () => {
+  /** A context whose resets start a new OSM connection, as Rapid's do. */
+  function resettingContext() {
+    const context = fakeContext();
+    context.resetAsync = vi.fn(async () => {
+      context.services.osm._connectionID++;
+    });
+    return context;
+  }
+
+  const status = (manager: Rapid3Manager) => manager.levelTools.value!.workspaceLoad.value;
+  const LOADED = { ok: true, value: { data: [{ id: 'n1' }], seenIDs: new Set(['n1']) } };
+
+  // @test unit: a whole-workspace load whose bbox, result or failure arrives after the workspace has changed or Rapid's OSM connection was reset is ignored (no request, merge, status change or retry), and a retry still waiting then is dropped (no further lookup or status change), so only the newest load sets the status
+  it('drops a retry still waiting when Rapid resets, so the reset\'s own load sets the status', async () => {
+    vi.useFakeTimers();
+    const context = resettingContext();
+    getExportBbox.mockResolvedValue('1,2,3,4');
+    context.systems.network.fetchEnvelope
+      .mockResolvedValueOnce({ ok: false }) // e.g. a 502: a retry is due in 2 s
+      .mockResolvedValueOnce(LOADED);
+    const { manager } = await startedManager({ datatype: 'pathways', context });
+    await settle();
+    expect(status(manager)).toBe('loading');
+
+    await context.resetAsync(); // e.g. restoring unsaved edits
+    await settle();
+    expect(status(manager)).toBe('loaded');
+    expect(getExportBbox).toHaveBeenCalledTimes(2);
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(getExportBbox).toHaveBeenCalledTimes(2);
+    expect(status(manager)).toBe('loaded');
+  });
+
+  // @test unit: a whole-workspace load whose bbox, result or failure arrives after the workspace has changed or Rapid's OSM connection was reset is ignored (no request, merge, status change or retry), and a retry still waiting then is dropped (no further lookup or status change), so only the newest load sets the status
+  it('drops a retry still waiting when the workspace changes', async () => {
+    vi.useFakeTimers();
+    const context = resettingContext();
+    getExportBbox.mockResolvedValue('1,2,3,4');
+    context.systems.network.fetchEnvelope
+      .mockResolvedValueOnce({ ok: false })
+      .mockResolvedValue(LOADED);
+    const { manager } = await startedManager({ datatype: 'pathways', context });
+    await settle();
+
+    await manager.switchWorkspace(8);
+    await settle();
+    expect(status(manager)).toBe('loaded');
+
+    await vi.advanceTimersByTimeAsync(10_000);
+    await settle();
+    expect(getExportBbox.mock.calls).toEqual([[7], [8]]);
+    expect(status(manager)).toBe('loaded');
+    // Retry loads the workspace now open.
+    manager.levelTools.value!.retryWorkspaceLoad!();
+    expect(getExportBbox).toHaveBeenLastCalledWith(8);
+  });
+
+  // @test unit: a whole-workspace load whose bbox, result or failure arrives after the workspace has changed or Rapid's OSM connection was reset is ignored (no request, merge, status change or retry), and a retry still waiting then is dropped (no further lookup or status change), so only the newest load sets the status
+  it('ignores a bbox that arrives after Rapid resets: no request, and no retry if the lookup fails', async () => {
+    vi.useFakeTimers();
+    for (const settleLookup of [
+      (lookup: ReturnType<typeof deferred<string>>) => lookup.resolve('1,2,3,4'),
+      (lookup: ReturnType<typeof deferred<string>>) => lookup.reject(new Error('offline'))
+    ]) {
+      const context = fakeContext();
+      const lookup = deferred<string>();
+      getExportBbox.mockReset().mockReturnValueOnce(lookup.promise);
+      const { manager } = await startedManager({ datatype: 'pathways', context });
+      await settle();
+
+      context.services.osm._connectionID++; // Rapid has reset
+      settleLookup(lookup);
+      await settle();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await settle();
+
+      expect(context.systems.network.fetchEnvelope).not.toHaveBeenCalled();
+      expect(getExportBbox).toHaveBeenCalledOnce();
+      expect(status(manager)).toBe('loading'); // set by this load; the reset's load takes it from here
+    }
+  });
+
+  // @test unit: a whole-workspace load whose bbox, result or failure arrives after the workspace has changed or Rapid's OSM connection was reset is ignored (no request, merge, status change or retry), and a retry still waiting then is dropped (no further lookup or status change), so only the newest load sets the status
+  it('ignores a result or failure that arrives after Rapid resets or the workspace changes', async () => {
+    vi.useFakeTimers();
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const [change, outcome] of [
+      [(context: Record<string, any>) => context.services.osm._connectionID++, (fetch: ReturnType<typeof deferred<unknown>>) => fetch.resolve(LOADED)],
+      [(context: Record<string, any>) => context.services.osm._connectionID++, (fetch: ReturnType<typeof deferred<unknown>>) => fetch.reject(new Error('timeout'))],
+      [(context: Record<string, any>) => (context.workspaceId = 8), (fetch: ReturnType<typeof deferred<unknown>>) => fetch.resolve({ ok: false })],
+      [(context: Record<string, any>) => (context.workspaceId = 8), (fetch: ReturnType<typeof deferred<unknown>>) => fetch.resolve(LOADED)]
+    ] as const) {
+      const context = fakeContext();
+      const fetch = deferred<unknown>();
+      context.systems.network.fetchEnvelope.mockReturnValueOnce(fetch.promise);
+      getExportBbox.mockReset().mockResolvedValue('1,2,3,4');
+      const { manager } = await startedManager({ datatype: 'pathways', context });
+      await settle();
+
+      change(context);
+      outcome(fetch);
+      await settle();
+      await vi.advanceTimersByTimeAsync(10_000);
+      await settle();
+
+      expect(context.systems.editor.merge).not.toHaveBeenCalled();
+      expect(getExportBbox).toHaveBeenCalledOnce();
+      expect(status(manager)).toBe('loading');
+    }
+    expect(logged).not.toHaveBeenCalled();
   });
 });

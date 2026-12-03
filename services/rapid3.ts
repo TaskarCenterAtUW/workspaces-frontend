@@ -249,7 +249,14 @@ export class Rapid3Manager {
    * Once loaded, outlines the levels that have stops but no outline, unless
    * that has to wait for a restore (see `outlineMissingLevelsWhenSettled`).
    */
-  async #loadWholeWorkspace(workspaceId: number, attempt = 0) {
+  async #loadWholeWorkspace(workspaceId: number, attempt = 0, connection = this.rapidContext.services.osm._connectionID) {
+    const context = this.rapidContext
+    const osm = context.services.osm
+    // Rapid reset since this load began (e.g. restoring edits, or switching
+    // workspaces), which starts a new load, or the workspace changed: only the
+    // newest load, retries included, may change anything.
+    const stale = () => osm._connectionID !== connection || context.workspaceId !== workspaceId
+    if (stale()) return // a retry that was still waiting
     const tools = this.levelTools.value
     const setStatus = (status: 'loading' | 'loaded' | 'failed') => {
       if (tools && this.rapidContext.workspaceId === workspaceId) tools.workspaceLoad.value = status
@@ -265,7 +272,7 @@ export class Rapid3Manager {
         setStatus('failed')
         return
       }
-      setTimeout(() => this.#loadWholeWorkspace(workspaceId, attempt + 1), delay)
+      setTimeout(() => this.#loadWholeWorkspace(workspaceId, attempt + 1, connection), delay)
     }
 
     let bbox: string | undefined
@@ -273,10 +280,10 @@ export class Rapid3Manager {
       const { osmClient } = await import('~/services/index')
       bbox = await osmClient.getExportBbox(workspaceId)
     } catch (err) {
-      retryOrFail(err)
+      if (!stale()) retryOrFail(err)
       return
     }
-    if (this.rapidContext.workspaceId !== workspaceId) return
+    if (stale()) return
     if (!bbox) {
       setStatus('loaded') // no bbox: nothing to load beyond what's viewed
       return
@@ -289,10 +296,7 @@ export class Rapid3Manager {
     // cancels tile requests) or timed out, so they're dropped from every later
     // response and never load until the page reloads. Loading everything here
     // (merging what's already loaded is harmless) brings those back too.
-    const context = this.rapidContext
-    const osm = context.services.osm
     const json = osm.preferJSON ? '.json' : ''
-    const connection = osm._connectionID
     context.systems.network.fetchEnvelope(`${osm._apiroot}/api/0.6/map${json}?bbox=${bbox}`, {
       requestID: `osm-whole-workspace-${workspaceId}-${Date.now()}`,
       listenerID: 'osmService:fetchAndParse',
@@ -300,8 +304,7 @@ export class Rapid3Manager {
       resultPriority: 'normal',
       timeout: WHOLE_LOAD_TIMEOUT_MS
     }).then((envelope: any) => {
-      // Rapid reset mid-load (e.g. restoring edits), which starts a new load.
-      if (osm._connectionID !== connection || context.workspaceId !== workspaceId) return
+      if (stale()) return
       if (!envelope.ok) {
         retryOrFail(envelope)
         return
@@ -313,7 +316,7 @@ export class Rapid3Manager {
         this.levelTools.value?.outlineMissingLevelsWhenSettled()
       }
     }).catch((err: any) => {
-      if (osm._connectionID !== connection || context.workspaceId !== workspaceId) return
+      if (stale()) return
       retryOrFail(err)
     })
   }
