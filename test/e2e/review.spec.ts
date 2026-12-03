@@ -262,12 +262,11 @@ test.describe('workspace review', () => {
     test.beforeEach(async ({ page }) => {
       await seedAuthenticatedSession(page);
       await stubReviewApis(page);
-      // An empty diff exercises initial map drawing/style reset without
-      // depending on rendered WebGL features or external imagery services.
+      // An empty diff exercises the map's initial drawing and style reset
+      // without depending on what it draws.
       await page.route('**/workspaces/1/changesets/*/adiff', route =>
         route.fulfill({ json: { actions: [] } })
       );
-      await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
     });
 
     test('a direct link selects the changeset and finishes initial map loading', async ({ page }) => {

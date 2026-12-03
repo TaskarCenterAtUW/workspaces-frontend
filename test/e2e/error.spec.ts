@@ -81,8 +81,8 @@ test.describe('Workspace not found', () => {
   test('"View my workspaces" leaves the error page for the dashboard, which loads the workspaces again', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubMissingWorkspace(page);
-    // An empty list keeps the dashboard on its empty state, so it mounts no
-    // map (maplibre needs WebGL, unreliable headless).
+    // An empty list keeps the dashboard on its empty state, which the test
+    // waits for.
     let workspaceListLoads = 0;
     await page.route(`${TEST_API_BASE}workspaces/mine`, (route) => {
       workspaceListLoads += 1;
