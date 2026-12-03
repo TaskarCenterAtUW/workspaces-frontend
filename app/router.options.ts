@@ -2,9 +2,9 @@
 // @test unit: a hash of parameters (name=value pairs, such as the map editors' #map=…&id=…) isn't a page anchor: Nuxt's scroll behaviour gets the route followed and the route left without it (and savedPosition as given), so Vue Router isn't asked to scroll to it as an element
 // @test unit: any other hash (a page anchor), or none, reaches Nuxt's scroll behaviour unchanged, with the same route objects, so the page scrolls as Nuxt has it; its result is returned as is
 
-// Nuxt reads router options from <source folder>/app/router.options.ts, and this
-// project's source folder is its root. Keep anything else out of app/: Nuxt 4
-// would take an app/ folder holding other files as the source folder.
+// Nuxt reads router options from <source folder>/app/router.options.ts. The
+// source folder is the project root, set as srcDir in nuxt.config.ts, so other
+// files can go in app/ without Nuxt taking app/ for the source folder.
 
 import type { RouterConfig } from 'nuxt/schema';
 import type { RouteLocationNormalized } from 'vue-router';

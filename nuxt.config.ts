@@ -57,6 +57,8 @@ export default defineNuxtConfig({
       sentryEnvironment: process.env.ENV || 'development'
     }
   },
+  // Source is at the root; otherwise Nuxt 4 uses app/ once it holds more than router.options.ts.
+  srcDir: '.',
   alias: {
     '#nuxt-router-options': nuxtRouterOptions
   },
