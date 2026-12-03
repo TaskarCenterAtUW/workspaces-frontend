@@ -150,6 +150,8 @@ const legendItems = [
 let maplibregl: typeof import('maplibre-gl') | null = null;
 let detailMap: import('maplibre-gl').Map | null = null;
 let lockedTaskMarkers: Marker[] = [];
+// The locked tasks the markers were built for, so they are rebuilt only when those change.
+let lockedTaskMarkersKey: string | null = null;
 let mapResizeObserver: ResizeObserver | null = null;
 const mapReady = ref(false);
 let hasFittedInitialBounds = false;
@@ -204,11 +206,12 @@ const lockedTaskMarkersData = computed(() =>
       return center
         ? {
             id: task.id,
+            taskNumber: task.taskNumber,
             center,
           }
         : null;
     })
-    .filter((item): item is { id: string; center: [number, number] } => item !== null),
+    .filter((item): item is { id: string; taskNumber: number; center: [number, number] } => item !== null),
 );
 
 /**
@@ -782,9 +785,10 @@ function handleTaskClick(event: MapLayerMouseEvent) {
 }
 
 /**
- * Re-create all lock-icon markers from scratch on every data update.
+ * Re-create all lock-icon markers from scratch whenever the locked task set changes.
  * MapLibre Markers are DOM elements and can't be updated in-place efficiently,
- * so we remove all old ones and add new ones whenever the locked task set changes.
+ * so we remove all old ones and add new ones. Other updates, such as a selection or a
+ * reload with the same locks, leave them in place, so a focused marker keeps focus.
  * The marker is a `<button>` (not a `<div>`) so it's keyboard-accessible and announces
  * its purpose to screen readers via `aria-label`.
  */
@@ -793,13 +797,20 @@ function syncLockedTaskMarkers() {
     return;
   }
 
-  clearLockedTaskMarkers();
+  const markersKey = JSON.stringify(lockedTaskMarkersData.value);
 
-  lockedTaskMarkers = lockedTaskMarkersData.value.map(({ id, center }) => {
+  if (markersKey === lockedTaskMarkersKey) {
+    return;
+  }
+
+  clearLockedTaskMarkers();
+  lockedTaskMarkersKey = markersKey;
+
+  lockedTaskMarkers = lockedTaskMarkersData.value.map(({ id, taskNumber, center }) => {
     const element = document.createElement('button');
     element.type = 'button';
     element.className = 'project-detail-map-lock-marker';
-    element.setAttribute('aria-label', 'Locked task');
+    element.setAttribute('aria-label', `Locked task #${taskNumber}`);
     element.innerHTML = '<i class="material-icons md-16 md-lock" aria-hidden="true"></i>';
     element.addEventListener('click', () => emit('select-task', id));
 
@@ -819,6 +830,7 @@ function clearLockedTaskMarkers() {
   }
 
   lockedTaskMarkers = [];
+  lockedTaskMarkersKey = null;
 }
 </script>
 
