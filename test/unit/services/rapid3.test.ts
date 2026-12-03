@@ -1,18 +1,35 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { osmClient } from '~/services/index';
 import { Rapid3Manager } from '~/services/rapid3';
+import { Rapid3LevelTools } from '~/services/rapid3-levels';
+import pathwaysSchema from '~/services/rapid3-pathways-schema.json';
+import {
+  installComboDescriptions,
+  installSingleChoiceDropdowns,
+  installTagValueLabels,
+  installTagValueSuggestions
+} from '~/services/rapid3-tag-labels';
 import {
   COMPLETENESS_VALIDATOR_ID,
   COMPLETENESS_VALIDATOR_STRINGS,
   CONNECTIVITY_VALIDATOR_ID,
   CONNECTIVITY_VALIDATOR_STRINGS,
+  installCloseNodesFilter,
+  installCompletenessValidator,
+  installConnectivityValidator,
+  installLevelsValidator,
+  installReferenceValidator,
+  installRequiredFieldsValidator,
+  installWorkspaceRevalidation,
   LEVELS_VALIDATOR_ID,
   LEVELS_VALIDATOR_STRINGS,
   REFERENCE_VALIDATOR_ID,
   REFERENCE_VALIDATOR_STRINGS,
   REQUIRED_FIELDS_VALIDATOR_ID,
-  REQUIRED_FIELDS_VALIDATOR_STRINGS
+  REQUIRED_FIELDS_VALIDATOR_STRINGS,
+  showRulesInIssuesPane
 } from '~/services/rapid3-validation';
+import { chooseBackgroundForWorkspace } from '~/util/rapid-background';
 
 import type { TdeiAuthStore } from '~/services/tdei';
 
@@ -93,10 +110,10 @@ function stubRapid(context: object) {
 /** A manager whose Rapid script has loaded `context`, ready for `init`. */
 function loadedManager(context: Record<string, any>, osmUrl = OSM_URL) {
   stubRapid(context);
-  const auth = { accessToken: 'token-1', ok: true } as TdeiAuthStore;
+  const auth = { accessToken: 'token-1', ok: true };
   const refresh = vi.fn(async () => {});
   const fetchReference = vi.fn(async () => ({}));
-  const manager = new Rapid3Manager(RAPID_URL, osmUrl, auth, refresh, fetchReference);
+  const manager = new Rapid3Manager(RAPID_URL, osmUrl, auth as TdeiAuthStore, refresh, fetchReference);
   manager.rapidContext = context;
   return { manager, context, auth, refresh, fetchReference };
 }
@@ -250,6 +267,210 @@ describe('Rapid3Manager.load', () => {
   });
 });
 
+// @test unit: init(workspaceId, datatype) records the datatype; sets the context's workspaceId, tdeiAuth and preauth { url, apiUrl } (the OSM URL without trailing slashes); drops the geoscribble, keepright, mapwithai, nsi and osmose services; then runs prepareAsync, the network/OSM/locale customizations, initAsync, the imagery/style/schema customizations, startAsync and chooseBackgroundForWorkspace(context) in that order, resolving after the last and rejecting if any step fails
+describe('Rapid3Manager.init', () => {
+  it('sets Rapid up for the workspace, then prepares, inits and starts it, customizing it in between', async () => {
+    const context = fakeContext();
+    const { manager, auth } = loadedManager(context, 'http://api.test/osm//');
+    const Rapid = (globalThis as any).Rapid;
+    const { network, l10n, imagery, styles } = context.systems;
+    const steps: string[] = [];
+    context.prepareAsync.mockImplementation(async () => {
+      steps.push('prepareAsync');
+      expect([context.workspaceId, context.tdeiAuth, context.preauth]).toEqual([7, auth, { url: 'http://api.test/osm', apiUrl: 'http://api.test/osm' }]);
+      expect([...Rapid.services.available]).toEqual(['osm']);
+      expect(network.addRequestInterceptor).not.toHaveBeenCalled();
+    });
+    context.initAsync.mockImplementation(async () => {
+      steps.push('initAsync');
+      // The network, OSM and locale customizations are in; the imagery and style ones aren't yet.
+      expect(network.addRequestInterceptor).toHaveBeenCalledOnce();
+      expect(context.services.osm.logout).toBeTypeOf('function');
+      expect(l10n.prependListener).toHaveBeenCalledOnce();
+      expect(imagery.merge).not.toHaveBeenCalled();
+    });
+    context.startAsync.mockImplementation(async () => {
+      steps.push('startAsync');
+      expect(imagery.merge).toHaveBeenCalledOnce();
+      expect(styles.merge).toHaveBeenCalledOnce();
+    });
+    const background = deferred<undefined>();
+    vi.mocked(chooseBackgroundForWorkspace).mockImplementation(() => {
+      steps.push('chooseBackgroundForWorkspace');
+      return background.promise;
+    });
+
+    let started = false;
+    const starting = manager.init(7, 'osw').then(() => {
+      started = true;
+    });
+    await settle();
+    expect(steps).toEqual(['prepareAsync', 'initAsync', 'startAsync', 'chooseBackgroundForWorkspace']);
+    expect(chooseBackgroundForWorkspace).toHaveBeenCalledWith(context);
+    expect(manager.datatype).toBe('osw');
+    expect(started).toBe(false); // until the background is chosen
+
+    background.resolve(undefined);
+    await starting;
+    expect(started).toBe(true);
+  });
+
+  for (const step of ['prepareAsync', 'initAsync', 'startAsync', 'chooseBackgroundForWorkspace'] as const) {
+    it(`rejects when ${step} fails, going no further`, async () => {
+      const context = fakeContext();
+      const { manager } = loadedManager(context);
+      const failure = new Error(`${step} failed`);
+      if (step === 'chooseBackgroundForWorkspace') {
+        vi.mocked(chooseBackgroundForWorkspace).mockRejectedValue(failure);
+      }
+      else {
+        context[step].mockRejectedValue(failure);
+      }
+
+      await expect(manager.init(7, 'pathways')).rejects.toBe(failure);
+      expect(manager.levelTools.value).toBeUndefined();
+      expect(getExportBbox).not.toHaveBeenCalled();
+      if (step === 'prepareAsync') {
+        expect(context.initAsync).not.toHaveBeenCalled();
+      }
+      if (step !== 'chooseBackgroundForWorkspace') {
+        expect(chooseBackgroundForWorkspace).not.toHaveBeenCalled();
+      }
+    });
+  }
+});
+
+// @test unit: Rapid's OSM service counts as signed in while the TDEI session is ok; its logout() refreshes the TDEI session instead (one refresh for overlapping calls, signed out until it finishes) and returns the service; getUserDetailsAsync resolves null, getUserChangesetsAsync []; the post-save screen gets an empty community index and renders no community data
+describe('Rapid3Manager OSM sign-in', () => {
+  it('signs Rapid\'s OSM service in with the TDEI session, and refreshes it in place of logging out', async () => {
+    const { context, auth, refresh } = await startedManager();
+    const osm = context.services.osm;
+
+    expect(osm._oauth.authenticated()).toBe(true);
+    auth.ok = false;
+    expect(osm._oauth.authenticated()).toBe(false);
+    auth.ok = true;
+
+    const refreshing = deferred<undefined>();
+    refresh.mockReturnValue(refreshing.promise);
+    expect(osm.logout()).toBe(osm);
+    expect(osm.logout()).toBe(osm); // e.g. several requests failing at once
+    expect(refresh).toHaveBeenCalledOnce();
+    expect(osm._oauth.authenticated()).toBe(false); // until the session is back
+
+    refreshing.resolve(undefined);
+    await settle();
+    expect(osm._oauth.authenticated()).toBe(true);
+  });
+
+  it('needs no OSM account for Rapid\'s user lookups, and shows no community index after saving', async () => {
+    const { context } = await startedManager();
+    const osm = context.services.osm;
+    const success = (globalThis as any).Rapid.UiSuccess.prototype;
+
+    await expect(osm.getUserDetailsAsync()).resolves.toBeNull();
+    await expect(osm.getUserChangesetsAsync()).resolves.toEqual([]);
+    await expect(success._getCommunityIndexAsync()).resolves.toEqual({ resources: [], defaults: {} });
+    expect(success._renderCommunityData()).toBeNull();
+  });
+});
+
+// @test unit: before start, the Mapbox imagery and the Mapbox locator overlay are removed (an imagery override, and the overlay dropped from the active overlays) and the WA-Proviso style overrides for marked crossings, sidewalks and pedestrian streets are merged
+describe('Rapid3Manager imagery and styles', () => {
+  it('removes the Mapbox imagery and overlay, and merges the WA-Proviso styles', async () => {
+    const { context } = await startedManager();
+    const { imagery, styles } = context.systems;
+
+    expect(imagery.merge).toHaveBeenCalledWith({
+      assetID: 'tdei-imagery',
+      scopes: [{ scope: 'osm', imagery: { Mapbox: null, mapbox_locator_overlay: null } }]
+    });
+    expect([...imagery._overlayLayers]).toEqual([]);
+
+    const [{ assetID, scopes: [scope] }] = styles.merge.mock.calls[0];
+    expect(assetID).toBe('WA-Proviso-style');
+    expect(Object.fromEntries(Object.entries(scope.selectors).map(([id, selector]: [string, any]) => [id, selector.match]))).toEqual({
+      'crossing-marked': { geometry: 'line', tags: [{ key: 'crossing', value: 'marked' }] },
+      'footway-sidewalk': { geometry: 'line', tags: [{ key: 'footway', value: 'sidewalk' }] },
+      'highway-pedestrian': { geometry: 'line', tags: [{ key: 'highway', value: 'pedestrian' }] }
+    });
+    expect(Object.keys(scope.styles)).toEqual(['override-crossing-marked', 'override-footway-sidewalk', 'override-highway-pedestrian']);
+  });
+});
+
+// @test unit: for a pathways workspace, the GTFS Pathways schema is merged and the tag value labels and suggestions, single-choice dropdowns, combo descriptions, reference/required-fields/completeness/connectivity/levels validators, close-nodes filter, workspace revalidation and Issues-pane rules are installed; the suggestion and description lookups answer from the level tools' referenceChoices(key, first selected id) (nothing before the level tools exist), and the reference and levels validators get the current level tools; an osw workspace gets none of these
+describe('Rapid3Manager pathways customizations', () => {
+  const contextRules = [installRequiredFieldsValidator, installCompletenessValidator, installConnectivityValidator,
+    installCloseNodesFilter, installWorkspaceRevalidation, showRulesInIssuesPane];
+
+  it('installs the GTFS Pathways schema and rules for a pathways workspace', async () => {
+    getExportBbox.mockResolvedValue(undefined);
+    const context = fakeContext();
+    let beforeTools: unknown[] = [];
+    context.startAsync.mockImplementation(async () => {
+      const suggest = vi.mocked(installTagValueSuggestions).mock.calls[0]![1]!;
+      const describeChoices = vi.mocked(installComboDescriptions).mock.calls[0]![0];
+      beforeTools = [suggest('level_id'), describeChoices('level_id'),
+        vi.mocked(installReferenceValidator).mock.calls[0]![1]!(), vi.mocked(installLevelsValidator).mock.calls[0]![1]()];
+    });
+    const { manager } = await startedManager({ datatype: 'pathways', context });
+
+    expect(context.systems.schema.merge).toHaveBeenCalledWith(pathwaysSchema);
+    expect(installTagValueLabels).toHaveBeenCalledOnce();
+    expect(installSingleChoiceDropdowns).toHaveBeenCalledOnce();
+    for (const install of contextRules) {
+      expect(install).toHaveBeenCalledWith(context);
+    }
+    expect(beforeTools).toEqual([undefined, undefined, undefined, undefined]);
+
+    // Once started, the lookups ask the level tools about the first selected feature.
+    const tools = manager.levelTools.value!;
+    const [suggestContext, suggest] = vi.mocked(installTagValueSuggestions).mock.calls[0]!;
+    const describeChoices = vi.mocked(installComboDescriptions).mock.calls[0]![0];
+    expect(suggestContext).toBe(context);
+    expect(suggest!('level_id')).toEqual([{ value: 'L0', label: 'Street' }]);
+    expect(describeChoices('parent_station')).toEqual([{ value: 'L0', label: 'Street' }]);
+    expect(vi.mocked(tools.referenceChoices).mock.calls).toEqual([['level_id', 'n1'], ['parent_station', 'n1']]);
+    for (const install of [installReferenceValidator, installLevelsValidator]) {
+      const [validatorContext, currentTools] = vi.mocked(install).mock.calls[0]!;
+      expect(validatorContext).toBe(context);
+      expect(currentTools!()).toBe(tools);
+    }
+  });
+
+  it('installs none of them for an osw workspace', async () => {
+    const { context } = await startedManager({ datatype: 'osw' });
+
+    expect(context.systems.schema.merge).not.toHaveBeenCalled();
+    for (const install of [installTagValueLabels, installTagValueSuggestions, installSingleChoiceDropdowns, installComboDescriptions,
+      installReferenceValidator, installLevelsValidator, ...contextRules]) {
+      expect(install).not.toHaveBeenCalled();
+    }
+  });
+});
+
+// @test unit: once a pathways workspace has started, levelTools holds a Rapid3LevelTools for the context, given fetchReference, and the whole workspace starts loading; an osw workspace gets no level tools and loads nothing more
+describe('Rapid3Manager level tools', () => {
+  it('gives a started pathways workspace level tools, and loads the whole workspace', async () => {
+    getExportBbox.mockResolvedValue(undefined);
+    const { manager, context, fetchReference } = await startedManager({ datatype: 'pathways' });
+
+    expect(Rapid3LevelTools).toHaveBeenCalledExactlyOnceWith(context, { fetchReference });
+    expect(manager.levelTools.value).toBe(vi.mocked(Rapid3LevelTools).mock.instances[0]);
+    await settle();
+    expect(getExportBbox).toHaveBeenCalledWith(7);
+  });
+
+  it('gives an osw workspace no level tools, and loads nothing more', async () => {
+    const { manager } = await startedManager({ datatype: 'osw' });
+    await settle();
+
+    expect(Rapid3LevelTools).not.toHaveBeenCalled();
+    expect(manager.levelTools.value).toBeUndefined();
+    expect(getExportBbox).not.toHaveBeenCalled();
+  });
+});
+
 // @test unit: Rapid's requests to the workspace OSM API (URLs under <OSM URL>/api/0.6/, with a relative OSM URL such as /osm/ matched both as given and resolved against the page) get Authorization: Bearer <the TDEI access token at request time> and X-Workspace: <the context's current workspace id>, keeping their other headers (given as Headers, pairs or an object); every other request passes through unchanged, including one to another host whose URL merely contains /api/0.6 (e.g. custom map data from a data= link), so the TDEI token goes nowhere else
 describe('Rapid3Manager request interceptor', () => {
   type Interceptor = (url: string, init: RequestInit) => RequestInit;
@@ -299,7 +520,8 @@ describe('Rapid3Manager request interceptor', () => {
       'https://elsewhere.example/x.geojson?q=/api/0.6', // only in the query
       'https://elsewhere.example/osm/api/0.6/map.json', // the same path on another host
       'http://api.test/osm/api/0.6/../../tiles/1/2/3.png', // resolves outside the API
-      'http://api.test/osm/api/capabilities' // the OSM host, outside /api/0.6/
+      'http://api.test/osm/api/capabilities', // the OSM host, outside /api/0.6/
+      'http://[not-a-host]/osm/api/0.6/map.json' // not a URL fetch could request
     ]) {
       const init = { headers: { Accept: 'application/json' } };
       expect(interceptor(url, init)).toBe(init);
@@ -405,6 +627,115 @@ describe('Rapid3Manager whole-workspace load', () => {
   const status = (manager: Rapid3Manager) => manager.levelTools.value!.workspaceLoad.value;
   const LOADED = { ok: true, value: { data: [{ id: 'n1' }], seenIDs: new Set(['n1']) } };
 
+  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and OSM parser (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing)
+  it('fetches the whole workspace through Rapid\'s network and parser, and merges it into the editor', async () => {
+    getExportBbox.mockResolvedValue('1,2,3,4');
+    const context = fakeContext();
+    const fetch = deferred<unknown>();
+    context.systems.network.fetchEnvelope.mockReturnValueOnce(fetch.promise);
+    const { manager } = await startedManager({ datatype: 'pathways', context });
+    await settle();
+
+    expect(status(manager)).toBe('loading');
+    expect(context.systems.network.fetchEnvelope.mock.calls).toEqual([[
+      'http://api.test/osm/api/0.6/map.json?bbox=1,2,3,4',
+      {
+        requestID: expect.stringMatching(/^osm-whole-workspace-7-/),
+        listenerID: 'osmService:fetchAndParse',
+        listenerData: { format: 'json', parserOptions: { skipSeen: false } },
+        resultPriority: 'normal',
+        timeout: 5 * 60 * 1000
+      }
+    ]]);
+
+    fetch.resolve(LOADED);
+    await settle();
+    expect(status(manager)).toBe('loaded');
+    expect(context.systems.editor.merge).toHaveBeenCalledExactlyOnceWith(LOADED.value.data, LOADED.value.seenIDs);
+    expect(manager.levelTools.value!.outlineMissingLevelsWhenSettled).toHaveBeenCalledOnce();
+  });
+
+  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and OSM parser (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing)
+  it('asks for XML when Rapid doesn\'t prefer JSON', async () => {
+    getExportBbox.mockResolvedValue('1,2,3,4');
+    const context = fakeContext();
+    context.services.osm.preferJSON = false;
+    context.systems.network.fetchEnvelope.mockResolvedValue(LOADED);
+    await startedManager({ datatype: 'pathways', context });
+    await settle();
+
+    const [url, { listenerData }] = context.systems.network.fetchEnvelope.mock.calls[0];
+    expect([url, listenerData.format]).toEqual(['http://api.test/osm/api/0.6/map?bbox=1,2,3,4', 'xml']);
+  });
+
+  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and OSM parser (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing)
+  it('merges nothing from a result with no data', async () => {
+    getExportBbox.mockResolvedValue('1,2,3,4');
+    const context = fakeContext();
+    context.systems.network.fetchEnvelope.mockResolvedValue({ ok: true, value: {} });
+    const { manager } = await startedManager({ datatype: 'pathways', context });
+    await settle();
+
+    expect(status(manager)).toBe('loaded');
+    expect(context.systems.editor.merge).not.toHaveBeenCalled();
+    expect(manager.levelTools.value!.outlineMissingLevelsWhenSettled).not.toHaveBeenCalled();
+  });
+
+  // @test unit: a workspace with no bbox is 'loaded' without a request; a failed bbox lookup, an error envelope or a rejected fetch is retried after 2 s and again after 5 s, and a third failure logs an error and sets 'failed'; the level tools' retryWorkspaceLoad starts over from the first attempt
+  it('marks a workspace with no bbox loaded, without a request', async () => {
+    getExportBbox.mockResolvedValue(undefined);
+    const context = fakeContext();
+    const { manager } = await startedManager({ datatype: 'pathways', context });
+    await settle();
+
+    expect(status(manager)).toBe('loaded');
+    expect(context.systems.network.fetchEnvelope).not.toHaveBeenCalled();
+  });
+
+  for (const [failure, fail] of [
+    ['a failed bbox lookup', () => {
+      getExportBbox.mockRejectedValue(new Error('offline'));
+    }],
+    ['an error envelope', (context: Record<string, any>) => {
+      getExportBbox.mockResolvedValue('1,2,3,4');
+      context.systems.network.fetchEnvelope.mockResolvedValue({ ok: false });
+    }],
+    ['a rejected fetch', (context: Record<string, any>) => {
+      getExportBbox.mockResolvedValue('1,2,3,4');
+      context.systems.network.fetchEnvelope.mockRejectedValue(new Error('timeout'));
+    }]
+  ] as const) {
+    // @test unit: a workspace with no bbox is 'loaded' without a request; a failed bbox lookup, an error envelope or a rejected fetch is retried after 2 s and again after 5 s, and a third failure logs an error and sets 'failed'; the level tools' retryWorkspaceLoad starts over from the first attempt
+    it(`retries ${failure} after 2 s and 5 s, then gives up until Retry`, async () => {
+      vi.useFakeTimers();
+      const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const context = fakeContext();
+      fail(context);
+      const { manager } = await startedManager({ datatype: 'pathways', context });
+      const attemptsAfter = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        await settle();
+        return getExportBbox.mock.calls.length;
+      };
+      await settle();
+      expect(getExportBbox).toHaveBeenCalledOnce();
+      expect(status(manager)).toBe('loading');
+
+      expect([await attemptsAfter(1999), await attemptsAfter(1), await attemptsAfter(4999), await attemptsAfter(1)]).toEqual([1, 2, 2, 3]);
+      expect(logged).toHaveBeenCalledOnce();
+      expect(logged.mock.calls[0]![0]).toBe('Failed to load the whole workspace into Rapid3:');
+      expect(status(manager)).toBe('failed');
+      expect(await attemptsAfter(60_000)).toBe(3);
+
+      // Retry starts over, with both retries again.
+      manager.levelTools.value!.retryWorkspaceLoad!();
+      await settle();
+      expect(status(manager)).toBe('loading');
+      expect([getExportBbox.mock.calls.length, await attemptsAfter(2000), await attemptsAfter(5000)]).toEqual([4, 5, 6]);
+      expect(status(manager)).toBe('failed');
+    });
+  }
+
   // @test unit: a whole-workspace load whose bbox, result or failure arrives after the workspace has changed or Rapid's OSM connection was reset is ignored (no request, merge, status change or retry), and a retry still waiting then is dropped (no further lookup or status change), so only the newest load sets the status
   it('drops a retry still waiting when Rapid resets, so the reset\'s own load sets the status', async () => {
     vi.useFakeTimers();
@@ -505,5 +836,105 @@ describe('Rapid3Manager whole-workspace load', () => {
       expect(status(manager)).toBe('loading');
     }
     expect(logged).not.toHaveBeenCalled();
+  });
+});
+
+// @test unit: for a pathways workspace, each Rapid reset reloads the whole workspace (the context's current one) once the reset finishes, once for concurrent calls sharing a reset; a failed reset reloads nothing and the caller still gets its rejection
+describe('Rapid3Manager resets', () => {
+  it('reloads the whole workspace after each reset, once for concurrent calls sharing it', async () => {
+    getExportBbox.mockResolvedValue(undefined);
+    const context = fakeContext();
+    const reset = deferred<undefined>();
+    // Rapid shares one reset among calls made while it runs.
+    const rapidReset = vi.fn(() => reset.promise);
+    context.resetAsync = rapidReset;
+    await startedManager({ datatype: 'pathways', context });
+    await settle();
+    expect(getExportBbox.mock.calls).toEqual([[7]]);
+
+    context.workspaceId = 8;
+    const resets = [context.resetAsync(), context.resetAsync()];
+    await settle();
+    expect(getExportBbox.mock.calls).toEqual([[7]]); // not before the reset has finished
+
+    reset.resolve(undefined);
+    await Promise.all(resets);
+    await settle();
+    expect(getExportBbox.mock.calls).toEqual([[7], [8]]);
+
+    rapidReset.mockReturnValue(Promise.resolve(undefined)); // a later reset of its own
+    await context.resetAsync();
+    await settle();
+    expect(getExportBbox.mock.calls).toEqual([[7], [8], [8]]);
+  });
+
+  it('reloads nothing after a failed reset, which still rejects', async () => {
+    getExportBbox.mockResolvedValue(undefined);
+    const context = fakeContext();
+    const failure = new Error('reset failed');
+    context.resetAsync = vi.fn(() => Promise.reject(failure));
+    await startedManager({ datatype: 'pathways', context });
+    await settle();
+
+    await expect(context.resetAsync()).rejects.toBe(failure);
+    await settle();
+    expect(getExportBbox).toHaveBeenCalledOnce();
+  });
+
+  it('reloads nothing after a reset for an osw workspace', async () => {
+    const { context } = await startedManager({ datatype: 'osw' });
+
+    await context.resetAsync();
+    await settle();
+    expect(getExportBbox).not.toHaveBeenCalled();
+  });
+});
+
+// @test unit: switchWorkspace(id) sets the context's workspaceId, dispatches a hashchange event whose old and new URL are the current URL (so Rapid re-reads the URL hash), resets Rapid, then chooses the background for the new workspace, resolving after both
+describe('Rapid3Manager.switchWorkspace', () => {
+  it('points Rapid at the new workspace, has it re-read the URL, resets it, then chooses the background', async () => {
+    const { manager, context } = await startedManager();
+    vi.mocked(chooseBackgroundForWorkspace).mockClear();
+    const steps: string[] = [];
+    const hashChanges: HashChangeEvent[] = [];
+    const onHashChange = (event: Event) => {
+      hashChanges.push(event as HashChangeEvent);
+      steps.push(`hashchange in workspace ${context.workspaceId}`);
+    };
+    window.addEventListener('hashchange', onHashChange);
+    const reset = deferred<undefined>();
+    context.resetAsync.mockImplementation(() => {
+      steps.push('reset');
+      return reset.promise;
+    });
+    const background = deferred<undefined>();
+    vi.mocked(chooseBackgroundForWorkspace).mockImplementation(() => {
+      steps.push('background');
+      return background.promise;
+    });
+
+    try {
+      let switched = false;
+      const switching = manager.switchWorkspace(8).then(() => {
+        switched = true;
+      });
+      expect(context.workspaceId).toBe(8);
+      expect(steps).toEqual(['hashchange in workspace 8', 'reset']);
+      expect(hashChanges[0]).toBeInstanceOf(HashChangeEvent);
+      expect([hashChanges[0]!.oldURL, hashChanges[0]!.newURL]).toEqual([window.location.href, window.location.href]);
+
+      reset.resolve(undefined);
+      await settle();
+      expect(steps).toEqual(['hashchange in workspace 8', 'reset', 'background']);
+      expect(chooseBackgroundForWorkspace).toHaveBeenCalledExactlyOnceWith(context);
+      expect(switched).toBe(false);
+
+      background.resolve(undefined);
+      await switching;
+      expect(switched).toBe(true);
+    }
+    finally {
+      window.removeEventListener('hashchange', onHashChange);
+    }
   });
 });
