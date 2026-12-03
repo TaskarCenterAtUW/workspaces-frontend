@@ -1,5 +1,6 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import {
+  PROJECT_GROUP_ID,
   USER_ID,
   aWorkspace,
   projectGroups
@@ -84,5 +85,138 @@ test.describe('project edit', () => {
 
     await expect(page.locator('#project-edit-description-error')).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+  });
+});
+
+// The Team Members section (composables/useProjectEditMembers.ts @test e2e).
+const ROLES_PATH = '/workspaces/1/tasking/projects/18/roles';
+const USERS_PATH = `/tdei-user/project-group/${PROJECT_GROUP_ID}/users`;
+const ANN_ID = '66666666-6666-4666-8666-666666666666';
+const BOB_ID = '77777777-7777-4777-8777-777777777777';
+
+type ProjectRole = 'lead' | 'validator' | 'contributor';
+
+function teamRow(userId: string, userName: string, role: ProjectRole) {
+  return { user_id: userId, user_name: userName, role, updated_at: '2026-01-15T12:00:00.000Z' };
+}
+
+function tdeiUser(userId: string, firstName: string, lastName: string | null) {
+  const username = firstName.toLowerCase();
+  return {
+    user_id: userId,
+    first_name: firstName,
+    last_name: lastName,
+    email: `${username}@example.com`,
+    username,
+    phone: '',
+    roles: []
+  };
+}
+
+const PROJECT_GROUP_USERS = [
+  tdeiUser(USER_ID, 'Tester', null),
+  tdeiUser(ANN_ID, 'Ann', 'Andrews'),
+  tdeiUser(BOB_ID, 'Bob', 'Baker')
+];
+
+function displayName(user: (typeof PROJECT_GROUP_USERS)[number]) {
+  return [user.first_name, user.last_name].filter(Boolean).join(' ');
+}
+
+function searchTextOf(url: string) {
+  return new URL(url).searchParams.get('searchText') ?? '';
+}
+
+// A response the test holds back until it calls open().
+function gate() {
+  let open!: () => void;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  return { open, opened };
+}
+
+// Stubs the Team Members API on top of stubProjectEdit: the project's people (Tester
+// leads, Ann contributes), whom an add updates as the server would, and the project
+// group's TDEI users, which a search filters by name or e-mail. Routes added later win.
+async function stubTeamMembers(page: import('@playwright/test').Page) {
+  const team = [teamRow(USER_ID, 'Tester', 'lead'), teamRow(ANN_ID, 'Ann Andrews', 'contributor')];
+
+  await page.route(url => url.pathname === ROLES_PATH, async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') {
+      const body = request.postDataJSON() as { user_id: string; role: ProjectRole };
+      const user = PROJECT_GROUP_USERS.find(candidate => candidate.user_id === body.user_id)!;
+      const row = teamRow(body.user_id, displayName(user), body.role);
+      team.push(row);
+      await route.fulfill({ status: 201, json: row });
+      return;
+    }
+    await route.fulfill({ json: { results: team } });
+  });
+
+  await page.route(url => url.pathname === USERS_PATH, async (route) => {
+    const searchText = searchTextOf(route.request().url()).toLowerCase();
+    await route.fulfill({
+      json: PROJECT_GROUP_USERS.filter(user =>
+        `${displayName(user)} ${user.email}`.toLowerCase().includes(searchText)
+      )
+    });
+  });
+}
+
+test.describe('project edit team members', () => {
+  test('a failed user search shows the API\'s message, not "No users match your search."', async ({ page }) => {
+    await stubProjectEdit(page);
+    await stubTeamMembers(page);
+    // The users still load as the page opens; only the search fails.
+    await page.route(url => url.pathname === USERS_PATH, async (route) => {
+      if (searchTextOf(route.request().url()) === '') {
+        await route.fallback();
+        return;
+      }
+      await route.fulfill({ status: 503, json: { detail: 'The user directory is unavailable.' } });
+    });
+    await page.goto('/workspace/1/projects/18/edit?section=team');
+
+    await page.getByLabel('Search users').fill('zed');
+
+    await expect(page.locator('.Toastify__toast--error')).toContainText('The user directory is unavailable.');
+    await expect(page.getByText('Searching users...')).toHaveCount(0);
+    await expect(page.getByText('No users match your search.')).toHaveCount(0);
+  });
+
+  test('a role change that fails after someone was added meanwhile puts back only that role', async ({ page }) => {
+    await stubProjectEdit(page);
+    await stubTeamMembers(page);
+    const roleChange = gate();
+    await page.route(url => url.pathname === `${ROLES_PATH}/${ANN_ID}`, async (route) => {
+      await roleChange.opened;
+      await route.fulfill({ status: 500, json: { detail: 'The role could not be saved.' } });
+    });
+    await page.goto('/workspace/1/projects/18/edit?section=team');
+
+    const annRole = page.getByRole('combobox', { name: /^Change role for Ann Andrews/ });
+    const roleChangeSent = page.waitForRequest(request => request.method() === 'PUT');
+    await annRole.click();
+    await page.getByRole('option', { name: 'Validator', exact: true }).click();
+    await expect(annRole).toHaveAccessibleName('Change role for Ann Andrews: Validator');
+    expect((await roleChangeSent).postDataJSON()).toEqual({ role: 'validator' });
+
+    // While Ann's change is still saving, the lead adds Bob.
+    await page.getByLabel('Search users').fill('bob');
+    await page.locator('.project-edit-search-result')
+      .filter({ hasText: 'Bob Baker' })
+      .getByRole('button', { name: 'Add', exact: true })
+      .click();
+    // Bob's controls come back once his add and the reload after it are done.
+    await expect(page.getByRole('button', { name: 'Remove Bob Baker' })).toBeEnabled();
+
+    roleChange.open();
+
+    await expect(page.locator('.Toastify__toast--error')).toContainText('The role could not be saved.');
+    await expect(annRole).toHaveAccessibleName('Change role for Ann Andrews: Contributor');
+    await expect(page.locator('.project-edit-member-item').filter({ hasText: 'Bob Baker' })).toBeVisible();
+    await expect(page.locator('.project-edit-member-item')).toHaveCount(3);
   });
 });
