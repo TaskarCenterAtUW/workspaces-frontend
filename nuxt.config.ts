@@ -1,3 +1,5 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import istanbul from 'vite-plugin-istanbul';
 
 // Only instrument the client bundle for coverage when COVERAGE is set (the e2e
@@ -13,6 +15,14 @@ const coveragePlugins = process.env.COVERAGE
       forceBuildInstrument: true
     })]
   : [];
+
+// Nuxt's own router options, whose scroll behaviour app/router.options.ts wraps.
+// The nuxt package doesn't export them, and the app's options replace them
+// rather than merge with them.
+const nuxtRouterOptions = join(
+  dirname(createRequire(import.meta.url).resolve('nuxt/package.json')),
+  'dist/pages/runtime/router.options.js'
+);
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -46,6 +56,9 @@ export default defineNuxtConfig({
       // set by deploy-to-azure.yml), or development when ENV is unset.
       sentryEnvironment: process.env.ENV || 'development'
     }
+  },
+  alias: {
+    '#nuxt-router-options': nuxtRouterOptions
   },
   sourcemap: { client: 'hidden' },
   devServer: {

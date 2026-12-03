@@ -625,6 +625,39 @@ test.describe('workspace edit (editor host)', () => {
     });
   });
 
+  // @test e2e: following a link to this page whose hash holds the editor's parameters (#map=…, #id=…), whether loading the page or within the app, logs no Vue Router warning: the hash isn't read as a page anchor
+  test('logs no Vue Router warning for the editor\'s parameters in the hash', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubAllEditors(page);
+    // e.g. [VUE_ROUTER_R0041] The selector "#map=…" is invalid. (Vue Router warns only in development.)
+    const routerWarnings: string[] = [];
+    page.on('console', (message) => {
+      if (/vue.?router/i.test(message.text())) {
+        routerWarnings.push(message.text());
+      }
+    });
+
+    await page.goto('/workspace/1/edit?datatype=osw#map=15/40/-70');
+    await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
+    // Within the app: another workspace's editor, an element on that page, then back.
+    await followLink(page, '/workspace/2/edit?datatype=osw#map=16/41/-71&id=n5');
+    await expect.poll(() => page.evaluate(() => (window as any).__fakeRapidContext.workspaceId)).toBe(2);
+    await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
+    await followLink(page, '/workspace/2/edit?datatype=osw#id=n6');
+    await expect(page).toHaveURL(/#id=n6$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/#map=16\/41\/-71&id=n5$/);
+
+    // A page anchor is still scrolled to, as Nuxt does; by then the router has
+    // handled the links above.
+    await page.evaluate(() => document.body.insertAdjacentHTML('beforeend',
+      '<div style="height: 200vh"></div><p id="anchor">An anchor</p>'));
+    await expect(page.locator('#anchor')).not.toBeInViewport();
+    await followLink(page, '/workspace/2/edit?datatype=osw#anchor');
+    await expect(page.locator('#anchor')).toBeInViewport();
+    expect(routerWarnings).toEqual([]);
+  });
+
   // @test e2e: validate that all the API calls used on this page match the Swagger spec
   test('all API calls conform to the OpenAPI spec', async ({ page }) => {
     await seedAuthenticatedSession(page);
