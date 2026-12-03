@@ -34,6 +34,26 @@ an **OpenAPI contract validator**. Config: [vitest.config.ts](vitest.config.ts),
 ./run-tests.sh --update-snapshots   # extra args pass through to playwright
 ```
 
+CI's coverage table is **line** coverage of the unit and e2e runs combined.
+`npm run coverage:combine` merges them by line
+([scripts/merge-coverage.mjs](scripts/merge-coverage.mjs)): Vitest (V8) and the
+e2e build (istanbul) number statements differently, so merging statements drops
+or double-counts hits. Unit coverage counts `services/`, `util/`, `composables/`
+and `components/`. CI fails if total line coverage drops below `FLOOR` in
+[scripts/coverage-report.mjs](scripts/coverage-report.mjs); raise it when a
+change raises coverage, leaving about two points of headroom. The total varies
+between runs of the same code, mostly with whether headless Chrome manages to
+render the WebGL maps.
+
+For `.vue` files, [nuxt.config.ts](nuxt.config.ts) hands vite-plugin-istanbul
+each component's compiled code under an id it doesn't take for Vue's, so it maps
+hits through Vite's real source map. Its own Vue handling maps compiled line N
+to line N of the `.vue` file
+([upstream issue](https://github.com/iFaxity/vite-plugin-istanbul/issues/435)),
+which put e2e hits on the wrong lines. The two runs then agree on a component's
+script lines; template lines differ a little, since V8 and istanbul count
+template expressions differently.
+
 The e2e suite is written **to the `@test` outline comments (the spec), not the
 current code**, so a new e2e failure flags a real app/spec divergence. It
 currently passes aside from intentionally-skipped (`test.fixme`) flows. Unit is
