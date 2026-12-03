@@ -140,6 +140,20 @@ describe('PathwaysLevelPanel', () => {
     expect(tools.updateReferenceDrawing).toHaveBeenCalledTimes(1);
   });
 
+  // @test unit: with a reference drawing but no fixme notes, "Things to review" shows only the drawing's controls: no count, no "Hide"/"Show" and no empty fixme list
+  it('shows only the drawing\'s controls under Things to review when there are no fixme notes', async () => {
+    const tools = stubTools('L0');
+    tools.referenceDrawing.value = { levelId: 'L0', status: 'shown', legend: [] };
+    const wrapper = await mountPanel(tools);
+    const section = wrapper.find('.fixme-section');
+
+    expect(section.find('h2').text()).toBe('Things to review');
+    expect(section.find('.level-panel-header button').exists()).toBe(false);
+    expect(section.find('#show-reference-drawing').exists()).toBe(true);
+    expect(section.find('.fixme-list').exists()).toBe(false);
+    expect(section.find('[aria-label="Features with a fixme note"]').exists()).toBe(false);
+  });
+
   // @test unit: clicking a fixme entry selects its feature, and pointing at or focusing one highlights it on the map
   it('selects a fixme entry\'s feature when clicked, and highlights it while pointed at or focused', async () => {
     const tools = stubTools();

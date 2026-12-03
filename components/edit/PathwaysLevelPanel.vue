@@ -361,7 +361,7 @@
         </ul>
       </div>
       <ul
-        v-if="fixmesExpanded"
+        v-if="fixmesExpanded && fixmes.length"
         class="fixme-list"
         aria-label="Features with a fixme note"
       >
