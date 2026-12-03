@@ -631,7 +631,7 @@ async function openAddContributor(page: Page) {
   return dialog;
 }
 
-/** Closes the dialog with its own Cancel. Below it, Bootstrap's default footer adds a second Cancel and an OK. */
+/** Closes the dialog with its own Cancel. */
 async function cancelAddContributor(dialog: Locator) {
   await dialog.locator('.project-detail-add-contributor-actions').getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();

@@ -224,9 +224,8 @@ function addContributorDialog(page: Page) {
   return page.getByRole('dialog', { name: 'Add Contributor' });
 }
 
-// The dialog's own Cancel and Add buttons. They are found by place, because the dialog
-// also shows Bootstrap's default footer (its own Cancel and OK), and a spinner replaces
-// Add's label while saving.
+// The dialog's own Cancel and Add buttons. They are found by place, because a spinner
+// replaces Add's label while saving.
 function dialogActions(page: Page) {
   return addContributorDialog(page).locator('.project-detail-add-contributor-actions');
 }
@@ -284,6 +283,10 @@ test.describe('project contributors', () => {
       await openAddContributor(page);
 
       const dialog = addContributorDialog(page);
+      // No Bootstrap footer under the dialog's own actions: one Cancel, and no OK.
+      await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(1);
+      await expect(dialog.getByRole('button', { name: 'OK', exact: true })).toHaveCount(0);
+      await expect(saveButton(page)).toHaveText('Add Contributor');
       await expect(dialog.getByRole('listbox', { name: 'Available users' })).toBeVisible();
       await expect(dialog.getByRole('option')).toHaveCount(4);
       expect(api.userSearches).toEqual(['']);

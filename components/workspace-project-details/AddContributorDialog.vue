@@ -1,6 +1,7 @@
 <!--
   Test outline → generated in test/unit/components/WorkspaceProjectDetailsAddContributorDialog.test.ts
   @test unit: show() opens the "Add Contributor" dialog; Cancel and hide() close it
+  @test unit: the dialog has no footer: its own Cancel and "Add Contributor" are its only actions, with no second Cancel and no OK
   @test unit: the results area is a polite live region; while loading it shows "Loading users..." in place of the list, and with no users "No users match your search."
   @test unit: users are listed in the order given until 10 who can be added are shown; people already on the project (authUid in existingUserIds) among them still appear but don't count toward the 10; each row shows the initial of the display name (uppercased, "?" when blank), the display name and the e-mail
   @test unit: when more people who can be added match than are shown, the list ends with "Showing 10 of <n>. Search by name or email to find others.", n counting only people who can be added; with 10 or fewer there is no such line
@@ -17,7 +18,7 @@
 <template>
   <b-modal
     ref="modal"
-    hide-footer
+    no-footer
     title="Add Contributor"
     @hidden="resetForm"
   >

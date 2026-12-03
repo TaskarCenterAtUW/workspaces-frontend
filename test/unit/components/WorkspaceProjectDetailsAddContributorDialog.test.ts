@@ -178,6 +178,17 @@ describe('AddContributorDialog', () => {
     await vi.waitFor(() => expect(isOpen()).toBe(false));
   });
 
+  // @test unit: the dialog has no footer: its own Cancel and "Add Contributor" are its only actions, with no second Cancel and no OK
+  it('has no footer, so Cancel and Add Contributor are its only actions', async () => {
+    await openDialog();
+
+    expect(modal().querySelector('.modal-footer')).toBeNull();
+    const buttonLabels = [...modal().querySelectorAll('button')].map(button => button.textContent?.trim());
+    expect(buttonLabels.filter(label => label === 'Cancel')).toHaveLength(1);
+    expect(buttonLabels).not.toContain('OK');
+    expect(actionButtons().map(button => button.textContent?.trim())).toEqual(['Cancel', 'Add Contributor']);
+  });
+
   // @test unit: the results area is a polite live region; while loading it shows "Loading users..." in place of the list, and with no users "No users match your search."
   it('shows loading and no-match states in a polite live region', async () => {
     const wrapper = await openDialog();
