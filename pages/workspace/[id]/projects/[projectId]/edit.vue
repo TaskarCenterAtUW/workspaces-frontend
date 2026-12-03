@@ -594,7 +594,7 @@ if (!canEditProjectMetadata.value) {
   });
 }
 
-const project = ref(await loadProjectDetail());
+const project = ref(await loadProject(workspaceId, projectId));
 const currentUserIdForRole = workspaceProjectsClient.auth.subject || null;
 const {
   canManageContributors,
@@ -880,19 +880,6 @@ async function handleSave() {
   }
   catch {
     toast.warning('The project was updated, but the next page could not be opened. Please reload.');
-  }
-}
-
-async function loadProjectDetail(): Promise<WorkspaceProjectDetail> {
-  try {
-    return await workspaceProjectsClient.getWorkspaceProjectDetail(workspaceId, projectId);
-  }
-  catch (error) {
-    throw createError({
-      statusCode: 500,
-      statusMessage: 'Failed to load project details',
-      data: error,
-    });
   }
 }
 
