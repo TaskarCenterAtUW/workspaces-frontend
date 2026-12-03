@@ -1,7 +1,8 @@
 // Test outline → generated in test/e2e/project-detail.spec.ts (the project page's outline covers this page's "Project not found" and
 //                "Failed to load project details")
 // @test e2e: a task whose details the API can't load shows the error page "Failed to load task details", never a blank page, whether the
-//            editor is opened directly or from the project page ("Map a Task")
+//            editor is opened directly or from the project page ("Map a Task"). That includes a task the API answers 404 to by id and
+//            whose lookup by task number in the project's task list then fails
 
 <template>
   <app-page
@@ -257,10 +258,19 @@ async function loadTaskDetail(): Promise<WorkspaceProjectTaskDetail> {
     );
   }
   catch (error) {
-    const fallbackTaskDetail = await loadTaskDetailByTaskNumber(taskId, error);
+    let failure = error;
 
-    if (fallbackTaskDetail) {
-      return fallbackTaskDetail;
+    try {
+      const fallbackTaskDetail = await loadTaskDetailByTaskNumber(taskId, error);
+
+      if (fallbackTaskDetail) {
+        return fallbackTaskDetail;
+      }
+    }
+    catch (lookupError) {
+      // Looking the task up by its number failed too: the same failed load,
+      // not a raw error that leaves the page blank.
+      failure = lookupError;
     }
 
     // Fatal, or Nuxt doesn't show it: opened from the project page the editor
@@ -268,7 +278,7 @@ async function loadTaskDetail(): Promise<WorkspaceProjectTaskDetail> {
     throw createError({
       statusCode: 500,
       statusMessage: 'Failed to load task details',
-      data: error,
+      data: failure,
       fatal: true
     });
   }

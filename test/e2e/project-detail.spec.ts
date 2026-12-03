@@ -1738,6 +1738,44 @@ test.describe('project page load failures', () => {
       await expect(page).toHaveURL(editorUrl(7));
     });
   }
+
+  // The editor's address may give a task's number rather than its id: when the API answers 404
+  // to it as an id, the page looks the number up in the project's task list. That lookup failing
+  // is a failed load too.
+  for (const opened of ['directly', 'from the project page'] as const) {
+    test(`a task the API answers 404 to by id and can't look up by number shows "Failed to load task details" when its editor is opened ${opened}`, async ({ page }) => {
+      const api = await stubProjectApi(page, {
+        workspaceRole: 'contributor',
+        tasks: [taskResponse(1), taskResponse(7, { lock: lockBy(USER_ID, 'Tester') })]
+      });
+      // Registered after the stub's task details, so it wins over them.
+      const failTaskLookup = async () => {
+        await page.route(`${ROUTE}/tasks/7`, route =>
+          route.fulfill({ status: 404, json: { detail: 'Task not found' } })
+        );
+        api.failing.add('tasks');
+      };
+      let listLoads: number;
+
+      if (opened === 'directly') {
+        await failTaskLookup();
+        listLoads = requestsTo(api, 'GET', TASKS_API_PATH).length;
+        await page.goto(`${PROJECT_PATH}/tasks/7/editor`);
+      }
+      else {
+        await openProject(page, api, '?tab=tasks');
+        await selectTask(page, 7);
+        await failTaskLookup();
+        listLoads = requestsTo(api, 'GET', TASKS_API_PATH).length;
+        await barAction(page).click();
+      }
+
+      await expect(errorHeading(page, 'Failed to load task details')).toBeVisible();
+      await expect(page).toHaveURL(editorUrl(7));
+      // The page did try to look the task up by its number.
+      expect(requestsTo(api, 'GET', TASKS_API_PATH).length).toBeGreaterThan(listLoads);
+    });
+  }
 });
 
 test.describe('project page API contract', () => {
