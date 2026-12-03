@@ -287,13 +287,12 @@ watch(() => props.contributors, (contributors) => {
 const filteredContributors = computed(() => {
   const normalizedSearch = searchQuery.value.toLowerCase();
 
+  // Match only what each row shows: the name and the role, never the hidden user id.
   return contributors.value.filter((contributor) => {
     const contributorName = contributor.name ?? '';
-    const contributorId = contributor.id ?? '';
     const contributorRole = contributor.role ?? 'contributor';
     const matchesSearch = !normalizedSearch
       || contributorName.toLowerCase().includes(normalizedSearch)
-      || contributorId.toLowerCase().includes(normalizedSearch)
       || contributorRole.toLowerCase().includes(normalizedSearch);
 
     const matchesRole = selectedRole.value === 'all' || contributorRole === selectedRole.value;
