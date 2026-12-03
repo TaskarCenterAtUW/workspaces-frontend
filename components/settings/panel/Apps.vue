@@ -11,9 +11,9 @@
   @test unit: saving either quest type with its field empty saves type "NONE" (definition and url empty or absent), after which neither quest radio is selected and no quest field shows
   @test unit: with Publish off, Save doesn't check the quest definition (no schema download) or send the quest settings, even when the stored definition fails the schema or the schema can't be fetched: it sends only PATCH workspaces/{id} with externalAppAccess 0 and the Resolve/Override choice shown, then shows "Changes saved."
   @test unit: while saving, Save reads "Saving…" with aria-busy="true" and the switch, every radio, the quest field and Save are disabled; submitting again meanwhile sends no more requests
-  @test unit: if the quest settings can't be saved, nothing else is sent and the error toast reads "Nothing was saved: <error message>"; if they were saved but the PATCH of workspaces/{id} then fails, it reads "Quest definition saved, but Publish and conflict handling were not: <error message>."; with Publish off, a failed save reads "Nothing was saved: <error message>"; either way the form is enabled again and still shows the lead's Publish and Resolve/Override choices
+  @test unit: if the quest settings can't be saved, nothing else is sent and the error toast reads "Nothing was saved: <reason>"; if they were saved but the PATCH of workspaces/{id} then fails, it reads "Quest definition saved, but Publish and conflict handling were not: <reason>." (with no second period after a reason that ends a sentence); with Publish off, a failed save reads "Nothing was saved: <reason>"; the reason is the server's (its detail or message, such as why it rejected the quest definition), or the error message when the server gives none; either way the form is enabled again and still shows the lead's Publish and Resolve/Override choices
   @test unit: leaving the panel (for Members or Teams) and coming back shows the workspace's saved settings: a Publish or Resolve/Override change saved before leaving stays, and a Publish change that was never saved, or failed to save, is not shown
-  @test unit: if the quest settings can't be loaded, shows "External app settings couldn't be loaded." with a "Try again" button in place of the settings, and no Save; "Try again" loads and shows them
+  @test unit: if the quest settings can't be loaded, shows "External app settings couldn't be loaded." and under it the server's reason if it gives one (the error, such as "Failed to fetch", if the request got no answer), with a "Try again" button in place of the settings, and no Save; "Try again" loads and shows them
   @test unit: dropping a JSON file (named .json or typed as JSON) on "JSON Quest Definition" fills it with the file's JSON, pretty-printed, and shows "JSON file loaded successfully."; a .json file that isn't valid JSON goes in as is with the warning "The selected file is not valid JSON."; any other file is refused with "Please drop a valid JSON file." and the text is unchanged
   @test e2e: dragging a file over "JSON Quest Definition" shows the dashed drop highlight, which clears when the drag leaves or the file is dropped
   @test e2e: when its settings can't be loaded, the settings page still shows General, Custom Imagery and Delete, and External Apps shows "External app settings couldn't be loaded." with "Try again" and no Save; "Try again" loads the settings
@@ -36,6 +36,9 @@
         role="alert"
       >
         <p>External app settings couldn't be loaded.</p>
+        <p v-if="loadFailureReason">
+          {{ loadFailureReason }}
+        </p>
         <button
           type="button"
           class="btn btn-outline-danger"
@@ -256,6 +259,7 @@
 </template>
 
 <script setup lang="ts">
+import { resolveHttpErrorMessage } from '~/services/http';
 import { workspacesClient } from '~/services/index';
 import { handleFileDrop, validateJson } from '~/util/schema';
 import { isHttpUrl, normalizeUrl } from '~/util/url';
@@ -293,6 +297,7 @@ const longFormQuestError = ref<string | null>(null);
 const isDraggingQuest = ref(false);
 const isLoading = ref(false);
 const loadFailed = ref(false);
+const loadFailureReason = ref('');
 
 // If the quest settings can't be loaded, the panel says so in place of its
 // settings and offers no Save, so blank fields can't overwrite them.
@@ -307,7 +312,9 @@ async function loadLongFormQuestSettings() {
     longFormQuestUrl.value = settings.url;
     loadFailed.value = false;
   }
-  catch {
+  catch (e) {
+    // Under the notice: the server's reason if it gives one, or why the request got no answer.
+    loadFailureReason.value = await resolveHttpErrorMessage(e, '');
     loadFailed.value = true;
   }
   finally {
@@ -333,6 +340,11 @@ function clearExternalAppMessages() {
 
 function onQuestFileDrop(event: DragEvent) {
   handleFileDrop(event, longFormQuestDef, isDraggingQuest);
+}
+
+// Ends a reason with a period, unless the server's own sentence already has one.
+function asSentence(reason: string): string {
+  return /[.!?]$/.test(reason) ? reason : `${reason}.`;
 }
 
 // Checks the quest settings shown and returns what to save, or nothing after
@@ -420,10 +432,11 @@ async function saveExternalAppConfiguration() {
     toast.success('Changes saved.');
   }
   catch (e) {
-    const errorMessage = e instanceof Error ? e.message : 'unexpected error';
+    // The server's reason, such as why it rejected the quest definition, when it gives one.
+    const reason = await resolveHttpErrorMessage(e, e instanceof Error ? e.message : 'unexpected error');
     toast.error(questSettingsSaved
-      ? `Quest definition saved, but Publish and conflict handling were not: ${errorMessage}.`
-      : `Nothing was saved: ${errorMessage}`);
+      ? `Quest definition saved, but Publish and conflict handling were not: ${asSentence(reason)}`
+      : `Nothing was saved: ${reason}`);
   }
   finally {
     isSaving.value = false;
