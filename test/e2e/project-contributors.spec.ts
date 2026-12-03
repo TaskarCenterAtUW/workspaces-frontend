@@ -581,6 +581,49 @@ test.describe('project contributors', () => {
     });
   });
 
+  test.describe('two people at once', () => {
+    test('a role change and a removal saving together each keep their row busy until their own ends', async ({ page }) => {
+      const api = await openContributorsTab(page);
+      const caraSave = gate();
+      const vicRemoval = gate();
+      await page.route(isRoleUrl, async (route) => {
+        const userId = new URL(route.request().url()).pathname.split('/').pop();
+        await (userId === CARA_ID ? caraSave.opened : vicRemoval.opened);
+        await route.fallback();
+      });
+      const cara = contributorRow(page, 'Cara Contributor');
+      const vic = contributorRow(page, 'Vic Validator');
+
+      await pickRowRole(page, 'Cara Contributor', 'Validator');
+      await expect(cara.getByRole('combobox')).toBeDisabled();
+      await expect(cara.getByRole('button', { name: 'Remove Cara Contributor' })).toBeDisabled();
+
+      // Vic's removal starts while Cara's role change is still saving.
+      await vic.getByRole('button', { name: 'Remove Vic Validator' }).click();
+      await page.getByRole('dialog', { name: 'Remove Contributor' }).getByRole('button', { name: 'Remove', exact: true }).click();
+      await expect.poll(() => api.roleWrites.map(write => write.method)).toEqual(['PUT', 'DELETE']);
+
+      await expect(vic.getByRole('combobox')).toBeDisabled();
+      await expect(vic.getByRole('button', { name: 'Remove Vic Validator' })).toBeDisabled();
+      await expect(cara.getByRole('combobox')).toBeDisabled();
+      await expect(cara.getByRole('button', { name: 'Remove Cara Contributor' })).toBeDisabled();
+
+      // Cara's change ends first: her row is free once the list has reloaded, and Vic's stays busy.
+      caraSave.open();
+      await expect.poll(() => api.rolesLoads).toBe(3);
+      await expect(cara.getByRole('combobox')).toBeEnabled();
+      await expect(cara.getByRole('combobox')).toHaveAccessibleName('Change role for Cara Contributor: Validator');
+      await expect(cara.getByRole('button', { name: 'Remove Cara Contributor' })).toBeEnabled();
+      await expect(vic.getByRole('combobox')).toBeDisabled();
+      await expect(vic.getByRole('button', { name: 'Remove Vic Validator' })).toBeDisabled();
+
+      vicRemoval.open();
+      await expect(vic).toHaveCount(0);
+      await expect(contributorsCard(page).getByRole('heading', { level: 2 })).toHaveText('Contributors (2)');
+      await expect(cara.getByRole('combobox')).toBeEnabled();
+    });
+  });
+
   test.describe('when the contributor list can\'t be loaded', () => {
     const LOAD_ERROR = 'Contributors couldn\'t be loaded. Refresh the page to try again.';
 

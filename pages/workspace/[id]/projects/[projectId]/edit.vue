@@ -70,7 +70,7 @@
               <button
                 class="btn btn-link project-edit-cancel"
                 type="button"
-                :disabled="saving || mutatingMemberId !== null"
+                :disabled="saving || mutatingMemberIds.length > 0"
                 @click="handleCancel"
               >
                 Cancel
@@ -277,18 +277,18 @@
                         :model-value="getSearchResultRole(user.authUid)"
                         :options="memberRoleOptions"
                         :aria-label="`Select role for ${user.displayName}`"
-                        :disabled="mutatingMemberId === user.authUid"
+                        :disabled="mutatingMemberIds.includes(user.authUid)"
                         @update:model-value="updateSearchResultRole(user.authUid, $event)"
                       />
 
                       <button
                         class="btn project-edit-search-add"
                         type="button"
-                        :disabled="mutatingMemberId === user.authUid"
+                        :disabled="mutatingMemberIds.includes(user.authUid)"
                         @click="addMember(user)"
                       >
                         <app-spinner
-                          v-if="mutatingMemberId === user.authUid"
+                          v-if="mutatingMemberIds.includes(user.authUid)"
                           size="sm"
                         />
                         <template v-else>
@@ -337,19 +337,19 @@
                       :model-value="member.role"
                       :options="memberRoleOptions"
                       :aria-label="`Change role for ${member.name}`"
-                      :disabled="mutatingMemberId === member.id"
+                      :disabled="mutatingMemberIds.includes(member.id)"
                       @update:model-value="updateMemberRole(member, $event)"
                     />
 
                     <button
                       class="btn project-edit-member-remove"
                       type="button"
-                      :disabled="isMemberRemovalLocked(member) || mutatingMemberId === member.id"
+                      :disabled="isMemberRemovalLocked(member) || mutatingMemberIds.includes(member.id)"
                       :aria-label="`Remove ${member.name}`"
                       @click="removeMember(member)"
                     >
                       <app-spinner
-                        v-if="mutatingMemberId === member.id"
+                        v-if="mutatingMemberIds.includes(member.id)"
                         size="sm"
                       />
                       <app-icon
@@ -636,7 +636,7 @@ const {
   memberSearchLoading,
   memberSearchQuery,
   memberSearchResults,
-  mutatingMemberId,
+  mutatingMemberIds,
   removeMember,
   updateMemberRole,
   updateSearchResultRole,
@@ -797,7 +797,7 @@ async function openSection(sectionId: ProjectEditSectionId) {
 }
 
 async function handleCancel() {
-  if (mutatingMemberId.value !== null) {
+  if (mutatingMemberIds.value.length > 0) {
     return;
   }
 

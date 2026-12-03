@@ -6,6 +6,7 @@
   @test e2e: adding someone as Validator or Contributor posts { user_id, role } to .../roles; the dialog stays open while that saves, with a spinner on Add, Add, Cancel and its close button disabled, and neither Escape nor a click outside closing it, then closes, and the reloaded list shows them; a failed add keeps the dialog open with the person and role still chosen and shows an error toast with the API's message; if the add is saved but the list can't be reloaded, the dialog still closes, a warning says "Contributor added, but the list could not be refreshed.", and the list shows them anyway with their new role (so reopening the dialog shows them "Already added")
   @test e2e: changing someone's role in their row shows it at once and sends PUT .../roles/<userId> { role }; if the API refuses, the row goes back to the old role and an error toast shows the API's message
   @test e2e: Remove asks "Remove <name> from this project?"; Remove sends DELETE .../roles/<userId> and drops them from the list, Cancel changes nothing, and a failure shows an error toast and keeps them
+  @test e2e: while one person's role change or removal saves, another person can be changed or removed too; each row's role select and Remove stay disabled until that person's own change ends (a role change, once the list has reloaded after it), whichever ends first
   @test e2e: if the project's contributor list can't be loaded, the Contributors tab says "Contributors couldn't be loaded. Refresh the page to try again." where the list would be, with no count and no Add Contributor, and the Contributions tab says the same in place of its counts; when the reload as the page opens succeeds, the list shows
   @test unit: the heading counts every contributor, whatever the search or Role filter ("Contributors (3)"); each row shows an avatar initial (first letter of the trimmed name, uppercased, "?" when blank), the name and "<Role> access" ("Lead access", "Validator access", "Contributor access")
   @test unit: rows are sorted by updatedAt, newest first, with missing or invalid dates last; ties are ordered by name A→Z
@@ -14,7 +15,7 @@
   @test unit: the lead's row shows a read-only "Lead" label with no role select and no Remove button; every other row has a role select whose name starts "Change role for <name>", offering only Validator and Contributor
   @test unit: picking a different role emits update-role { contributorId, role } and the select shows it at once; switching back to the row's saved role before the page updates the list emits nothing more
   @test unit: when the contributors prop changes, each role select shows that prop's role again (e.g. the page puts the old role back after a failed save)
-  @test unit: Remove ("Remove <name>") emits remove-contributor with that contributor; while updatingContributorId is a row's id, that row's role select and Remove are disabled and other rows stay enabled
+  @test unit: Remove ("Remove <name>") emits remove-contributor with that contributor; while updatingContributorIds lists a row's id, that row's role select and Remove are disabled and other rows stay enabled; several rows can be busy at once, each until its id leaves the list
   @test unit: without canManage there is no Add Contributor button and no Remove buttons, and every role select is disabled
   @test unit: 10 rows per page by default; Rows per page offers 10, 20 or 50 and shows that many; the footer reads "<first>-<last> of <total>" (23 contributors: page 2 → "11-20 of 23", page 3 → "21-23 of 23"); changing the search, Role filter or rows per page returns to page 1
   @test unit: Previous is disabled on page 1 and Next on the last page; Next and Previous move one page and page buttons go to their page, with the current one marked aria-current="page"; past 7 pages the buttons collapse with an ellipsis (80 contributors, page 1 → 1 2 3 4 5 6 ... 8)
@@ -107,7 +108,7 @@
           v-for="contributor in paginatedContributors"
           :key="contributor.id"
           class="project-detail-contributors-item"
-          :class="{ 'project-detail-contributors-item-updating': props.updatingContributorId === contributor.id }"
+          :class="{ 'project-detail-contributors-item-updating': isUpdating(contributor) }"
         >
           <div class="project-detail-contributors-person-wrap">
             <div
@@ -136,7 +137,7 @@
                 :id="`project-detail-contributor-role-${contributor.id}`"
                 :model-value="localRoles[contributor.id] ?? contributor.role"
                 :aria-label="`Change role for ${contributor.name}`"
-                :disabled="!props.canManage || props.updatingContributorId === contributor.id"
+                :disabled="!props.canManage || isUpdating(contributor)"
                 :options="rowRoleOptions"
                 @update:model-value="handleRoleSelectUpdate(contributor, $event)"
               />
@@ -145,7 +146,7 @@
                 v-if="props.canManage && contributor.role !== 'lead'"
                 class="btn btn-outline-danger project-detail-contributors-delete"
                 type="button"
-                :disabled="props.updatingContributorId === contributor.id"
+                :disabled="isUpdating(contributor)"
                 :aria-label="`Remove ${contributor.name}`"
                 @click="emit('remove-contributor', contributor)"
               >
@@ -281,7 +282,8 @@ interface Props {
   contributors: WorkspaceProjectContributor[];
   /** The contributor list couldn't be loaded, so `contributors` is not the project's team. */
   loadFailed?: boolean;
-  updatingContributorId?: string | null;
+  /** The contributors whose role change or removal is saving; each row stays disabled until its own ends. */
+  updatingContributorIds?: string[];
 }
 
 const props = defineProps<Props>();
@@ -409,6 +411,10 @@ function getSafeTime(date: Date | null | undefined) {
 
   const time = date.getTime();
   return Number.isNaN(time) ? 0 : time;
+}
+
+function isUpdating(contributor: WorkspaceProjectContributor) {
+  return props.updatingContributorIds?.includes(contributor.id) ?? false;
 }
 
 function handleRoleChange(contributor: WorkspaceProjectContributor, role: WorkspaceProjectContributorRole) {

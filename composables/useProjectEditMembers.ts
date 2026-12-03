@@ -1,6 +1,6 @@
 // Test outline → generated in test/unit/composables/useProjectEditMembers.test.ts and test/e2e/project-edit.spec.ts
 // @test e2e: on the Edit Project page's Team Members section, a failed user search shows an error toast with the API's message, and the results don't say "No users match your search."
-// @test e2e: while one member's role change is still saving, the lead can add someone else; if that role change then fails, the member's old role comes back and the person added meanwhile stays listed
+// @test e2e: while one member's role change is still saving, the lead can add someone else; that member's role select and Remove, and the page's Cancel, stay disabled until their own change ends, even once the person added meanwhile is done (whose controls come back then); if that role change then fails, the member's old role comes back and the person added meanwhile stays listed
 // @test unit: editableMembers starts as the initial contributors with an empty e-mail; on mount the project group's users are loaded and matching members take their e-mail and display name; if that load fails, members keep the API's names and no error shows
 // @test unit: leadMemberCount counts lead members; isMemberRemovalLocked is true only for a lead; memberRoleOptions (PROJECT_MEMBER_ROLE_OPTIONS) is Validator and Contributor, with no Lead
 // @test unit: a non-blank memberSearchQuery sets memberSearchLoading at once and, 250 ms after the last change, sends one search of the project group's users with the trimmed text; results leave out current members, found users fill in matching members' e-mails and names, and loading ends
@@ -12,7 +12,7 @@
 // @test unit: removeMember asks first ("Remove Contributor", "Remove <name> from this project?", a danger-styled Remove and Cancel); Cancel sends nothing; Remove DELETEs the role, drops the member and reloads; a lead is never removed: it toasts "At least one lead must remain on the project." without asking
 // @test unit: a failed add, role change or removal toasts the API's message, else "Failed to add contributor" / "Failed to update contributor role" / "Failed to remove contributor", and leaves the members as they were; a failed add also keeps the search query and results
 // @test unit: if the reload after a saved add, role change or removal fails, the change stays and a warning toast says "Contributor added, but the team list could not be refreshed." / "Contributor role updated, but the team list could not be refreshed." / "Contributor removed, but the team list could not be refreshed."
-// @test unit: mutatingMemberId is the user's id while their add, role change or removal is in flight, and null again once it ends, whether it succeeded or failed
+// @test unit: mutatingMemberIds lists the user's id while their add, role change or removal is in flight, and drops it once that ends, whether it succeeded or failed; when several people are changed at once, each stays listed until their own change ends
 
 import { toast } from 'vue3-toastify';
 
@@ -54,7 +54,9 @@ export function useProjectEditMembers(options: {
   const memberSearchQuery = ref('');
   const memberSearchResults = ref<ProjectWizardWorkspaceUser[]>([]);
   const searchResultRoles = ref<Record<string, WorkspaceProjectContributorRole>>({});
-  const mutatingMemberId = ref<string | null>(null);
+  // The users whose add, role change or removal is in flight, each listed until their own change
+  // ends, so one change ending doesn't free another person's controls while theirs still saves.
+  const mutatingMemberIds = ref<string[]>([]);
   const editableMembers = ref<EditableProjectMember[]>([]);
   let memberSearchDebounce: ReturnType<typeof setTimeout> | undefined;
   let memberSearchRequestId = 0;
@@ -170,6 +172,11 @@ export function useProjectEditMembers(options: {
     }
   }
 
+  function setMemberMutating(userId: string, mutating: boolean) {
+    const others = mutatingMemberIds.value.filter(id => id !== userId);
+    mutatingMemberIds.value = mutating ? [...others, userId] : others;
+  }
+
   function getSearchResultRole(userId: string): WorkspaceProjectContributorRole {
     return searchResultRoles.value[userId] ?? 'contributor';
   }
@@ -183,7 +190,7 @@ export function useProjectEditMembers(options: {
     if (selectedMemberIds.value.has(user.authUid)) return;
     const role = getSearchResultRole(user.authUid);
     if (!isAssignableProjectRole(role)) return;
-    mutatingMemberId.value = user.authUid;
+    setMemberMutating(user.authUid, true);
     try {
       await workspaceProjectsClient.addWorkspaceProjectRole(options.workspaceId, options.projectId, {
         role,
@@ -192,7 +199,7 @@ export function useProjectEditMembers(options: {
     }
     catch (error) {
       toast.error(await resolveHttpErrorMessage(error, 'Failed to add contributor'));
-      mutatingMemberId.value = null;
+      setMemberMutating(user.authUid, false);
       return;
     }
 
@@ -210,7 +217,7 @@ export function useProjectEditMembers(options: {
     await refreshAfterPersistedMutation(
       'Contributor added, but the team list could not be refreshed.',
     );
-    mutatingMemberId.value = null;
+    setMemberMutating(user.authUid, false);
   }
 
   async function persistMemberRole(member: EditableProjectMember, nextRole: WorkspaceProjectContributorRole) {
@@ -239,7 +246,7 @@ export function useProjectEditMembers(options: {
     editableMembers.value = editableMembers.value.map(candidate =>
       candidate.id === member.id ? { ...candidate, role: nextRole } : candidate,
     );
-    mutatingMemberId.value = member.id;
+    setMemberMutating(member.id, true);
     const persisted = await persistMemberRole(member, nextRole);
 
     if (!persisted) {
@@ -247,14 +254,14 @@ export function useProjectEditMembers(options: {
       editableMembers.value = editableMembers.value.map(candidate =>
         candidate.id === member.id ? { ...candidate, role: member.role } : candidate
       );
-      mutatingMemberId.value = null;
+      setMemberMutating(member.id, false);
       return;
     }
 
     await refreshAfterPersistedMutation(
       'Contributor role updated, but the team list could not be refreshed.',
     );
-    mutatingMemberId.value = null;
+    setMemberMutating(member.id, false);
   }
 
   async function removeMember(member: EditableProjectMember) {
@@ -274,7 +281,7 @@ export function useProjectEditMembers(options: {
     }).show();
     if (!value?.ok) return;
 
-    mutatingMemberId.value = member.id;
+    setMemberMutating(member.id, true);
     try {
       await workspaceProjectsClient.deleteWorkspaceProjectRole(
         options.workspaceId,
@@ -284,7 +291,7 @@ export function useProjectEditMembers(options: {
     }
     catch (error) {
       toast.error(await resolveHttpErrorMessage(error, 'Failed to remove contributor'));
-      mutatingMemberId.value = null;
+      setMemberMutating(member.id, false);
       return;
     }
 
@@ -292,7 +299,7 @@ export function useProjectEditMembers(options: {
     await refreshAfterPersistedMutation(
       'Contributor removed, but the team list could not be refreshed.',
     );
-    mutatingMemberId.value = null;
+    setMemberMutating(member.id, false);
   }
 
   function isMemberRemovalLocked(member: EditableProjectMember) {
@@ -310,7 +317,7 @@ export function useProjectEditMembers(options: {
     memberSearchLoading,
     memberSearchQuery,
     memberSearchResults,
-    mutatingMemberId,
+    mutatingMemberIds,
     removeMember,
     updateMemberRole,
     updateSearchResultRole,

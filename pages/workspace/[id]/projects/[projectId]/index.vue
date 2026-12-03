@@ -322,7 +322,7 @@
               :available-users-loading="projectGroupUsersLoading"
               :contributors="supplemental.contributors"
               :load-failed="projectContributorsLoadFailed"
-              :updating-contributor-id="mutatingContributorId"
+              :updating-contributor-ids="mutatingContributorIds"
               @add-contributor="handleAddContributor"
               @close-add-contributor="handleCloseAddContributorDialog"
               @open-add-contributor="handleOpenAddContributorDialog"
@@ -597,7 +597,9 @@ const projectGroupUserSearchQuery = ref('');
 // has loaded.
 const projectGroupUsersSearchText = ref<string | null>(null);
 const projectGroupUsersLoading = ref(false);
-const mutatingContributorId = ref<string | null>(null);
+// The contributors whose role change or removal is saving, each listed until their own change
+// ends, so one change ending doesn't free another person's row while theirs still saves.
+const mutatingContributorIds = ref<string[]>([]);
 const mutatingTaskNumber = ref<number | null>(null);
 const selectedTaskId = ref<string | null>(null);
 const selectedTask = computed(() =>
@@ -1007,6 +1009,11 @@ async function handleAddContributor(payload: {
   addingContributor.value = false;
 }
 
+function setContributorMutating(contributorId: string, mutating: boolean) {
+  const others = mutatingContributorIds.value.filter(id => id !== contributorId);
+  mutatingContributorIds.value = mutating ? [...others, contributorId] : others;
+}
+
 async function confirmRemoveContributor(contributor: WorkspaceProjectContributor) {
   if (!canManageContributors.value || contributor.role === 'lead') {
     return;
@@ -1026,7 +1033,7 @@ async function confirmRemoveContributor(contributor: WorkspaceProjectContributor
     return;
   }
 
-  mutatingContributorId.value = contributor.id;
+  setContributorMutating(contributor.id, true);
 
   try {
     await workspaceProjectsClient.deleteWorkspaceProjectRole(workspaceId, projectId, contributor.id);
@@ -1038,7 +1045,7 @@ async function confirmRemoveContributor(contributor: WorkspaceProjectContributor
     toast.error(await resolveHttpErrorMessage(error, 'Failed to remove contributor'));
   }
   finally {
-    mutatingContributorId.value = null;
+    setContributorMutating(contributor.id, false);
   }
 }
 
@@ -1078,7 +1085,7 @@ async function handleUpdateContributorRole(payload: {
     };
   });
 
-  mutatingContributorId.value = payload.contributorId;
+  setContributorMutating(payload.contributorId, true);
 
   try {
     await workspaceProjectsClient.updateWorkspaceProjectRole(
@@ -1100,7 +1107,7 @@ async function handleUpdateContributorRole(payload: {
         updatedAt: previousUpdatedAt,
       };
     });
-    mutatingContributorId.value = null;
+    setContributorMutating(payload.contributorId, false);
 
     toast.error(await resolveHttpErrorMessage(error, 'Failed to update contributor role'));
     return;
@@ -1114,7 +1121,7 @@ async function handleUpdateContributorRole(payload: {
     toast.warning('Role changed, but the contributor list could not be refreshed.');
   }
   finally {
-    mutatingContributorId.value = null;
+    setContributorMutating(payload.contributorId, false);
   }
 }
 
