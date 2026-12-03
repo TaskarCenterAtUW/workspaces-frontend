@@ -1,3 +1,32 @@
+<!--
+  Test outline → generated in test/unit/components/WorkspaceProjectDetailsProjectMap.test.ts and test/e2e/project-map.spec.ts
+  @test unit: on mount, creates the map inside the "Project tasks map" region, centred on [-122.3321, 47.6062] at zoom 9 with its controls bottom-right, and adds no sources, layers or lock markers until the map has loaded
+  @test unit: until the map has finished loading, a spinner shows and the map surface is hidden
+  @test unit: when the map can't be created (e.g. no WebGL2) or fails to load (reports an error before its style has loaded), shows "The map could not be loaded." in its place, with no legend
+  @test unit: an error once the map's style has loaded (e.g. a tile failing) doesn't stop the map loading, and one after it has loaded doesn't replace it
+  @test unit: the "Task legend" lists Ready for mapping (#fde9aa), Ready for validation (#a8d8f8), More mapping required (#f8be90) and Completed (#aae8cd) with those swatch colours, then Locked; it shows when there is an AOI, a task, or a task grid with features, and is hidden when there are none
+  @test unit: once loaded, adds GeoJSON sources for the AOI, its outline, the tasks and the task grid, and layers bottom to top: AOI fill, grid fill (polygons only), grid lines, task fill, task outline, dashed AOI outline, small-task outlines (smallTask cells only), so the grey grid lines never cover a task's outline
+  @test unit: each task is filled with its status's legend colour (Ready for mapping's when missing or unknown) at 0.45 opacity inside a 1.5px outline of a darker shade (#d0b24f, #5f98cc, #d08f57, #69b28d in legend order); the selected task fills at 0.9 inside a 4.5px #2f3661 outline
+  @test unit: every grid feature gets a 2px #6f7c99 line; grid cells marked smallTask are filled red (#e05b5b, 0.7 opacity) inside a 6px #d83b3b outline, or green (#69b28d) inside #347c5b when also smallTaskKept; other cells are pale yellow (#fde9aa) at 0.4
+  @test unit: the AOI source gets the AOI, and the outline source one MultiLineString of all its rings (every polygon's, for a MultiPolygon) minus rings under 2 positions, or no feature when none remain; with no AOI both get an empty FeatureCollection
+  @test unit: the AOI fill is 0.3 opaque while nothing covers it and 0.08 once a task with geometry or a grid feature is shown
+  @test unit: the task source gets one feature per task that has geometry, carrying its id, status and whether it is selected, with the selected task last so it draws on top; the grid source gets taskGrid, or an empty FeatureCollection when it is null
+  @test unit: once loaded, fits the view (64px padding, maxZoom 14) to the tasks, else the task grid (its polygon and line features; other geometry ignored), else the AOI, skipping non-numeric positions and treating data with no usable position as absent; with nothing to fit it eases to the default centre at zoom 9
+  @test unit: while the map container has zero width or height nothing is fitted; the first resize after load that gives it a size fits the data, and later resizes only resize the map, even when there was nothing to fit (no easing back to the default centre)
+  @test unit: after load, an AOI with a different outline, or tasks or a task grid whose outlines changed (one added, removed or moved), updates the sources and re-fits the view; values that arrive before the map loads are drawn once it does
+  @test unit: a reload that changes no outline (e.g. the task list refreshed after an unlock, or the same AOI fetched again) updates the sources but leaves the view where it was
+  @test unit: changing only selectedTaskId re-sends only the tasks, with the newly selected one last, and leaves the view where it was when that task is at least partly in view; a task entirely outside the view (e.g. picked from the Tasks list) is fitted into view on its own (64px padding, maxZoom 14), not with all the tasks
+  @test unit: clicking a task's fill or outline emits select-task with that feature's id, and a feature without a non-empty string id emits nothing; hovering a task shows the pointer cursor and leaving it resets the cursor
+  @test unit: each locked task with usable geometry gets a "Locked task #<number>" button marker at the centre of its bounding box, which emits select-task with the task's id when clicked; the markers are rebuilt only when the locked tasks change (a task that unlocks loses its marker, a newly locked one gains one), so a selection change or a reload with the same locks leaves them in place and a marker activated from the keyboard keeps focus
+  @test unit: focusSmallTask(task) fits the view to that task (96px padding, maxZoom 18), and does nothing before the map has been created or when the geometry has no coordinates
+  @test unit: unmounting removes the lock markers, stops observing resizes and removes the map, and nothing is drawn or fitted afterwards, even if the map loaded moments before; if it happens before the map has been created or has loaded, that map is removed and no observer, layers or markers are set up, without an error
+  @test e2e: on a project page with tasks, the map loads with the "Task legend", each saved task's status-coloured outline, and a "Locked task #<number>" button on each locked task
+  @test e2e: clicking a task's polygon on the map opens the "Selected task actions" bar for that task and highlights the task, leaving the view where it was
+  @test e2e: clicking a "Locked task #<number>" button opens the "Selected task actions" bar for that task
+  @test e2e: a "Locked task #<number>" button activated from the keyboard selects its task and keeps focus
+  @test e2e: picking a task from the Tasks list that is outside the map's view brings that task, not every task, into view
+  @test e2e: when the browser can't create the map (no WebGL2), "The map could not be loaded." shows in its place with no legend, and the Tasks list still selects tasks
+-->
 <template>
   <!--
     - Renders the Area of Interest (AOI) as a semi-transparent fill with a dashed outline.
@@ -11,9 +40,24 @@
     aria-label="Project tasks map"
   >
     <div
+      v-show="mapReady"
       ref="mapRef"
       class="project-detail-map"
     />
+    <div
+      v-show="!mapReady"
+      class="project-detail-map-notice"
+      aria-live="polite"
+    >
+      <loading-spinner v-if="!mapLoadFailed" />
+      <template v-else>
+        <app-icon
+          variant="error_outline"
+          size="48"
+        />
+        <div>The map could not be loaded.</div>
+      </template>
+    </div>
 
     <div
       v-if="showLegend"
@@ -97,6 +141,7 @@ import type {
   ProjectWizardGeneratedTaskFeatureCollection,
   ProjectWizardTaskPreviewFeatureCollection,
 } from '~/types/project-wizard';
+import type { MaplibreMapHandle } from '~/util/map-style';
 import { createMaplibreMap } from '~/util/map-style';
 
 interface Props {
@@ -150,14 +195,21 @@ const legendItems = [
 let maplibregl: typeof import('maplibre-gl') | null = null;
 let detailMap: import('maplibre-gl').Map | null = null;
 let lockedTaskMarkers: Marker[] = [];
+// The locked tasks the markers were built for, so they are rebuilt only when those change.
+let lockedTaskMarkersKey: string | null = null;
 let mapResizeObserver: ResizeObserver | null = null;
 const mapReady = ref(false);
+const mapLoadFailed = ref(false);
+let unmounted = false;
 let hasFittedInitialBounds = false;
+// The outlines the view was last fitted to; the view is fitted again only when they change.
+let fittedOutlines: string | null = null;
 
 const showLegend = computed(() =>
-  Boolean(props.aoi)
-  || props.tasks.length > 0
-  || Boolean(props.taskGrid?.features.length),
+  !mapLoadFailed.value
+  && (Boolean(props.aoi)
+    || props.tasks.length > 0
+    || Boolean(props.taskGrid?.features.length)),
 );
 
 const taskFeatureCollection = computed<FeatureCollection<Polygon>>(() => {
@@ -204,11 +256,12 @@ const lockedTaskMarkersData = computed(() =>
       return center
         ? {
             id: task.id,
+            taskNumber: task.taskNumber,
             center,
           }
         : null;
     })
-    .filter((item): item is { id: string; center: [number, number] } => item !== null),
+    .filter((item): item is { id: string; taskNumber: number; center: [number, number] } => item !== null),
 );
 
 /**
@@ -220,11 +273,28 @@ const lockedTaskMarkersData = computed(() =>
  *   4. Call ensureLayers() → bindInteractionHandlers() → syncSources() → fitMapToData().
  */
 onMounted(async () => {
-  if (!mapRef.value) {
+  const mapElement = mapRef.value;
+
+  if (!mapElement) {
     return;
   }
 
-  const handle = await createMaplibreMap(mapRef.value, { center: DEFAULT_CENTER, zoom: 9, controlPosition: 'bottom-right' });
+  let handle: MaplibreMapHandle;
+
+  try {
+    handle = await createMaplibreMap(mapElement, { center: DEFAULT_CENTER, zoom: 9, controlPosition: 'bottom-right' });
+  }
+  catch {
+    // maplibre-gl failed to load, or the browser can't create a map (e.g. no WebGL2).
+    mapLoadFailed.value = true;
+    return;
+  }
+
+  // The page was left while maplibre-gl was loading: drop the late map.
+  if (unmounted) {
+    handle.map.remove();
+    return;
+  }
 
   maplibregl = handle.maplibregl;
   detailMap = handle.map;
@@ -237,9 +307,23 @@ onMounted(async () => {
       fitMapToData();
     }
   });
-  mapResizeObserver.observe(mapRef.value);
+  mapResizeObserver.observe(mapElement);
 
-  await handle.ready;
+  try {
+    await whenLoaded(handle);
+  }
+  catch {
+    if (detailMap) {
+      mapLoadFailed.value = true;
+      destroyMap();
+    }
+    return;
+  }
+
+  // The page was left while the map was loading; onBeforeUnmount removed it.
+  if (!detailMap) {
+    return;
+  }
 
   detailMap.resize();
   ensureLayers();
@@ -256,7 +340,9 @@ onMounted(async () => {
 
 /**
  * When any of the key data props change (AOI, tasks, task grid), push the updated
- * FeatureCollections into the MapLibre sources and re-fit the viewport.
+ * FeatureCollections into the MapLibre sources. The viewport is re-fitted only when an
+ * outline changed: a reload with the same outlines (e.g. the task list after an unlock)
+ * keeps the user's pan and zoom.
  *
 **/
 watch(
@@ -264,21 +350,42 @@ watch(
     () => props.aoi,
     () => props.tasks,
     () => props.taskGrid,
-    () => taskFeatureCollection.value,
     () => mapReady.value,
   ],
   () => {
-    // Whenever props change, reset the fit flag so we attempt to fit the new data
-    hasFittedInitialBounds = false;
-
     if (!mapReady.value) {
       return;
     }
 
     syncSources();
-    fitMapToData();
+
+    const outlines = getDataOutlines();
+
+    if (outlines !== fittedOutlines) {
+      fittedOutlines = outlines;
+      // Reset the fit flag so the new data is fitted, now or on the first resize that sizes the map.
+      hasFittedInitialBounds = false;
+      fitMapToData();
+    }
   },
   { deep: true },
+);
+
+/**
+ * Selecting a task re-sends only the tasks, so the selected one is highlighted and drawn on top,
+ * and leaves the camera where it is. A task entirely outside the view (a pick from the Tasks list)
+ * is brought into view on its own.
+ */
+watch(
+  () => props.selectedTaskId,
+  () => {
+    if (!mapReady.value || !detailMap) {
+      return;
+    }
+
+    (detailMap.getSource(TASK_SOURCE_ID) as GeoJSONSource | undefined)?.setData(taskFeatureCollection.value);
+    showSelectedTask();
+  },
 );
 
 /**
@@ -286,17 +393,59 @@ watch(
  * Failing to call `.remove()` leaks WebGL contexts and event listeners.
  */
 onBeforeUnmount(() => {
+  unmounted = true;
+  destroyMap();
+});
+
+function destroyMap() {
   clearLockedTaskMarkers();
   mapResizeObserver?.disconnect();
   mapResizeObserver = null;
   detailMap?.remove();
   detailMap = null;
-});
+}
+
+/**
+ * Resolves once the map has loaded. Rejects if it reports an error before its
+ * style has loaded (e.g. the style can't be fetched), as it then never loads;
+ * a later error, such as a tile failing, doesn't stop it loading.
+ */
+function whenLoaded(handle: MaplibreMapHandle): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let styleLoaded = false;
+    const onError = (event: { error: unknown }) => {
+      if (!styleLoaded) {
+        reject(event.error);
+      }
+    };
+
+    handle.map.once('style.load', () => {
+      styleLoaded = true;
+    });
+    handle.map.on('error', onError);
+    void handle.ready.then(() => {
+      handle.map.off('error', onError);
+      resolve();
+    });
+  });
+}
+
+/**
+ * The outlines the view is fitted to: the AOI's, the tasks' and the task grid's geometry.
+ * Compared by value, because a reload brings new objects even when nothing moved.
+ */
+function getDataOutlines(): string {
+  return JSON.stringify([
+    props.aoi?.geometry ?? null,
+    props.tasks.map(task => task.geometry ?? null),
+    props.taskGrid?.features.map(feature => feature.geometry) ?? null,
+  ]);
+}
 
 /**
  *
  * Layer order (painter's algorithm — later layers paint over earlier ones):
- *   aoiFill → taskGridFill → taskGridLine → taskFill → taskLine → aoiLine
+ *   aoiFill → taskGridFill → taskGridLine → taskFill → taskLine → aoiLine → smallTaskGridLine
  */
 function ensureLayers() {
   if (!detailMap || detailMap.getSource(AOI_SOURCE_ID)) {
@@ -436,11 +585,13 @@ function ensureLayers() {
     },
   };
 
+  // The page also passes saved tasks as the task grid: its grey lines go under the tasks,
+  // so they don't cover the status-coloured and selected outlines.
   detailMap.addLayer(aoiFillLayer);
   detailMap.addLayer(taskGridFillLayer);
+  detailMap.addLayer(taskGridLineLayer);
   detailMap.addLayer(taskFillLayer);
   detailMap.addLayer(taskLineLayer);
-  detailMap.addLayer(taskGridLineLayer);
   detailMap.addLayer(aoiLineLayer);
   detailMap.addLayer(smallTaskGridLineLayer);
 }
@@ -511,6 +662,8 @@ function fitMapToData() {
       duration: 400,
       essential: true,
     });
+    // Fitted too: later resizes keep the user's view rather than easing back here.
+    hasFittedInitialBounds = true;
     return;
   }
 
@@ -522,6 +675,23 @@ function fitMapToData() {
   });
 
   hasFittedInitialBounds = true;
+}
+
+/** Fits the view to the selected task when it is entirely outside the view, e.g. picked from the Tasks list. */
+function showSelectedTask() {
+  const task = props.tasks.find(item => item.id === props.selectedTaskId);
+  const bounds = task?.geometry ? getFeatureBounds(task.geometry) : null;
+
+  if (!detailMap || !bounds || detailMap.getBounds().intersects(bounds)) {
+    return;
+  }
+
+  detailMap.fitBounds(bounds, {
+    padding: resolvePadding(),
+    duration: 500,
+    maxZoom: 14,
+    essential: true,
+  });
 }
 
 function focusSmallTask(task: ProjectWizardGeneratedTaskFeature) {
@@ -778,9 +948,10 @@ function handleTaskClick(event: MapLayerMouseEvent) {
 }
 
 /**
- * Re-create all lock-icon markers from scratch on every data update.
+ * Re-create all lock-icon markers from scratch whenever the locked task set changes.
  * MapLibre Markers are DOM elements and can't be updated in-place efficiently,
- * so we remove all old ones and add new ones whenever the locked task set changes.
+ * so we remove all old ones and add new ones. Other updates, such as a selection or a
+ * reload with the same locks, leave them in place, so a focused marker keeps focus.
  * The marker is a `<button>` (not a `<div>`) so it's keyboard-accessible and announces
  * its purpose to screen readers via `aria-label`.
  */
@@ -789,13 +960,20 @@ function syncLockedTaskMarkers() {
     return;
   }
 
-  clearLockedTaskMarkers();
+  const markersKey = JSON.stringify(lockedTaskMarkersData.value);
 
-  lockedTaskMarkers = lockedTaskMarkersData.value.map(({ id, center }) => {
+  if (markersKey === lockedTaskMarkersKey) {
+    return;
+  }
+
+  clearLockedTaskMarkers();
+  lockedTaskMarkersKey = markersKey;
+
+  lockedTaskMarkers = lockedTaskMarkersData.value.map(({ id, taskNumber, center }) => {
     const element = document.createElement('button');
     element.type = 'button';
     element.className = 'project-detail-map-lock-marker';
-    element.setAttribute('aria-label', 'Locked task');
+    element.setAttribute('aria-label', `Locked task #${taskNumber}`);
     element.innerHTML = '<i class="material-icons md-16 md-lock" aria-hidden="true"></i>';
     element.addEventListener('click', () => emit('select-task', id));
 
@@ -815,6 +993,7 @@ function clearLockedTaskMarkers() {
   }
 
   lockedTaskMarkers = [];
+  lockedTaskMarkersKey = null;
 }
 </script>
 
@@ -829,9 +1008,19 @@ function clearLockedTaskMarkers() {
   overflow: hidden;
 }
 
-.project-detail-map {
+.project-detail-map,
+.project-detail-map-notice {
   width: 100%;
   height: 100%;
+}
+
+.project-detail-map-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: $gray-600;
+  text-align: center;
 }
 
 .project-detail-map-overlay {
