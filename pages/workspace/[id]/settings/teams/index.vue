@@ -2,6 +2,7 @@
 // @test e2e: only users with POC or team lead permissions should be able to access this page
 // @test e2e: there should be two primary features: 1) a way to edit the team, including it's name and members, and a way to delete the team;
 //            and 2) a way to show a QR code to participants to join the team.
+// @test e2e: a team with a linked campaign shows a "Campaign: {code}" badge, which appears as soon as a POC links one in Team Settings
 // @test e2e: validate that all the API calls used on this page match the Swagger spec (https://api.workspaces-stage.sidewalks.washington.edu/openapi.json)
 
 <template>
@@ -73,7 +74,6 @@
     <teams-join-dialog
       ref="joinDialog"
       :team="selectedTeam"
-      @updated="onCampaignChanged"
     />
   </div>
 </template>
@@ -86,7 +86,7 @@ import { workspacesClient } from '~/services/index';
 import type TeamsJoinDialog from '~/components/teams/JoinDialog.vue';
 import type TeamsMembersDialog from '~/components/teams/MembersDialog.vue';
 import type TeamsSettingsDialog from '~/components/teams/SettingsDialog.vue';
-import type { WorkspaceTeam, WorkspaceTeamCampaign } from '~/types/workspaces';
+import type { WorkspaceTeam } from '~/types/workspaces';
 
 const { isLead } = useWorkspaceRole();
 const { create } = useModal();
@@ -131,15 +131,6 @@ async function openJoinDialog(team: WorkspaceTeam) {
 
 async function onSaved() {
   await refresh();
-}
-
-// Keep the list's copy in step without reloading, so the open dialog keeps
-// its team.
-function onCampaignChanged(teamId: number, campaign: WorkspaceTeamCampaign | null) {
-  const team = teams.value.find(t => t.id === teamId);
-  if (team) {
-    team.campaign = campaign;
-  }
 }
 
 async function remove(team: WorkspaceTeam) {
