@@ -72,6 +72,17 @@ function handleSsoLogin() {
     : '/dashboard'
   startTdeiSsoLogin(returnTo)
 }
+
+// Back from TDEI's login page can restore this page from the browser's
+// back-forward cache just as it was left, still "Redirecting...".
+function onPageShow(event: PageTransitionEvent) {
+  if (event.persisted) {
+    ssoPending.value = false;
+  }
+}
+
+onMounted(() => window.addEventListener('pageshow', onPageShow));
+onBeforeUnmount(() => window.removeEventListener('pageshow', onPageShow));
 </script>
 
 <style lang="scss" scoped>
