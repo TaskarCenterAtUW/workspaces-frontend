@@ -66,7 +66,7 @@ test('shows the username in the toolbar only when logged in', async ({ page }) =
 // --- from components/SigninForm.vue -----------------------------------------
 test.describe('signin form', () => {
   // @test e2e: an unauthenticated user starts TDEI SSO from the TDEI Login button
-  test('starts TDEI SSO from the TDEI Login button', async ({ page }) => {
+  test('starts TDEI SSO from the TDEI Login button', async ({ page, baseURL }) => {
     await page.route('**/tdei/sso-redirect**', route => route.abort());
     await page.goto('/signin');
 
@@ -80,7 +80,7 @@ test.describe('signin form', () => {
     const requestUrl = new URL((await ssoRequest).url());
     expect(requestUrl.pathname).toBe('/tdei/sso-redirect');
     expect(requestUrl.searchParams.get('redirect_uri'))
-      .toBe('http://localhost:3000/auth/callback');
+      .toBe(new URL('/auth/callback', baseURL).href);
   });
 
   // @test e2e: registration and password recovery link back to the configured TDEI Portal pages
