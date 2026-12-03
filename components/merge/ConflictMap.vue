@@ -1,3 +1,18 @@
+<!--
+  Test outline → generated in test/unit/components/MergeConflictMap.test.ts and test/e2e/merge-conflicts.spec.ts
+  @test unit: shows a legend over the map naming side A (red) and side B (blue)
+  @test unit: on mount, loads maplibre and creates a map in its container with the Bing imagery style and a zoom-only navigation control (no compass) at the top right, resizing it whenever the container resizes; on unmount, stops watching the container and removes the map
+  @test unit: if unmounted before maplibre finishes loading, creates no map
+  @test unit: when the map loads, adds a GeoJSON source per side ("conflict-a", "conflict-b"), each with a 3 px line layer for LineStrings and an 8 px white-ringed circle layer for Points, #dc3545 for A and #0d6efd for B, then draws the selected conflict
+  @test unit: a selection made, changed or cleared before the map loads is kept: the latest one is drawn on load, and nothing if it was cleared
+  @test unit: a node conflict draws A's and B's positions as points and fits the view to both (padding 80, max zoom 18); the first fit jumps without animating, later fits animate
+  @test unit: a way conflict draws each side's node list as a line, taking each node from the merged set (lookup), or from the ancestor (fallback) only when the merged set lacks it, as in a delete-versus-edit way conflict; without a fallback only the merged set is used
+  @test unit: a side whose way has a node in neither set, or fewer than two nodes, draws nothing rather than a line that skips the node
+  @test unit: a relation conflict draws its member nodes and member ways (ways resolved as above), skipping members found in neither set and member relations
+  @test unit: selecting another conflict replaces both sides' drawings and fits the view to it, except that a conflict with nothing drawable empties both sides and leaves the view where it was; clearing the selection empties both sides
+  @test unit: getLatLonZoom() returns undefined before the map exists, after unmount, and until a conflict has been fitted (conflicts with nothing drawable don't count), then the map's current { lat, lon, zoom }
+  @test e2e: after a merge with a conflict, "Inspect in Editor" then "Open Editor" opens workspace A's editor with a #map= hash centered between the conflict's A and B positions, and committing the merge opens the merged workspace's editor at that same view
+-->
 <template>
   <div
     ref="mapContainer"
