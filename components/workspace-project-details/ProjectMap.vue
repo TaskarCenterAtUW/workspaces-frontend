@@ -106,7 +106,7 @@
  * Interactive MapLibre GL map used on the project detail page.
  *
  * Layer stack (bottom to top):
- *   1. OSM raster tiles (base map)
+ *   1. Base map (OpenFreeMap's Positron vector style, util/map-style.ts)
  *   2. AOI fill (semi-transparent yellow)
  *   3. Task-grid fill + line (preview grid shown before tasks are saved)
  *   4. Task fill (real saved tasks, colour-coded by status)
