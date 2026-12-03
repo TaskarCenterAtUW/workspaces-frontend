@@ -10,6 +10,7 @@
       type="text"
       class="form-select"
       :disabled="props.disabled"
+      :required="props.required"
       placeholder="Search project groups..."
       @focus="onFocus"
       @click="onInputClick"
@@ -86,9 +87,10 @@ function persistCachedName(id: string, name: string) {
   } catch { /* silently fail */ }
 }
 
-const props = withDefaults(defineProps<{ id?: string; disabled?: boolean; options: TdeiProjectGroupItem[]; rememberSelection?: boolean }>(), {
+const props = withDefaults(defineProps<{ id?: string; disabled?: boolean; options: TdeiProjectGroupItem[]; rememberSelection?: boolean; required?: boolean }>(), {
   disabled: false,
   rememberSelection: false,
+  required: false,
 })
 
 const model = defineModel<string | null | undefined>({ required: true })

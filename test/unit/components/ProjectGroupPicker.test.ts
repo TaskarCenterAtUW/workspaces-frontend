@@ -109,4 +109,18 @@ describe('ProjectGroupPicker', () => {
     expect(wrapper.get('input').element.value).toBe('Puget Sound');
     wrapper.unmount();
   });
+
+  it('makes the input required when the page asks for it', async () => {
+    const options = [{ tdei_project_group_id: CURRENT_PROJECT_GROUP_ID, name: 'Current Project Group' }];
+    const required = await mountSuspended(ProjectGroupPicker, {
+      props: { modelValue: CURRENT_PROJECT_GROUP_ID, options, required: true }
+    });
+    expect((required.get('input').element as HTMLInputElement).required).toBe(true);
+    expect(required.get('.project-group-picker').attributes('required')).toBeUndefined();
+
+    const optional = await mountSuspended(ProjectGroupPicker, {
+      props: { modelValue: CURRENT_PROJECT_GROUP_ID, options }
+    });
+    expect((optional.get('input').element as HTMLInputElement).required).toBe(false);
+  });
 });
