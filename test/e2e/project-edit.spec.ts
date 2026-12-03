@@ -48,6 +48,33 @@ async function stubProjectEdit(page: import('@playwright/test').Page) {
 }
 
 test.describe('project edit', () => {
+  // @test e2e: the breadcrumb reads "Workspaces > {workspace title} > {project name}" (a name over 24 characters cut to 24 + "...");
+  //            "Workspaces" leads to the workspace list (/dashboard), as on the project page, the workspace title to
+  //            /workspace/{id}/projects and the project name to the project page
+  test('the breadcrumb\'s "Workspaces" leads to the workspace list', async ({ page }) => {
+    await stubProjectEdit(page);
+    // A name over 24 characters, which the breadcrumb cuts short.
+    await page.route('**/workspaces/1/tasking/projects/18', route =>
+      route.fulfill({ json: { ...project, name: 'Downtown Curb Ramps Audit 2026' } })
+    );
+    // An empty list keeps the dashboard on its empty state.
+    await page.route('**/workspaces/mine', route => route.fulfill({ json: [] }));
+
+    await page.goto('/workspace/1/projects/18/edit');
+
+    const crumbs = page.getByRole('navigation', { name: 'Breadcrumb' });
+    await expect(crumbs).toHaveText(/^\s*Workspaces\s*>\s*Seattle Sidewalks\s*>\s*Downtown Curb Ramps Audi\.\.\.\s*$/);
+    await expect(crumbs.getByRole('link', { name: 'Seattle Sidewalks' })).toHaveAttribute('href', '/workspace/1/projects');
+    await expect(crumbs.getByRole('link', { name: 'Downtown Curb Ramps Audi...' })).toHaveAttribute('href', '/workspace/1/projects/18');
+    const workspaces = crumbs.getByRole('link', { name: 'Workspaces' });
+    await expect(workspaces).toHaveAttribute('href', '/dashboard');
+
+    await workspaces.click();
+
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await expect(page.getByRole('heading', { name: 'No workspaces yet' })).toBeVisible();
+  });
+
   // The API rejects a description/instructions over 10000 characters. The error must appear on the
   // field that is too long, not on whichever section the user happens to be viewing when saving.
   test('flags an over-long Instructions field on its own tab, not on Project details', async ({ page }) => {
