@@ -1,7 +1,7 @@
 <!--
   Test outline → generated in test/unit/components/ProjectGroupPicker.test.ts
-  @test unit: the selected group's name is in the input as soon as it mounts; with no selection, or one not among the options, it selects the first option (emitting update:modelValue) and shows its name, also when the options change later; with an empty options list it selects nothing and the empty input shows "Search project groups..."
-  @test unit: when the parent changes the selection while the list is closed, the input shows the new group's name; while the list is open, the typed text stays until the list closes
+  @test unit: the selected group's name is in the input as soon as it mounts; with no selection, or one not among the options, it selects the first option (emitting update:modelValue) and shows its name: on mount, when the options change, and when the parent sets no group or one that isn't among them (rather than showing that group's saved name or a blank); with an empty options list it selects nothing and the empty input shows "Search project groups..."
+  @test unit: when the parent changes the selection while the list is closed, the input shows the new group's name, or the first option's if the new group isn't among the options; while the list is open, the selection still changes (to the first option for a group not among them), but the typed text stays until the list closes
   @test unit: focusing the input opens the list and selects the input's text; clicking the input while the list is closed (e.g. after Escape or a pick) reopens it; the list shows every option, the selected one in bold, under "Showing all N project groups" ("1 project group" for one)
   @test unit: typing opens the list if it was closed and filters the options by name, ignoring case and surrounding spaces, and the header counts the matches; the selected group's own name or an empty input lists them all again; no match shows "No project groups found."
   @test unit: clicking an option emits update:modelValue with its id, closes the list and shows its name in the input, also when the picker sits inside a <label> (as on the merge page)
@@ -192,16 +192,6 @@ function syncDisplayName(): void {
   selectedGroupName.value = '';
 }
 
-watch(
-  model,
-  () => {
-    if (!isOpen.value) {
-      syncDisplayName();
-    }
-  },
-  { immediate: true }
-);
-
 const selectGroup = (id: string) => {
   model.value = id
   closeDropdown()
@@ -280,21 +270,21 @@ const onFocusOut = (e: FocusEvent) => {
   }
 }
 
+// While there are options, one of them is selected: with none selected, or a
+// group that isn't among them (on mount, when the options change, or when the
+// page sets one), the first. Its name shows once the page takes the update.
 watch(
-  () => props.options,
-  (groups) => {
-    if (groups.length > 0) {
-      const pgId = model.value as string | undefined
-      if (!pgId || !groups.some(pg => pg.tdei_project_group_id === pgId)) {
-        model.value = groups[0]?.tdei_project_group_id
-      }
-      if (!isOpen.value) {
-        syncDisplayName()
-      }
+  [model, () => props.options],
+  ([pgId, groups]) => {
+    if (groups.length > 0 && !groups.some(pg => pg.tdei_project_group_id === pgId)) {
+      model.value = groups[0]!.tdei_project_group_id;
+    }
+    if (!isOpen.value) {
+      syncDisplayName();
     }
   },
   { immediate: true }
-)
+);
 </script>
 
 <style lang="scss" scoped>

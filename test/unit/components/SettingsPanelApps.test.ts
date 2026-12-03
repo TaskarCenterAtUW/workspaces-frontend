@@ -626,6 +626,77 @@ describe('SettingsPanelApps', () => {
       expect(element(wrapper, PUBLISH).checked).toBe(false);
       expect(element(wrapper, PUBLISH).disabled).toBe(false);
     });
+
+    it('gives the server\'s reason when it rejects the quest definition', async () => {
+      const requests = serveApi({
+        type: 'JSON',
+        definition: VALID_DEFINITION,
+        questPatch: () => HttpResponse.json(
+          { detail: 'The quest definition has no quests' },
+          { status: 400, statusText: 'Bad Request' }
+        )
+      });
+      const wrapper = await mountPanel();
+
+      await save(wrapper);
+
+      expect(patches(requests).map(({ request }) => request)).toEqual(['PATCH quest settings']);
+      expect(toast.error).toHaveBeenCalledWith('Nothing was saved: The quest definition has no quests');
+      expect(element(wrapper, JSON_FIELD).value).toBe(VALID_DEFINITION);
+    });
+
+    it('gives the server\'s reasons when Publish and conflict handling fail after the quest settings', async () => {
+      serveApi({
+        type: 'JSON',
+        definition: VALID_DEFINITION,
+        workspacePatch: () => HttpResponse.json({
+          detail: [
+            { loc: ['body', 'externalAppAccess'], msg: 'Input should be 0, 1 or 2', type: 'enum' },
+            { loc: ['body', 'overrideConflicts'], msg: 'Input should be a valid boolean', type: 'bool_type' }
+          ]
+        }, { status: 422, statusText: 'Unprocessable Entity' })
+      });
+      const wrapper = await mountPanel();
+
+      await save(wrapper);
+
+      expect(toast.error).toHaveBeenCalledWith(
+        'Quest definition saved, but Publish and conflict handling were not: '
+        + 'Input should be 0, 1 or 2 Input should be a valid boolean.'
+      );
+    });
+
+    it('adds no second period after a reason that ends a sentence', async () => {
+      serveApi({
+        workspacePatch: () => HttpResponse.json(
+          { detail: 'Only the workspace lead can change these settings.' },
+          { status: 403, statusText: 'Forbidden' }
+        )
+      });
+      const wrapper = await mountPanel();
+
+      await save(wrapper);
+
+      expect(toast.error).toHaveBeenCalledWith(
+        'Quest definition saved, but Publish and conflict handling were not: '
+        + 'Only the workspace lead can change these settings.'
+      );
+    });
+
+    it('gives the server\'s reason when Publish is off and its save fails', async () => {
+      serveApi({
+        workspacePatch: () => HttpResponse.json(
+          { message: 'Workspace is locked' },
+          { status: 409, statusText: 'Conflict' }
+        )
+      });
+      const wrapper = await mountPanel();
+      await setPublished(wrapper, false);
+
+      await save(wrapper);
+
+      expect(toast.error).toHaveBeenCalledWith('Nothing was saved: Workspace is locked');
+    });
   });
 
   describe('leaving the panel and coming back', () => {
@@ -698,6 +769,36 @@ describe('SettingsPanelApps', () => {
       expect(hasControl(wrapper, PUBLISH)).toBe(false);
       expect(hasControl(wrapper, RESOLVE)).toBe(false);
       expect(saveButton(wrapper)).toBeUndefined();
+      // The server gave no reason, so the notice stands alone.
+      expect(alert.findAll('p').map(paragraph => paragraph.text())).toEqual([LOAD_FAILED]);
+    });
+
+    it('gives the server\'s reason under the notice', async () => {
+      serveApi({
+        load: () => HttpResponse.json(
+          { detail: 'You are not a member of this workspace.' },
+          { status: 403, statusText: 'Forbidden' }
+        )
+      });
+      const wrapper = await mountPanel();
+
+      const alert = wrapper.find('[role="alert"]');
+      expect(alert.findAll('p').map(paragraph => paragraph.text())).toEqual([
+        LOAD_FAILED,
+        'You are not a member of this workspace.'
+      ]);
+      expect(alert.find('button').text()).toBe('Try again');
+      expect(saveButton(wrapper)).toBeUndefined();
+    });
+
+    it('gives the error under the notice when the request gets no answer', async () => {
+      serveApi({ load: () => HttpResponse.error() });
+      const wrapper = await mountPanel();
+
+      expect(wrapper.find('[role="alert"]').findAll('p').map(paragraph => paragraph.text())).toEqual([
+        LOAD_FAILED,
+        'Failed to fetch'
+      ]);
     });
 
     it('loads and shows the settings on "Try again"', async () => {

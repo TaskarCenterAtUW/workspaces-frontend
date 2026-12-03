@@ -209,7 +209,7 @@ const isLead = computed(() => workspace.role === 'lead');
 
 const merger = workspaceMergerFactory.getThreeWayMerger(workspace);
 
-const [workspaces, { items: myProjectGroups }] = await Promise.all([
+const [workspaces, myProjectGroups] = await Promise.all([
   merger.getMergeTargets(),
   tdeiUserClient.getMyProjectGroups(1, '', 10000)
 ]);

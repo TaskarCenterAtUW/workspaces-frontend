@@ -255,7 +255,7 @@ const exporter = new TdeiExporter(tdeiClient, osmClient, context);
 const route = useRoute();
 const workspaceId = Number(route.params.id);
 
-const [workspaceData, { items: myProjectGroups }] = await Promise.all([
+const [workspaceData, myProjectGroups] = await Promise.all([
   loadWorkspace(workspaceId),
   tdeiUserClient.getMyProjectGroups(1, '', 10000),
 ]);

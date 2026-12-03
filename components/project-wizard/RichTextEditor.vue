@@ -3,14 +3,16 @@
   @test unit: renders a toolbar named "Instruction formatting" with type="button" buttons labelled Bold, Italic, Link, Bullet list, Numbered list, Image, Table and Quote, in that order, above an editable text area holding the v-model HTML (an empty paragraph for ''); mounting emits no update:modelValue
   @test unit: assistive technology sees the text area as a multi-line text box (role="textbox", aria-multiline="true") named by the aria-label its parent passes, e.g. aria-label="Instructions"
   @test e2e: the instructions text box is named for its heading: "Instructions" on the wizard's Settings step, "Detailed Task Instructions" on the project edit page
-  @test unit: typing emits update:modelValue with the editor's HTML (e.g. "<p>Check curb ramps</p>"); deleting all the text emits '' rather than "<p></p>"
+  @test unit: typing emits update:modelValue with the editor's HTML (e.g. "<p>Check curb ramps</p>"); deleting all the text emits '' rather than "<p></p>", unless a table is left: a table counts as content even while its cells are empty, so one added to an empty editor is emitted as the editor's HTML
+  @test e2e: on the project edit page, a table added to empty instructions enables Save, and Save sends the table as the instructions
   @test unit: a parent that echoes each emitted value back doesn't reset the editor, so consecutive edits are kept; a different v-model value from the parent replaces the content without emitting, and '' empties it
-  @test unit: an address typed into the text becomes a link once a space follows it, with https:// added when it has no scheme (www.example.com links to https://www.example.com)
+  @test unit: an address typed into the text becomes a link once a space follows it, with https:// added when it has no scheme: www.example.com links to https://www.example.com, example.com/page to https://example.com/page, and example.com:8080/page, whose host and port aren't a scheme, to https://example.com:8080/page
+  @test unit: a link in the v-model HTML to another scheme, such as javascript:alert(1), javascript:1/alert(1) (not a host and port) or one behind a space, keeps its text but not the link
   @test unit: Bold, Italic, Bullet list, Numbered list and Quote toggle <strong>, <em>, <ul>, <ol> and <blockquote> on the selection and emit the new HTML; pressing a toolbar button doesn't take the selection away from the text (its mousedown is cancelled), and after a button's action focus is back in the text
   @test unit: Table inserts a 3×3 table whose first row is header cells; with the cursor in a table it does nothing, so no table goes inside a cell, while a second table can still go on the line the editor keeps below a table
   @test unit: Image prompts "Enter image URL" pre-filled with "https://" and inserts an <img> with the trimmed address; Cancel or a blank entry inserts nothing
   @test unit: Link prompts "Enter a URL", pre-filled with the address of the link at the cursor or else "https://"; a valid http(s) address, trimmed, links the selection (the whole link when editing one); Cancel changes nothing and a blank entry removes the link
-  @test unit: Link and Image accept only http(s) addresses: another scheme (javascript:, mailto:, ftp:) gets the alert "Only HTTP and HTTPS URLs are allowed." and an entry that can't be parsed, such as the untouched "https://", gets "Please enter a valid URL.", changing nothing; an address entered without a scheme, like www.example.com, is saved as https://www.example.com, as typed links are, not as a path inside this app
+  @test unit: Link and Image accept only http(s) addresses: another scheme (javascript:, mailto:, ftp:) gets the alert "Only HTTP and HTTPS URLs are allowed." and an entry that can't be parsed, such as the untouched "https://", gets "Please enter a valid URL.", changing nothing; an address entered without a scheme, like www.example.com, or example.com:8080/page whose host and port aren't a scheme, is saved with https:// added (https://www.example.com, https://example.com:8080/page), as typed links are, not as a path inside this app
   @test unit: the buttons for what is at the cursor (bold, italic, link, either list, image, table, quote) are highlighted, and the highlight follows the selection as it moves
   @test unit: each toolbar button reports that state to assistive technology with aria-pressed: "true" while highlighted, "false" otherwise
 -->
@@ -92,6 +94,12 @@ const ACTIVE_TOOL_NAMES: Partial<Record<RichTextToolId, string>> = {
 };
 // The scheme an address starts with, such as "https:" or "javascript:".
 const URL_SCHEME_PATTERN = /^[a-z][a-z\d+.-]*:/i;
+// A host and port, such as "example.com:8080", which looks like a scheme but starts an address
+// without one. The schemes in use have no dots, so "tel:5551234" keeps its scheme.
+const HOST_AND_PORT_PATTERN = /^[a-z\d-]+(?:\.[a-z\d-]+)+:\d+(?:[/?#]|$)/i;
+// An address without a scheme, such as example.com/page or example.com:8080/page, which a
+// browser can't read as a javascript: or other harmful scheme.
+const BARE_ADDRESS_PATTERN = /^[a-z\d-]+(?:\.[a-z\d-]+)+(?::\d+)?(?:[/?#]\S*)?$/i;
 const activeToolIds = ref<Set<RichTextToolId>>(new Set());
 const lastEditorModelValue = ref(model.value);
 const tools = computed(() =>
@@ -109,7 +117,10 @@ const editor = useEditor({
       link: {
         openOnClick: false,
         autolink: true,
-        defaultProtocol: 'https'
+        defaultProtocol: 'https',
+        // TipTap's own check refuses a typed address with a path or port but no scheme (it reads
+        // the "example.com:" of example.com:8080 as a scheme), so it wouldn't become a link.
+        isAllowedUri: (url, { defaultValidate }) => defaultValidate(url) || BARE_ADDRESS_PATTERN.test(url)
       }
     }),
     Image,
@@ -131,7 +142,9 @@ const editor = useEditor({
     }
   },
   onUpdate({ editor: currentEditor }) {
-    const nextValue = currentEditor.isEmpty ? '' : currentEditor.getHTML();
+    // TipTap's isEmpty sees no content in a table whose cells are empty, but the user added it.
+    const isEmpty = currentEditor.isEmpty && !currentEditor.$node('table');
+    const nextValue = isEmpty ? '' : currentEditor.getHTML();
     lastEditorModelValue.value = nextValue;
     model.value = nextValue;
   },
@@ -168,11 +181,12 @@ watch(
 
 /**
  * The http(s) address to link to or show, or null once the user has been told why there is none.
- * An address entered without a scheme, like www.example.com, gets https:// as typed links do,
- * rather than being read as a path inside this app.
+ * An address entered without a scheme, like www.example.com or example.com:8080, gets https:// as
+ * typed links do, rather than being read as a path inside this app.
  */
 function toHttpAddress(input: string): string | null {
-  const address = URL_SCHEME_PATTERN.test(input) ? input : `https://${input}`;
+  const hasScheme = URL_SCHEME_PATTERN.test(input) && !HOST_AND_PORT_PATTERN.test(input);
+  const address = hasScheme ? input : `https://${input}`;
   let url: URL;
 
   try {

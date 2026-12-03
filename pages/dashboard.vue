@@ -342,7 +342,7 @@ const requestedWorkspaceNotFound = ref(false);
 // before this page's onMounted runs.
 clearWorkspaceMetadata();
 
-const [initialWorkspaces, { items: myProjectGroups }] = await Promise.all([
+const [initialWorkspaces, myProjectGroups] = await Promise.all([
   workspacesClient.getMyWorkspaces().then(items => items.sort(compareWorkspaceCreatedAtDesc)),
   tdeiUserClient.getMyProjectGroups(1, '', 10000)
 ]);
