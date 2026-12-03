@@ -53,42 +53,64 @@ const STATUSES = [
   { status: 'to_remap', outline: '#d08f57', fill: '#fce1c9', tintedFill: '#fbdcb8' }
 ];
 
-// Three tasks in a row, 0.05° apart at one latitude, so Task #2's centre lies midway between
-// the lock markers on Task #1 and Task #3.
-const tasks = [-122.40, -122.35, -122.30].map((west, index) => ({
-  id: 101 + index,
-  task_number: index + 1,
-  status: STATUSES[index]!.status,
-  geometry: square(west),
-  area_sqkm: 0.83,
-  lock: index === 1 ? null : lock,
-  last_mapper: null,
-  created_at: '2026-01-15T12:00:00.000Z',
-  updated_at: '2026-01-15T12:00:00.000Z'
-}));
+/** Three tasks in a row at one latitude, from these west edges; Task #1 and Task #3 are locked. */
+function tasksAt(wests: number[], statuses: string[]) {
+  return wests.map((west, index) => ({
+    id: 101 + index,
+    task_number: index + 1,
+    status: statuses[index]!,
+    geometry: square(west),
+    area_sqkm: 0.83,
+    lock: index === 1 ? null : lock,
+    last_mapper: null,
+    created_at: '2026-01-15T12:00:00.000Z',
+    updated_at: '2026-01-15T12:00:00.000Z'
+  }));
+}
 
 // As the API returns it: the AOI is always a MultiPolygon.
-const aoi = {
-  type: 'Feature',
-  properties: {},
-  geometry: {
-    type: 'MultiPolygon',
-    coordinates: [[[[-122.41, 47.59], [-122.28, 47.59], [-122.28, 47.62], [-122.41, 47.62], [-122.41, 47.59]]]]
-  }
-};
+function aoiBox(west: number, south: number, east: number, north: number) {
+  return {
+    type: 'Feature',
+    properties: {},
+    geometry: {
+      type: 'MultiPolygon',
+      coordinates: [[[[west, south], [east, south], [east, north], [west, north], [west, south]]]]
+    }
+  };
+}
+
+// Three tasks 0.05° apart, so Task #2's centre lies midway between the lock markers on Task #1
+// and Task #3, well inside the AOI.
+const tasks = tasksAt([-122.40, -122.35, -122.30], STATUSES.map(({ status }) => status));
+const aoi = aoiBox(-122.41, 47.59, -122.28, 47.62);
+
+// Three tasks side by side along the AOI's north, south and west edges. The AOI runs a little
+// further east, so some of its dashes show beside the tasks. The tasks' borders are blue and
+// green, far from the dashes' yellow (More mapping required's orange blurs into it).
+const edgeTasks = tasksAt([-122.40, -122.39, -122.38], ['to_review', 'done', 'to_review']);
+const edgeAoi = aoiBox(-122.40, 47.60, -122.368, 47.61);
+
+// The AOI's dashed outline, as drawn over its fill.
+const AOI_DASH = '#d8aa48';
 
 const role = { user_id: USER_ID, user_name: 'Tester', role: 'lead', updated_at: '2026-01-15T12:00:00.000Z' };
 
 const SELECTED_OUTLINE = '#2f3661';
 
-async function openProject(page: Page, query = '') {
+interface ProjectData {
+  tasks: ReturnType<typeof tasksAt>;
+  aoi: ReturnType<typeof aoiBox>;
+}
+
+async function openProject(page: Page, query = '', data: ProjectData = { tasks, aoi }) {
   await seedAuthenticatedSession(page);
   await page.route('**/workspaces/1', route => route.fulfill({ json: aWorkspace }));
   await page.route('**/project-group-roles/**', route => route.fulfill({ json: projectGroups }));
   await page.route('**/workspaces/1/tasking/projects/18', route => route.fulfill({ json: project }));
-  await page.route('**/workspaces/1/tasking/projects/18/aoi', route => route.fulfill({ json: aoi }));
+  await page.route('**/workspaces/1/tasking/projects/18/aoi', route => route.fulfill({ json: data.aoi }));
   await page.route('**/workspaces/1/tasking/projects/18/tasks?**', route => route.fulfill({
-    json: { tasks, pagination: { page: 1, page_size: 1000, total: tasks.length } }
+    json: { tasks: data.tasks, pagination: { page: 1, page_size: 1000, total: data.tasks.length } }
   }));
   await page.route('**/workspaces/1/tasking/projects/18/roles', route => route.fulfill({ json: { results: [role] } }));
   await page.route(`**/workspaces/1/tasking/projects/18/roles/${USER_ID}`, route => route.fulfill({ json: role }));
@@ -153,8 +175,8 @@ async function markersFromCentre(page: Page): Promise<Point[]> {
 }
 
 /** Loads the page and its map, and waits for the view to settle on the tasks. */
-async function openLoadedMap(page: Page, query = '') {
-  await openProject(page, query);
+async function openLoadedMap(page: Page, query = '', data?: ProjectData) {
+  await openProject(page, query, data);
   // The dev server compiles the page and maplibre-gl on first use, which can be slow.
   await expect(projectMap(page).locator('canvas.maplibregl-canvas')).toBeVisible({ timeout: 30_000 });
   // The lock markers are added once the map has loaded. At the starting zoom they're under
@@ -171,11 +193,22 @@ function task2Centre([task1, task3]: [Point, Point]): Point {
   return { x: (task1.x + task3.x) / 2, y: (task1.y + task3.y) / 2 };
 }
 
-/** Counts the map's pixels within `tolerance` of a colour, decoding a screenshot in the page. */
-async function countPixels(page: Page, colour: string, tolerance = 14): Promise<number> {
-  const png = (await projectMap(page).screenshot({ animations: 'disabled' })).toString('base64');
+interface CountOptions {
+  /** How far each channel may be from the colour's, out of 255. */
+  tolerance?: number;
+  /** Elements over the map to leave out, such as the legend, drawn in the status colours. */
+  mask?: Locator[];
+  /** Only the pixels in these columns, in px from the map's left edge. */
+  columns?: [number, number];
+}
 
-  return page.evaluate(async ({ png, colour, tolerance }) => {
+/** Counts the map's pixels within `tolerance` of a colour, decoding a screenshot in the page. */
+async function countPixels(page: Page, colour: string, { tolerance = 14, mask = [], columns }: CountOptions = {}): Promise<number> {
+  // Masked elements are painted over in a colour no test here looks for.
+  const png = (await projectMap(page).screenshot({ animations: 'disabled', mask, maskColor: '#ff00ff' })).toString('base64');
+  const [from, to] = columns ?? [0, Number.MAX_SAFE_INTEGER];
+
+  return page.evaluate(async ({ png, colour, tolerance, from, to }) => {
     const image = new Image();
     image.src = `data:image/png;base64,${png}`;
     await image.decode();
@@ -189,13 +222,26 @@ async function countPixels(page: Page, colour: string, tolerance = 14): Promise<
     let count = 0;
 
     for (let i = 0; i < data.length; i += 4) {
-      if (target.every((value, channel) => Math.abs(data[i + channel]! - value) <= tolerance)) {
+      const column = (i / 4) % image.width;
+      if (column >= from && column <= to && target.every((value, channel) => Math.abs(data[i + channel]! - value) <= tolerance)) {
         count++;
       }
     }
 
     return count;
-  }, { png, colour, tolerance });
+  }, { png, colour, tolerance, from, to });
+}
+
+/**
+ * The map's columns, in px from its left edge, that the edge tasks span: from just west of
+ * Task #1's west edge, which runs along the AOI's, to just inside Task #3's east edge, short of
+ * the AOI's dashes further east. The markers are at the tasks' centres, a task's width apart.
+ */
+async function edgeTaskColumns(page: Page): Promise<[number, number]> {
+  const [task1, task3] = await markersAtRest(page);
+  const map = (await projectMap(page).boundingBox())!;
+  const halfTask = (task3.x - task1.x) / 4;
+  return [task1.x - halfTask - 4 - map.x, task3.x + halfTask - 3 - map.x];
 }
 
 test.describe('project map', () => {
@@ -231,6 +277,28 @@ test.describe('project map', () => {
       expect(fills[status]!.count, status).toBeGreaterThan(1000);
       expect(fills[`${status} tinted`]!.count, `${status} tinted`).toBe(0);
     }
+  });
+
+  test('where a task\'s edge runs along the AOI\'s, the task\'s border, in its status colour or navy when selected, is drawn over the AOI\'s dashes', async ({ page }) => {
+    const markers = await openLoadedMap(page, '', { tasks: edgeTasks, aoi: edgeAoi });
+    const mask = [legend(page)];
+    for (const outline of ['#5f98cc', '#69b28d']) {
+      await expect.poll(() => countPixels(page, outline, { mask }), { message: outline }).toBeGreaterThan(60);
+    }
+
+    // The dashes show east of the tasks, where no task runs along the AOI's edge, and nowhere
+    // along the tasks' edges.
+    expect(await countPixels(page, AOI_DASH, { mask })).toBeGreaterThan(100);
+    expect(await countPixels(page, AOI_DASH, { mask, columns: await edgeTaskColumns(page) })).toBe(0);
+
+    const target = task2Centre(markers);
+    await page.mouse.click(target.x, target.y);
+    await expect(selectedTaskBar(page)).toContainText('Task #2');
+
+    // Task #2's north and south edges run along the AOI's: its navy border covers the dashes.
+    await expect.poll(() => countPixels(page, SELECTED_OUTLINE, { mask })).toBeGreaterThan(2000);
+    expect(await countPixels(page, AOI_DASH, { mask })).toBeGreaterThan(100);
+    expect(await countPixels(page, AOI_DASH, { mask, columns: await edgeTaskColumns(page) })).toBe(0);
   });
 
   test('clicking a task\'s polygon selects and highlights it, leaving the view where it was', async ({ page }) => {

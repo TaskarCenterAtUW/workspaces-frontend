@@ -620,7 +620,7 @@ describe('ProjectMap', () => {
       expect([...map.sources.values()].map(source => source.spec.type)).toEqual(['geojson', 'geojson', 'geojson', 'geojson']);
     });
 
-    it('stacks the layers so the grey grid lines never cover a task\'s outline', async () => {
+    it('stacks the layers so neither the grey grid lines nor the AOI\'s dashes cover a task\'s outline', async () => {
       const { map } = await mountLoadedMap();
 
       expect(map.layers.map(layer => [layer.id, layer.type, layer.source])).toEqual([
@@ -628,8 +628,8 @@ describe('ProjectMap', () => {
         [LAYERS.gridFill, 'fill', SOURCES.grid],
         [LAYERS.gridLine, 'line', SOURCES.grid],
         [LAYERS.taskFill, 'fill', SOURCES.tasks],
-        [LAYERS.taskLine, 'line', SOURCES.tasks],
         [LAYERS.aoiLine, 'line', SOURCES.aoiOutline],
+        [LAYERS.taskLine, 'line', SOURCES.tasks],
         [LAYERS.smallTaskLine, 'line', SOURCES.grid]
       ]);
       expect(paint(map.layer(LAYERS.aoiLine), 'line-dasharray')).toEqual([2.2, 1.8]);

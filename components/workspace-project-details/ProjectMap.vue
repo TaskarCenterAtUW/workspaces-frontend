@@ -5,7 +5,7 @@
   @test unit: when the map can't be created (e.g. no WebGL2) or fails to load (reports an error before its style has loaded), shows "The map could not be loaded." in its place, with no legend
   @test unit: an error once the map's style has loaded (e.g. a tile failing) doesn't stop the map loading, and one after it has loaded doesn't replace it
   @test unit: the "Task legend" lists Ready for mapping (#fde9aa), Ready for validation (#a8d8f8), More mapping required (#f8be90) and Completed (#aae8cd) with those swatch colours, then Locked; it shows when there is an AOI, a task, or a task grid with features, and is hidden when there are none
-  @test unit: once loaded, adds GeoJSON sources for the AOI, its outline, the tasks and the task grid, and layers bottom to top: AOI fill, grid fill (polygons only), grid lines, task fill, task outline, dashed AOI outline, small-task outlines (smallTask cells only), so the grey grid lines never cover a task's outline
+  @test unit: once loaded, adds GeoJSON sources for the AOI, its outline, the tasks and the task grid, and layers bottom to top: AOI fill, grid fill (polygons only), grid lines, task fill, dashed AOI outline, task outline, small-task outlines (smallTask cells only), so neither the grey grid lines nor the AOI's dashes cover a task's outline
   @test unit: each task is filled with its status's legend colour (Ready for mapping's when missing or unknown) at 0.45 opacity inside a 1.5px outline of a darker shade (#d0b24f, #5f98cc, #d08f57, #69b28d in legend order); the selected task fills at 0.9 inside a 4.5px #2f3661 outline
   @test unit: every grid feature gets a 2px #6f7c99 line; grid cells marked smallTask are filled red (#e05b5b, 0.7 opacity) inside a 6px #d83b3b outline, or green (#69b28d) inside #347c5b when also smallTaskKept; other cells are pale yellow (#fde9aa) at 0.4
   @test unit: the AOI source gets the AOI, and the outline source one MultiLineString of all its rings (every polygon's, for a MultiPolygon) minus rings under 2 positions, or no feature when none remain; with no AOI both get an empty FeatureCollection
@@ -21,6 +21,7 @@
   @test unit: focusSmallTask(task) fits the view to that task (96px padding, maxZoom 18), and does nothing before the map has been created or when the geometry has no coordinates
   @test unit: unmounting removes the lock markers, stops observing resizes and removes the map, and nothing is drawn or fitted afterwards, even if the map loaded moments before; if it happens before the map has been created or has loaded, that map is removed and no observer, layers or markers are set up, without an error
   @test e2e: on a project page with tasks, the map loads with the "Task legend", each saved task filled in its status colour alone (no pale-yellow task grid under it tinting it) inside its status-coloured outline, and a "Locked task #<number>" button on each locked task
+  @test e2e: where a task's edge runs along the project area's edge, the task's border (its status colour, or navy when selected) is drawn over the area's yellow dashes
   @test e2e: clicking a task's polygon on the map opens the "Selected task actions" bar for that task and highlights the task, leaving the view where it was
   @test e2e: clicking a "Locked task #<number>" button opens the "Selected task actions" bar for that task
   @test e2e: a "Locked task #<number>" button activated from the keyboard selects its task and keeps focus
@@ -106,9 +107,11 @@
  *   1. OSM raster tiles (base map)
  *   2. AOI fill (semi-transparent yellow)
  *   3. Task-grid fill + line (preview grid shown before tasks are saved)
- *   4. Task fill + line (real saved tasks, colour-coded by status)
- *   5. AOI outline (dashed yellow line on top of everything)
- *   6. Lock markers (DOM buttons rendered as MapLibre Markers above all layers)
+ *   4. Task fill (real saved tasks, colour-coded by status)
+ *   5. AOI outline (dashed yellow line)
+ *   6. Task outline (status-coloured, navy when selected), over the AOI's dashes
+ *   7. Small-task outlines (tiny grid cells under review)
+ *   8. Lock markers (DOM buttons rendered as MapLibre Markers above all layers)
  *
  * Data flow:
  *   props → computed FeatureCollections → `syncSources()` → MapLibre sources → rendered layers
@@ -445,7 +448,7 @@ function getDataOutlines(): string {
 /**
  *
  * Layer order (painter's algorithm — later layers paint over earlier ones):
- *   aoiFill → taskGridFill → taskGridLine → taskFill → taskLine → aoiLine → smallTaskGridLine
+ *   aoiFill → taskGridFill → taskGridLine → taskFill → aoiLine → taskLine → smallTaskGridLine
  */
 function ensureLayers() {
   if (!detailMap || detailMap.getSource(AOI_SOURCE_ID)) {
@@ -585,14 +588,14 @@ function ensureLayers() {
     },
   };
 
-  // The grid's grey lines go under the tasks, so they don't cover the status-coloured and
-  // selected outlines.
+  // The grid's grey lines go under the tasks, and the task outlines over the AOI's dashes, so
+  // neither covers a task's status-coloured or selected outline, even along the AOI's edge.
   detailMap.addLayer(aoiFillLayer);
   detailMap.addLayer(taskGridFillLayer);
   detailMap.addLayer(taskGridLineLayer);
   detailMap.addLayer(taskFillLayer);
-  detailMap.addLayer(taskLineLayer);
   detailMap.addLayer(aoiLineLayer);
+  detailMap.addLayer(taskLineLayer);
   detailMap.addLayer(smallTaskGridLineLayer);
 }
 
