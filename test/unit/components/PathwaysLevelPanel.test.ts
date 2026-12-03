@@ -76,6 +76,11 @@ async function mountPanel(tools: ReturnType<typeof stubTools>) {
   return await mountSuspended(PathwaysLevelPanel, { props: { tools: tools as any } });
 }
 
+/** The highlight calls that name features ([ids, on]), leaving out the no-op ones with none. */
+function highlightCalls(tools: ReturnType<typeof stubTools>) {
+  return tools.highlight.mock.calls.filter(([ids]) => ids.length).map(([ids, on]) => [ids, on]);
+}
+
 describe('PathwaysLevelPanel', () => {
   // @test unit: a "Things to review (N)" section lists every feature with a fixme note (its label and the note), and is hidden when there are none (and no reference drawing); "Hide"/"Show" collapses the list
   it('lists features with a fixme note, hidden when there are none, and collapsible', async () => {
@@ -162,13 +167,55 @@ describe('PathwaysLevelPanel', () => {
     const item = wrapper.find('.fixme-item');
 
     await item.trigger('mouseenter');
-    expect(tools.highlight).toHaveBeenLastCalledWith(['w7'], true);
+    expect(highlightCalls(tools).at(-1)).toEqual([['w7'], true]);
     await item.trigger('mouseleave');
-    expect(tools.highlight).toHaveBeenLastCalledWith(['w7'], false);
+    expect(highlightCalls(tools).at(-1)).toEqual([['w7'], false]);
     await item.trigger('focus');
-    expect(tools.highlight).toHaveBeenLastCalledWith(['w7'], true);
+    expect(highlightCalls(tools).at(-1)).toEqual([['w7'], true]);
+    await item.trigger('blur');
+    expect(highlightCalls(tools).at(-1)).toEqual([['w7'], false]);
     await item.trigger('click');
     expect(tools.select).toHaveBeenCalledWith('w7');
+  });
+
+  // @test unit: a fixme entry's highlight is also cleared when the entry goes away while pointed at or focused (the list is hidden, the note is removed, or the panel closes), as the other rows' highlights are
+  it('clears a fixme entry\'s highlight when the entry goes away under the pointer or focus', async () => {
+    const tools = stubTools();
+    const stairs = { id: 'w7', label: 'Stairs: A ↔ B', note: 'which way does it go?', stationIds: [] };
+    tools.fixmes.value = [stairs];
+    const wrapper = await mountPanel(tools);
+    const toggle = wrapper.find('.fixme-section .level-panel-header button');
+
+    // Hidden by "Hide" while pointed at...
+    await wrapper.find('.fixme-item').trigger('mouseenter');
+    await toggle.trigger('click');
+    expect(highlightCalls(tools).at(-1)).toEqual([['w7'], false]);
+
+    // ...its note removed while focused...
+    await toggle.trigger('click');
+    await wrapper.find('.fixme-item').trigger('focus');
+    expect(highlightCalls(tools).at(-1)).toEqual([['w7'], true]);
+    tools.fixmes.value = [];
+    await nextTick();
+    expect(highlightCalls(tools).at(-1)).toEqual([['w7'], false]);
+
+    // ...or the panel closed while pointed at.
+    tools.fixmes.value = [stairs];
+    await nextTick();
+    await wrapper.find('.fixme-item').trigger('mouseenter');
+    wrapper.unmount();
+    expect(highlightCalls(tools).at(-1)).toEqual([['w7'], false]);
+  });
+
+  it('keeps a fixme entry\'s highlight while the entry stays listed', async () => {
+    const tools = stubTools();
+    tools.fixmes.value = [{ id: 'w7', label: 'Stairs: A ↔ B', note: 'which way does it go?', stationIds: [] }];
+    const wrapper = await mountPanel(tools);
+
+    await wrapper.find('.fixme-item').trigger('mouseenter');
+    tools.fixmes.value = [...tools.fixmes.value, { id: 'n1', label: 'Platform: A', note: 'check its stop_id', stationIds: [] }];
+    await nextTick();
+    expect(highlightCalls(tools).at(-1)).toEqual([['w7'], true]);
   });
 
   // @test unit: each level shows its name, node count and edge (pathway) count; "Outline all" by the heading boxes every level that has no outline (level problems are Rapid issues, see services/rapid3-validation.ts)

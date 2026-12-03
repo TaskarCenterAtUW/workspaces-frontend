@@ -374,10 +374,10 @@
             class="fixme-item"
             :title="`Select ${item.label}`"
             @click="tools.select(item.id)"
-            @mouseenter="tools.highlight([item.id], true)"
-            @mouseleave="tools.highlight([item.id], false)"
-            @focus="tools.highlight([item.id], true)"
-            @blur="tools.highlight([item.id], false)"
+            @mouseenter="hover([item.id], item.id)"
+            @mouseleave="hover([])"
+            @focus="hover([item.id], item.id)"
+            @blur="hover([])"
           >
             <span class="fixme-label">{{ item.label }}</span>
             <span class="fixme-note">{{ item.note }}</span>
@@ -639,12 +639,18 @@ function edgesIn(group: StationLevelGroup, levelId: string | undefined): LevelPa
 // Cleared before highlighting others, and when the panel goes away (a row
 // removed while hovered never gets its mouseleave).
 let highlighted: string[] = [];
-function hover(ids: string[]) {
+let highlightedFixme: string | undefined; // the fixme entry they're highlighted for, if any
+function hover(ids: string[], fixmeId?: string) {
   props.tools.highlight(highlighted, false);
   highlighted = ids;
+  highlightedFixme = fixmeId;
   props.tools.highlight(highlighted, true);
 }
 onBeforeUnmount(() => hover([]));
+// Nor does a fixme entry that goes away: the list is hidden, or the note removed.
+watch(() => (fixmesExpanded.value ? fixmes.value.map(item => item.id) : []), (listed) => {
+  if (highlightedFixme && !listed.includes(highlightedFixme)) hover([]);
+});
 
 // Levels (and "No level" rows) whose stops are listed, by group and level.
 const expanded = ref(new Set<string>());
