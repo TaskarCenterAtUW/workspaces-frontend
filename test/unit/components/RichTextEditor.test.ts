@@ -216,13 +216,17 @@ describe('RichTextEditor', () => {
     expect(wrapper.emitted('update:modelValue')).toBeUndefined();
   });
 
-  // @test unit: an address typed into the text becomes a link once a space follows it, with https:// added when it has no scheme (www.example.com links to https://www.example.com)
-  it('links an address typed into the text once a space follows it', async () => {
+  // @test unit: an address typed into the text becomes a link once a space follows it, with https:// added when it has no scheme: www.example.com links to https://www.example.com, example.com/page to https://example.com/page, and example.com:8080/page, whose host and port aren't a scheme, to https://example.com:8080/page
+  it.each([
+    ['www.example.com', 'https://www.example.com'],
+    ['example.com/page', 'https://example.com/page'],
+    ['example.com:8080/page', 'https://example.com:8080/page']
+  ])('links %s typed into the text to %s once a space follows it', async (address, href) => {
     const wrapper = mountEditor('');
     const editor = await editorOf(wrapper);
 
     editor.commands.focus('end');
-    for (const character of 'See www.example.com') {
+    for (const character of `See ${address}`) {
       editor.commands.insertContent(character);
     }
     await flushPromises();
@@ -232,9 +236,22 @@ describe('RichTextEditor', () => {
     await flushPromises();
 
     const link = surface(wrapper).get('a');
-    expect(link.text()).toBe('www.example.com');
-    expect(link.attributes('href')).toBe('https://www.example.com');
-    expect(lastEmitted(wrapper)).toContain('href="https://www.example.com"');
+    expect(link.text()).toBe(address);
+    expect(link.attributes('href')).toBe(href);
+    expect(lastEmitted(wrapper)).toContain(`href="${href}"`);
+  });
+
+  // @test unit: a link in the v-model HTML to another scheme, such as javascript:alert(1), javascript:1/alert(1) (not a host and port) or one behind a space, keeps its text but not the link
+  it.each([
+    'javascript:alert(1)',
+    'javascript:1/alert(1)',
+    ' javascript:alert(1)'
+  ])('keeps the text but not the link of a link to "%s" in the v-model HTML', async (href) => {
+    const wrapper = mountEditor(`<p><a href="${href}">Curb ramps</a> here</p>`);
+    const editor = await editorOf(wrapper);
+
+    expect(editor.getHTML()).toBe('<p>Curb ramps here</p>');
+    expect(surface(wrapper).find('a').exists()).toBe(false);
   });
 
   // @test unit: Bold, Italic, Bullet list, Numbered list and Quote toggle <strong>, <em>, <ul>, <ol> and <blockquote> on the selection and emit the new HTML; pressing a toolbar button doesn't take the selection away from the text (its mousedown is cancelled), and after a button's action focus is back in the text
@@ -410,12 +427,14 @@ describe('RichTextEditor', () => {
     });
   });
 
-  // @test unit: Link and Image accept only http(s) addresses: another scheme (javascript:, mailto:, ftp:) gets the alert "Only HTTP and HTTPS URLs are allowed." and an entry that can't be parsed, such as the untouched "https://", gets "Please enter a valid URL.", changing nothing; an address entered without a scheme, like www.example.com, is saved as https://www.example.com, as typed links are, not as a path inside this app
+  // @test unit: Link and Image accept only http(s) addresses: another scheme (javascript:, mailto:, ftp:) gets the alert "Only HTTP and HTTPS URLs are allowed." and an entry that can't be parsed, such as the untouched "https://", gets "Please enter a valid URL.", changing nothing; an address entered without a scheme, like www.example.com, or example.com:8080/page whose host and port aren't a scheme, is saved with https:// added (https://www.example.com, https://example.com:8080/page), as typed links are, not as a path inside this app
   describe('the addresses Link and Image accept', () => {
     const refused = [
       ['javascript:alert(1)', 'Only HTTP and HTTPS URLs are allowed.'],
       ['mailto:mapper@example.com', 'Only HTTP and HTTPS URLs are allowed.'],
       ['ftp://example.com/ramp.png', 'Only HTTP and HTTPS URLs are allowed.'],
+      // Digits after a scheme are no port: "tel" isn't a host name.
+      ['tel:5551234', 'Only HTTP and HTTPS URLs are allowed.'],
       ['https://', 'Please enter a valid URL.']
     ];
 
@@ -471,6 +490,34 @@ describe('RichTextEditor', () => {
       await flushPromises();
 
       expect(surface(wrapper).get('img').attributes('src')).toBe('https://example.com/ramp.png');
+    });
+
+    it('saves a link to a host and port, entered without a scheme, as https', async () => {
+      answerPrompt('example.com:8080/page');
+      const alert = recordAlerts();
+      const wrapper = mountEditor('<p>Curb ramps</p>');
+      const editor = await editorOf(wrapper);
+      editor.commands.setTextSelection({ from: 1, to: 5 });
+
+      await button(wrapper, 'Link').trigger('click');
+      await flushPromises();
+
+      expect(alert).not.toHaveBeenCalled();
+      expect(surface(wrapper).get('a').attributes('href')).toBe('https://example.com:8080/page');
+      expect(lastEmitted(wrapper)).toContain('href="https://example.com:8080/page"');
+    });
+
+    it('saves an image on a host and port, entered without a scheme, as https', async () => {
+      answerPrompt('www.example.com:8080/ramp.png');
+      const alert = recordAlerts();
+      const wrapper = mountEditor('<p>Curb ramps</p>');
+      await editorOf(wrapper);
+
+      await button(wrapper, 'Image').trigger('click');
+      await flushPromises();
+
+      expect(alert).not.toHaveBeenCalled();
+      expect(surface(wrapper).get('img').attributes('src')).toBe('https://www.example.com:8080/ramp.png');
     });
 
     it('accepts an http address as entered', async () => {
