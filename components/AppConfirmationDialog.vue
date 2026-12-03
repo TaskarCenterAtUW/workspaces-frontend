@@ -11,6 +11,7 @@
       role="dialog"
       aria-modal="true"
       :aria-labelledby="titleId"
+      :aria-describedby="messageId"
       tabindex="-1"
     >
       <button
@@ -45,7 +46,10 @@
           {{ title }}
         </h2>
 
-        <p class="app-confirmation-dialog-message">
+        <p
+          :id="messageId"
+          class="app-confirmation-dialog-message"
+        >
           {{ message }}
         </p>
       </div>
@@ -112,6 +116,7 @@ const dialogRef = useTemplateRef<HTMLElement>('dialogRef');
 const primaryActionRef = useTemplateRef<HTMLButtonElement>('primaryActionRef');
 const secondaryActionRef = useTemplateRef<HTMLButtonElement>('secondaryActionRef');
 const titleId = useId();
+const messageId = useId();
 let previouslyFocusedElement: HTMLElement | null = null;
 
 watch(

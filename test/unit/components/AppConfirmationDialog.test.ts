@@ -49,6 +49,15 @@ function pressOnWindow(key: string, shiftKey = false): KeyboardEvent {
 }
 
 describe('AppConfirmationDialog', () => {
+  it('has screen readers read the message along with the title', async () => {
+    await openDialog();
+
+    const message = document.querySelector('.app-confirmation-dialog-message') as HTMLElement;
+    expect(dialog().getAttribute('aria-describedby')).toBe(message.id);
+    expect(message.id).not.toBe('');
+    expect(message.textContent?.trim()).toBe('This action is permanent and cannot be undone.');
+  });
+
   describe('Tab never leaves the open dialog', () => {
     it('enters at the first or last button from the dialog itself', async () => {
       await openDialog();
