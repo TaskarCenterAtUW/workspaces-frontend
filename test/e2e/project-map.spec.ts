@@ -1,4 +1,4 @@
-import { test, expect, seedAuthenticatedSession } from './fixtures';
+import { test, expect, seedAuthenticatedSession, BLANK_MAP_STYLE } from './fixtures';
 import { findColours } from './map-pixels';
 import { USER_ID, aWorkspace, projectGroups } from '../mocks/fixtures';
 import type { Locator, Page } from '@playwright/test';
@@ -244,6 +244,11 @@ async function edgeTaskColumns(page: Page): Promise<[number, number]> {
   return [task1.x - halfTask - 4 - map.x, task3.x + halfTask - 3 - map.x];
 }
 
+/** Where the lock markers on Task #1 and Task #3 are now, moving or not. */
+function markersNow(page: Page): Promise<Point[]> {
+  return Promise.all([centreOf(lockMarker(page, 1)), centreOf(lockMarker(page, 3))]);
+}
+
 test.describe('project map', () => {
   // Room for a cold first page load (up to 30s) on top of the map's own waits.
   test.describe.configure({ timeout: 60_000 });
@@ -299,6 +304,59 @@ test.describe('project map', () => {
     await expect.poll(() => countPixels(page, SELECTED_OUTLINE, { mask })).toBeGreaterThan(2000);
     expect(await countPixels(page, AOI_DASH, { mask })).toBeGreaterThan(100);
     expect(await countPixels(page, AOI_DASH, { mask, columns: await edgeTaskColumns(page) })).toBe(0);
+  });
+
+  test('a pan made just after the map loads, before its refresh 300 ms later, isn\'t undone by that refresh', async ({ page }) => {
+    // Hold the map's style back until the page's clock is paused, so that the map loads, and
+    // sets its refresh 300 ms ahead, on a clock that moves only when the test moves it.
+    let releaseStyle!: () => void;
+    const styleHeld = new Promise<void>((resolve) => {
+      releaseStyle = resolve;
+    });
+    await page.route('https://tiles.openfreemap.org/styles/**', async (route) => {
+      await styleHeld;
+      await route.fulfill({ json: BLANK_MAP_STYLE });
+    });
+    await page.clock.install();
+    await openProject(page);
+    const map = projectMap(page);
+    await expect(map.locator('.spinner-border')).toBeVisible({ timeout: 30_000 });
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+    releaseStyle();
+
+    // A frame at a time until the map has loaded and shows, under 300 ms before its refresh.
+    const canvas = map.locator('canvas.maplibregl-canvas');
+    await expect.poll(async () => {
+      await page.clock.runFor(16);
+      return canvas.isVisible();
+    }, { intervals: [50], timeout: 15_000 }).toBe(true);
+    // Once shown, the map takes its box's size and starts fitting its view to the tasks. The
+    // user grabs it a few frames into that.
+    const surface = (await map.locator('.project-detail-map').boundingBox())!;
+    await expect.poll(async () => (await canvas.boundingBox())?.width).toBe(surface.width);
+    await page.clock.runFor(48);
+    const before = await markersNow(page);
+
+    // Pressed above the markers, which are near the middle, so the drag starts on the map.
+    const start = { x: surface.x + surface.width / 2, y: surface.y + surface.height / 3 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 150, start.y + 60, { steps: 5 });
+    await page.mouse.up();
+    await page.clock.runFor(16);
+    const panned = await markersNow(page);
+    panned.forEach((point, index) => {
+      expect(Math.abs(point.x - before[index]!.x - 150)).toBeLessThanOrEqual(5);
+      expect(Math.abs(point.y - before[index]!.y - 60)).toBeLessThanOrEqual(5);
+    });
+
+    // Past the refresh, with time for any view change it starts to finish.
+    await page.clock.runFor(1_500);
+    const after = await markersNow(page);
+    after.forEach((point, index) => {
+      expect(Math.abs(point.x - panned[index]!.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(point.y - panned[index]!.y)).toBeLessThanOrEqual(1);
+    });
   });
 
   test('clicking a task\'s polygon selects and highlights it, leaving the view where it was', async ({ page }) => {

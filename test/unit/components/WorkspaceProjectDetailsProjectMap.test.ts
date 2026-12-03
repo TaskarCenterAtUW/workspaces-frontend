@@ -927,6 +927,74 @@ describe('ProjectMap', () => {
     });
   });
 
+  describe('300 ms after load', () => {
+    const TASKS = [task(1), task(3)];
+
+    /** Loads the map, holding back the refresh 300 ms later until the test advances the clock. */
+    async function loadBeforeRefresh(props: Partial<MapProps>) {
+      await mountMap(props);
+      const held = heldMaps[0]!;
+      await held.create();
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      await held.load();
+      return held.map;
+    }
+
+    it('sends the sources and fits the view again', async () => {
+      const map = await loadBeforeRefresh({ aoi: AOI, tasks: TASKS });
+      map.clearCalls();
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      for (const source of map.sources.values()) {
+        expect(source.setData).toHaveBeenCalledTimes(1);
+      }
+      expect(map.fitBounds).toHaveBeenCalledTimes(1);
+      expect(map.fitBounds).toHaveBeenLastCalledWith([[10, 0], [31, 1]], FIT_OPTIONS);
+    });
+
+    it.each<[string, () => Event]>([
+      ['dragged', () => new MouseEvent('mousedown')],
+      ['scrolled', () => new WheelEvent('wheel')],
+      ['pressed a key on', () => new KeyboardEvent('keydown', { key: '+' })],
+      ['clicked a zoom button on', () => new MouseEvent('click')]
+    ])('sends the sources but keeps the view once the user has %s the map', async (_, originalEvent) => {
+      const map = await loadBeforeRefresh({ aoi: AOI, tasks: TASKS });
+      map.fire('movestart', { originalEvent: originalEvent() });
+      map.clearCalls();
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      for (const source of map.sources.values()) {
+        expect(source.setData).toHaveBeenCalledTimes(1);
+      }
+      expect(map.fitBounds).not.toHaveBeenCalled();
+      expect(map.easeTo).not.toHaveBeenCalled();
+    });
+
+    it('keeps the view the user moved to when there was nothing to fit', async () => {
+      const map = await loadBeforeRefresh({});
+      expect(map.easeTo).toHaveBeenLastCalledWith(DEFAULT_VIEW);
+      map.fire('movestart', { originalEvent: new MouseEvent('mousedown') });
+      map.clearCalls();
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(map.easeTo).not.toHaveBeenCalled();
+    });
+
+    it('fits the view again after a move of the map\'s own', async () => {
+      const map = await loadBeforeRefresh({ aoi: AOI, tasks: TASKS });
+      map.fire('movestart');
+      map.clearCalls();
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      expect(map.fitBounds).toHaveBeenCalledTimes(1);
+      expect(map.fitBounds).toHaveBeenLastCalledWith([[10, 0], [31, 1]], FIT_OPTIONS);
+    });
+  });
+
   describe('when the data changes', () => {
     it.each<[string, Partial<MapProps>, Partial<MapProps>, Bounds]>([
       ['a task is added', { tasks: [task(1)] }, { tasks: [task(1), task(2)] }, [[10, 0], [21, 1]]],

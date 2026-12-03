@@ -13,6 +13,7 @@
   @test unit: the task source gets one feature per task that has geometry, carrying its id, status and whether it is selected, with the selected task last so it draws on top; the grid source gets taskGrid, or an empty FeatureCollection when it is null
   @test unit: once loaded, fits the view (64px padding, maxZoom 14) to the tasks, else the task grid (its polygon and line features; other geometry ignored), else the AOI, skipping non-numeric positions and treating data with no usable position as absent; with nothing to fit it eases to the default centre at zoom 9
   @test unit: while the map container has zero width or height nothing is fitted; the first resize after load that gives it a size fits the data, and later resizes only resize the map, even when there was nothing to fit (no easing back to the default centre)
+  @test unit: 300 ms after load the map sends its sources again and fits the view again, unless the user has panned or zoomed since (a move with an originalEvent: a drag, scroll, key or zoom button), so their move stands; the map's own moves don't count
   @test unit: after load, an AOI with a different outline, or tasks or a task grid whose outlines changed (one added, removed or moved), updates the sources and re-fits the view; values that arrive before the map loads are drawn once it does
   @test unit: a reload that changes no outline (e.g. the task list refreshed after an unlock, or the same AOI fetched again) updates the sources but leaves the view where it was
   @test unit: changing only selectedTaskId re-sends only the tasks, with the newly selected one last, and leaves the view where it was when that task is at least partly in view; a task entirely outside the view (e.g. picked from the Tasks list) is fitted into view on its own (64px padding, maxZoom 14), not with all the tasks
@@ -22,6 +23,7 @@
   @test unit: unmounting removes the lock markers, stops observing resizes and removes the map, and nothing is drawn or fitted afterwards, even if the map loaded moments before; if it happens before the map has been created or has loaded, that map is removed and no observer, layers or markers are set up, without an error
   @test e2e: on a project page with tasks, the map loads with the "Task legend", each saved task filled in its status colour alone (no pale-yellow task grid under it tinting it) inside its status-coloured outline, and a "Locked task #<number>" button on each locked task
   @test e2e: where a task's edge runs along the project area's edge, the task's border (its status colour, or navy when selected) is drawn over the area's yellow dashes
+  @test e2e: a pan made just after the map loads, before its refresh 300 ms later, isn't undone by that refresh
   @test e2e: clicking a task's polygon on the map opens the "Selected task actions" bar for that task and highlights the task, leaving the view where it was
   @test e2e: clicking a "Locked task #<number>" button opens the "Selected task actions" bar for that task
   @test e2e: a "Locked task #<number>" button activated from the keyboard selects its task and keeps focus
@@ -207,6 +209,8 @@ let unmounted = false;
 let hasFittedInitialBounds = false;
 // The outlines the view was last fitted to; the view is fitted again only when they change.
 let fittedOutlines: string | null = null;
+// Set once the user pans or zooms; the refresh shortly after load then keeps their view.
+let userMovedMap = false;
 
 const showLegend = computed(() =>
   !mapLoadFailed.value
@@ -334,10 +338,14 @@ onMounted(async () => {
   syncSources();
   fitMapToData();
   mapReady.value = true;
+  // Refresh shortly after load. It fits the view again only if the user hasn't panned or zoomed
+  // meanwhile, so it never undoes their move.
   setTimeout(() => {
     if (!detailMap) return;
     syncSources();
-    fitMapToData();
+    if (!userMovedMap) {
+      fitMapToData();
+    }
   }, 300);
 });
 
@@ -610,6 +618,12 @@ function bindInteractionHandlers() {
   detailMap.on('mouseleave', TASK_LINE_ID, handleTaskMouseLeave);
   detailMap.on('click', TASK_FILL_ID, handleTaskClick);
   detailMap.on('click', TASK_LINE_ID, handleTaskClick);
+  // A move from a drag, scroll, key or zoom button has an originalEvent; the map's own fits don't.
+  detailMap.on('movestart', (event) => {
+    if (event.originalEvent) {
+      userMovedMap = true;
+    }
+  });
 }
 // sync the computed FeatureCollections into the MapLibre sources so they render on the map.
 function syncSources() {
