@@ -38,15 +38,17 @@ function fakeContext() {
 
 /** Installs a fake `Rapid` global whose Context is `context`. */
 function stubRapid(context: object) {
-  vi.stubGlobal('Rapid', {
+  const Rapid = {
     utilDetect: () => ({ isSupported: true }),
     services: { available: new Set(['geoscribble', 'keepright', 'mapwithai', 'nsi', 'osmose', 'osm']) },
     UiSuccess: function UiSuccess() {}, // a class: the manager patches its prototype
     Context: vi.fn(function () {
       return context;
     })
-  });
+  };
+  vi.stubGlobal('Rapid', Rapid);
   vi.stubGlobal('isSecureContext', true); // happy-dom leaves it undefined, which reads as insecure
+  return Rapid;
 }
 
 /** A manager with a started Rapid context, as `init` leaves it. */
@@ -136,6 +138,49 @@ describe('Rapid3Manager.load', () => {
     expect(manager.rapidContext).toBe(context);
     expect((globalThis as any).rapidContext).toBe(context);
     expect(manager.loaded.value).toBe(true);
+    expect(manager.loadError.value).toBeUndefined();
+  });
+
+  // @test unit: with no Rapid global, outside a secure context, or when Rapid.utilDetect() reports the browser unsupported, no Context is created, loaded stays false, and loadError (also shown in the container) is "Rapid script was not loaded." / "Rapid requires a secure context (https: or localhost)." / "Your browser is currently unsupported."
+  for (const [when, refuse, reason] of [
+    ['the script defines no Rapid global', () => vi.stubGlobal('Rapid', undefined), 'Rapid script was not loaded.'],
+    ['the page isn\'t a secure context', () => vi.stubGlobal('isSecureContext', false),
+      'Rapid requires a secure context (https: or localhost).'],
+    ['Rapid doesn\'t support the browser', () => {
+      (globalThis as any).Rapid.utilDetect = () => ({ isSupported: false });
+    }, 'Your browser is currently unsupported.']
+  ] as const) {
+    it(`gives the reason it can't start when ${when}`, async () => {
+      const { script } = captureAppends();
+      const Rapid = stubRapid(fakeContext());
+      refuse();
+      const manager = newManager();
+
+      manager.load();
+      (script().onload as () => void)();
+
+      expect(Rapid.Context).not.toHaveBeenCalled();
+      expect(manager.rapidContext).toBeNull();
+      expect(manager.loaded.value).toBe(false);
+      expect(manager.loadError.value).toBe(reason);
+      expect(manager.containerNode.textContent).toBe(reason);
+    });
+  }
+
+  // @test unit: a script that fails to load logs "Failed to load Rapid3 script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
+  it('logs a script that fails to load, and gives that as the reason it can\'t start', async () => {
+    const { script } = captureAppends();
+    stubRapid(fakeContext());
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const manager = newManager();
+
+    manager.load();
+    const failure = new Event('error');
+    (script().onerror as (e: Event) => void)(failure);
+
+    expect(logged).toHaveBeenCalledWith('Failed to load Rapid3 script from:', 'https://rapid.test/dist/js/rapid-dev.min.js', failure);
+    expect(manager.loaded.value).toBe(false);
+    expect(manager.loadError.value).toBe('The Rapid script failed to load. Reload the page to try again.');
   });
 });
 

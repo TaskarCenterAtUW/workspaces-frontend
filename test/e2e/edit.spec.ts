@@ -118,6 +118,13 @@ const RAPID3_SCRIPT = (route: Route) => route.fulfill({
   `
 });
 
+// Serves something else as Rapid 3's script, e.g. one that can't run in this browser.
+const RAPID3_SCRIPT_WITH = (body: string) => (route: Route) => route.fulfill({
+  contentType: 'application/javascript',
+  headers: { 'Access-Control-Allow-Origin': '*' },
+  body
+});
+
 // A fake Pathways (iD) global (services/pathways.ts). `#onLoaded` builds a
 // coreContext via the fluent `window.iD` API; `init` wires the connection and
 // calls `init()`; `#patchEditor` reads `connection().oauthClient.xhr`.
@@ -482,6 +489,26 @@ test.describe('workspace edit (editor host)', () => {
     await expect(loading.getByRole('alert')).toHaveText(/The editor couldn't start/);
     await expect(loading.getByRole('status')).toHaveCount(0);
   });
+
+  // @test e2e: if the editor fails to start, the page says so in place of the spinner; when Rapid 3's script can't load, or the browser can't run Rapid 3, it also says why
+  for (const [when, serve, reason] of [
+    ['its script can\'t load', (route: Route) => route.abort(), 'The Rapid script failed to load. Reload the page to try again.'],
+    ['the browser can\'t run it', RAPID3_SCRIPT_WITH('window.Rapid = { utilDetect: () => ({ isSupported: false }) };'),
+      'Your browser is currently unsupported.'],
+    ['its script doesn\'t define Rapid', RAPID3_SCRIPT_WITH('// not Rapid'), 'Rapid script was not loaded.']
+  ] as const) {
+    test(`says why Rapid 3 couldn't start when ${when}`, async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubAllEditors(page);
+      await page.route('**/rapid3/js/rapid-dev.min.js', serve);
+
+      await page.goto('/workspace/1/edit?datatype=pathways&editor=rapid3');
+
+      const loading = page.locator('.edit-page .editor-loading');
+      await expect(loading.getByRole('alert')).toHaveText(`The editor couldn't start. ${reason}`);
+      await expect(loading.getByRole('status')).toHaveCount(0);
+    });
+  }
 
   // @test e2e: opening this page with no map location in the URL starts the editor at the extent of the workspace's data; a location in the URL is kept, and an empty workspace keeps the editor's default
   test.describe('starting location', () => {

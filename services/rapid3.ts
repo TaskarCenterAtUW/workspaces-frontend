@@ -57,6 +57,12 @@ export class Rapid3Manager {
   /** Reactive flag indicating whether the Rapid 3 script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>
 
+  /**
+   * Why Rapid 3 can't start, when its script couldn't load or this browser
+   * can't run it (for the edit page to show); undefined otherwise.
+   */
+  loadError = ref<string>()
+
   /** The DOM element that the Rapid editor mounts into. */
   containerNode: HTMLDivElement
 
@@ -108,7 +114,8 @@ export class Rapid3Manager {
    * the script is still loading (a second copy would replace the context that
    * `init` is starting), so a returning page waits on the same load. Once the
    * script loads, {@link #onRapidLoaded} is called to prepare the Rapid
-   * context. If the script fails to load, an error is logged to the console.
+   * context. If the script fails to load, an error is logged to the console
+   * and {@link loadError} says so.
    */
   load() {
     if (this.#loadStarted) {
@@ -131,6 +138,7 @@ export class Rapid3Manager {
     script.onload = this.#onRapidLoaded.bind(this)
     script.onerror = (e) => {
       console.error('Failed to load Rapid3 script from:', script.src, e)
+      this.loadError.value = 'The Rapid script failed to load. Reload the page to try again.'
     }
     document.body.appendChild(script)
   }
@@ -139,7 +147,8 @@ export class Rapid3Manager {
    * Script onload handler. Creates the Rapid `Context`, configures it for
    * embedded mode, and runs `prepareAsync()`. Sets {@link loaded} to `true`
    * once preparation is complete, signaling to the edit page that
-   * {@link init} can be called.
+   * {@link init} can be called; if Rapid can't run here, sets
+   * {@link loadError} to the reason instead.
    */
   #onRapidLoaded() {
     const container = this.containerNode;
@@ -156,6 +165,7 @@ export class Rapid3Manager {
     if (error) {
       container.innerHTML = error
       container.style.padding = '20px'
+      this.loadError.value = error
     } else {
       const context = new Rapid.Context()
       context.embed(true); // hide the account management control
