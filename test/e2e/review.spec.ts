@@ -1380,7 +1380,8 @@ test.describe('workspace review', () => {
 
     await expect(discussion.locator('.message-list')).toContainText('Please fix the crossing.');
     await expect(discussion.locator('textarea')).toHaveValue('');
-    await expect(page.locator('.Toastify__toast--error')).toHaveCount(0);
+    // Counted at once: toHaveCount(0) would wait out an error toast's auto-close.
+    expect(await page.locator('.Toastify__toast--error').count()).toBe(0);
   });
 
   // @test e2e: a changeset comment the server accepts but does not save is

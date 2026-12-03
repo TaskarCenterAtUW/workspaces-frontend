@@ -486,7 +486,8 @@ test.describe('project contributors', () => {
         { method: 'POST', path: ROLES_PATH, body: { user_id: ANN_ID, role: 'validator' } }
       ]);
       expect(api.rolesLoads).toBe(3);
-      await expect(page.locator('.Toastify__toast--error')).toHaveCount(0);
+      // Counted at once: toHaveCount(0) would wait out an error toast's auto-close.
+      expect(await page.locator('.Toastify__toast--error').count()).toBe(0);
 
       // The add is saved, so Ann is listed with her new role, though the list wasn't reloaded.
       await expect(contributorsCard(page).getByRole('heading', { level: 2 })).toHaveText('Contributors (4)');
