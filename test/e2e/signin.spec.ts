@@ -63,6 +63,7 @@ test.describe('signin form', () => {
 
     await expect(page.getByLabel('TDEI Username')).toHaveCount(0);
     await expect(page.locator('#password')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toHaveCount(0);
 
     const ssoRequest = page.waitForRequest('**/tdei/sso-redirect**');
     await page.getByRole('button', { name: 'TDEI Login' }).click({ noWaitAfter: true });

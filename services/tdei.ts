@@ -232,20 +232,6 @@ export class TdeiClient extends BaseHttpClient implements ICancelableClient {
     return new TdeiClient(this._baseUrl, this.#auth, signal ?? this._abortSignal);
   }
 
-  async authenticate(username: string, password: string) {
-    const sessionRevision = this.#sessionRevision;
-    const response = await super._send('authenticate', 'POST', { username, password });
-
-    // Do not restore a session that changed while login was in progress.
-    if (sessionRevision !== this.#sessionRevision) {
-      throw new SessionRecoveryCancelledError();
-    }
-
-    const body = await response.json();
-
-    this.#setAuth(username, body);
-  }
-
   async completeSsoLogin(code: string, state: string, clientId?: string) {
     const sessionRevision = this.#sessionRevision;
     const requestBody: { code: string; state: string; clientId?: string } = { code, state };
