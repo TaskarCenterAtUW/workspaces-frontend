@@ -25,12 +25,17 @@ dialog opens.
       >
         Campaign
       </label>
-      <b-form-select
+      <teams-campaign-picker
         id="team-campaign"
         :model-value="selectedId"
-        :options="options"
+        :campaigns="campaigns"
+        :linked-campaign="campaign"
+        :total="campaignsTotal"
+        :has-more="hasMoreCampaigns"
+        :loading="campaignsLoading"
         :disabled="campaignsLoading || props.disabled"
         @update:model-value="pick"
+        @load-more="loadMoreCampaigns"
       />
       <div class="form-text">
         With a campaign, people outside the project group can join this team
@@ -79,7 +84,7 @@ dialog opens.
 
 <script setup lang="ts">
 import { tdeiUserClient } from '~/services/index';
-import { campaignOptionLabel, campaignPortalUrl } from '~/util/team-invite';
+import { campaignPortalUrl } from '~/util/team-invite';
 
 import type { TdeiCampaign } from '~/types/tdei';
 import type { Workspace, WorkspaceTeamCampaign } from '~/types/workspaces';
@@ -88,14 +93,18 @@ interface Props {
   disabled?: boolean;
 }
 
-// The "no campaign" option. b-form-select needs a non-null value.
+// The "no campaign" option. The picker uses a non-null model value.
 const NONE = '';
+const CAMPAIGNS_PAGE_SIZE = 50;
 
 const props = defineProps<Props>();
 const campaign = defineModel<WorkspaceTeamCampaign | null>({ required: true });
 const workspace = inject<Workspace>('workspace')!;
 
 const campaigns = ref<TdeiCampaign[]>([]);
+const campaignsTotal = ref<number>();
+const hasMoreCampaigns = ref(false);
+const nextCampaignPage = ref(1);
 const isPoc = ref(false);
 const rolesLoading = ref(false);
 const campaignsLoading = ref(false);
@@ -105,25 +114,14 @@ const portalUrl = computed(() => campaignPortalUrl(import.meta.env.VITE_TDEI_POR
 const selectedId = computed(() => campaign.value?.id ?? NONE);
 const hasUsableCampaign = computed(() => campaigns.value.some(c => c.usable));
 
-const options = computed(() => {
-  const list = [
-    { value: NONE, text: 'None: only project-group members can join' },
-    ...campaigns.value.map(c => ({ value: c.id, text: campaignOptionLabel(c), disabled: !c.usable }))
-  ];
-
-  // A linked campaign TDEI no longer lists (deleted) still shows as selected.
-  if (campaign.value && !campaigns.value.some(c => c.id === campaign.value!.id)) {
-    list.push({ value: campaign.value.id, text: `${campaign.value.code} (no longer in TDEI)`, disabled: true });
-  }
-
-  return list;
-});
-
 defineExpose({ load });
 
 async function load() {
   isPoc.value = false;
   campaigns.value = [];
+  campaignsTotal.value = undefined;
+  hasMoreCampaigns.value = false;
+  nextCampaignPage.value = 1;
   loadError.value = '';
   rolesLoading.value = true;
 
@@ -142,9 +140,27 @@ async function load() {
     return;
   }
 
+  await loadCampaignPage(false);
+}
+
+async function loadCampaignPage(append: boolean) {
+  if (campaignsLoading.value) {
+    return;
+  }
+
+  const pageNo = append ? nextCampaignPage.value : 1;
   campaignsLoading.value = true;
   try {
-    campaigns.value = await tdeiUserClient.getProjectGroupCampaigns(workspace.tdeiProjectGroupId);
+    const result = await tdeiUserClient.getProjectGroupCampaigns(workspace.tdeiProjectGroupId, {
+      pageNo,
+      pageSize: CAMPAIGNS_PAGE_SIZE
+    });
+    campaigns.value = append ? [...campaigns.value, ...result.items] : result.items;
+    campaignsTotal.value = result.total;
+    nextCampaignPage.value = pageNo + 1;
+    hasMoreCampaigns.value = result.total === undefined
+      ? result.items.length === CAMPAIGNS_PAGE_SIZE
+      : campaigns.value.length < result.total;
   }
   catch (e: unknown) {
     console.warn('Could not load campaigns', e);
@@ -152,6 +168,12 @@ async function load() {
   }
   finally {
     campaignsLoading.value = false;
+  }
+}
+
+function loadMoreCampaigns() {
+  if (hasMoreCampaigns.value) {
+    void loadCampaignPage(true);
   }
 }
 
