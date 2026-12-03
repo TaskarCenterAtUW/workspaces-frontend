@@ -1,3 +1,12 @@
+<!--
+  Test outline → generated in test/unit/components/ReviewFeatureImage.test.ts
+  @test unit: until the image loads, a spinner shows and the thumbnail button is disabled
+  @test unit: once the image loads, the thumbnail shows titled "Click to enlarge", and clicking it emits open
+  @test unit: if the image fails to load, "Image unavailable" replaces it and clicking emits nothing
+  @test unit: "Minimize" hides the thumbnail and becomes "Expand", which shows it again
+  @test unit: the "Street Image" link opens imageUrl in a new tab (target _blank, rel noopener noreferrer)
+  @test unit: a new imageUrl starts over: loading again, any error cleared, and expanded again if it was minimized
+-->
 <template>
   <div class="feature-image">
     <div class="feature-image__panel">

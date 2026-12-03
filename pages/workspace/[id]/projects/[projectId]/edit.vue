@@ -604,6 +604,7 @@ const {
   projectId,
   currentUserIdForRole,
   workspace.role,
+  myTdeiRoles
 );
 await rolePromise;
 

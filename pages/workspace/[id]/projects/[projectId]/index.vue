@@ -72,7 +72,7 @@
             </div>
 
             <div class="project-detail-progress-copy">
-              <strong>{{ completedTaskCount }}/{{ totalTaskCount }} Tasks Completed</strong>
+              <strong>{{ completedTasksLabel }} Tasks Completed</strong>
               <span>{{ progressPercent }}%</span>
             </div>
 
@@ -265,6 +265,7 @@
 <script setup lang="ts">
 import { toast } from 'vue3-toastify';
 import 'vue3-toastify/dist/index.css';
+import { completedTasksFromPercent } from '~/composables/useProjectDisplay';
 import { listProjectGroupUsers } from '~/services/project-wizard-users';
 import { normalizeProjectWizardAoiInput } from '~/services/project-wizard-aoi';
 import {
@@ -338,7 +339,7 @@ const projectContributors = ref<WorkspaceProjectContributor[]>(await loadProject
 const projectGroupUsers = ref<ProjectWizardWorkspaceUser[]>([]);
 const EMPTY_PROJECT_TASKS: WorkspaceProjectTaskListItem[] = [];
 
-// Resolve the user's effective project role (workspace lead always wins).
+// Resolve the user's effective project role (a workspace lead or project-group POC always leads).
 // This is awaited so the tabs and action guards are correct on first render.
 const currentUserIdForRole = workspaceProjectsClient.auth.subject || null;
 const {
@@ -353,6 +354,7 @@ const {
   projectId,
   currentUserIdForRole,
   workspace.role,
+  myTdeiRoles
 );
 await rolePromise;
 const permissionLoadError = computed(() =>
@@ -361,7 +363,7 @@ const permissionLoadError = computed(() =>
 );
 
 /**
- * Project roles can be managed by workspace leads or project leads.
+ * Project roles can be managed by workspace leads, project-group POCs or project leads.
  * All other tabs are always visible.
  */
 const tabs = computed<ProjectDetailTabOption[]>(() => [
@@ -585,15 +587,22 @@ const showProjectEditButton = computed(() => canEditProjectMetadata.value);
 let projectGroupUserSearchDebounce: ReturnType<typeof setTimeout> | undefined;
 let projectGroupUserSearchRequestId = 0;
 
-const completedTaskCount = computed(() => {
-  const completedTasks = displayedTasks.value.filter(task => task.status === 'completed').length;
+// Given percent_completed, count tasks the way the project cards do, so the page and the
+// cards agree, "About" included. Otherwise count the loaded tasks, which is exact.
+const completedTasksByPercent = computed(() =>
+  project.value.percentCompleted > 0 && totalTaskCount.value > 0
+    ? completedTasksFromPercent(totalTaskCount.value, project.value.percentCompleted)
+    : null
+);
 
-  if (project.value.percentCompleted > 0 && totalTaskCount.value > 0) {
-    return Math.round((totalTaskCount.value * project.value.percentCompleted) / 100);
-  }
+const completedTaskCount = computed(() =>
+  completedTasksByPercent.value?.done
+  ?? displayedTasks.value.filter(task => task.status === 'completed').length
+);
 
-  return completedTasks;
-});
+const completedTasksLabel = computed(() =>
+  completedTasksByPercent.value?.label ?? `${completedTaskCount.value}/${totalTaskCount.value}`
+);
 
 const progressPercent = computed(() => {
   if (project.value.percentCompleted > 0) {

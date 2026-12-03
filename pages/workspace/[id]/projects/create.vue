@@ -337,6 +337,7 @@ const reviewSummary = computed(() =>
   buildProjectWizardReviewSummary(
     draft,
     selectedValidators.value,
+    { error: imageryError.value, pending: imageryValidating.value },
     areaUnit.value
   )
 );
