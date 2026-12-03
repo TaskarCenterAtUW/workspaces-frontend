@@ -120,7 +120,7 @@ function persistCachedName(id: string, name: string) {
 const props = withDefaults(defineProps<{ id?: string; disabled?: boolean; options: TdeiProjectGroupItem[]; rememberSelection?: boolean; required?: boolean }>(), {
   disabled: false,
   rememberSelection: false,
-  required: false,
+  required: false
 })
 
 const model = defineModel<string | null | undefined>({ required: true })
@@ -145,12 +145,12 @@ const projectGroups = computed(() => {
 
 // Focus stays in the input; aria-activedescendant points screen readers at
 // the highlighted option.
-const baseId = useId()
-const listboxId = `${baseId}-listbox`
-const optionId = (index: number) => `${baseId}-option-${index}`
+const baseId = useId();
+const listboxId = `${baseId}-listbox`;
+const optionId = (index: number) => `${baseId}-option-${index}`;
 const activeOptionId = computed(() =>
   isOpen.value && projectGroups.value[activeIndex.value] ? optionId(activeIndex.value) : undefined
-)
+);
 
 const onInputClick = () => {
   isOpen.value = true
