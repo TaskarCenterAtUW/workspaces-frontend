@@ -177,7 +177,13 @@ function handleWindowKeydown(event: KeyboardEvent) {
   const firstElement = focusableElements[0];
   const lastElement = focusableElements.at(-1);
 
-  if (event.shiftKey && document.activeElement === firstElement) {
+  // From the dialog itself (after a click on its text) or from outside it, the
+  // browser's own Tab could leave the modal, so focus enters at either end.
+  if (!focusableElements.includes(document.activeElement as HTMLElement)) {
+    event.preventDefault();
+    (event.shiftKey ? lastElement : firstElement)?.focus();
+  }
+  else if (event.shiftKey && document.activeElement === firstElement) {
     event.preventDefault();
     lastElement?.focus();
   }
