@@ -11,9 +11,24 @@
     aria-label="Project tasks map"
   >
     <div
+      v-show="mapReady"
       ref="mapRef"
       class="project-detail-map"
     />
+    <div
+      v-show="!mapReady"
+      class="project-detail-map-notice"
+      aria-live="polite"
+    >
+      <loading-spinner v-if="!mapLoadFailed" />
+      <template v-else>
+        <app-icon
+          variant="error_outline"
+          size="48"
+        />
+        <div>The map could not be loaded.</div>
+      </template>
+    </div>
 
     <div
       v-if="showLegend"
@@ -97,6 +112,7 @@ import type {
   ProjectWizardGeneratedTaskFeatureCollection,
   ProjectWizardTaskPreviewFeatureCollection,
 } from '~/types/project-wizard';
+import type { MaplibreMapHandle } from '~/util/map-style';
 import { createMaplibreMap } from '~/util/map-style';
 
 interface Props {
@@ -154,14 +170,16 @@ let lockedTaskMarkers: Marker[] = [];
 let lockedTaskMarkersKey: string | null = null;
 let mapResizeObserver: ResizeObserver | null = null;
 const mapReady = ref(false);
+const mapLoadFailed = ref(false);
 let hasFittedInitialBounds = false;
 // The outlines the view was last fitted to; the view is fitted again only when they change.
 let fittedOutlines: string | null = null;
 
 const showLegend = computed(() =>
-  Boolean(props.aoi)
-  || props.tasks.length > 0
-  || Boolean(props.taskGrid?.features.length),
+  !mapLoadFailed.value
+  && (Boolean(props.aoi)
+    || props.tasks.length > 0
+    || Boolean(props.taskGrid?.features.length)),
 );
 
 const taskFeatureCollection = computed<FeatureCollection<Polygon>>(() => {
@@ -229,7 +247,16 @@ onMounted(async () => {
     return;
   }
 
-  const handle = await createMaplibreMap(mapRef.value, { center: DEFAULT_CENTER, zoom: 9, controlPosition: 'bottom-right' });
+  let handle: MaplibreMapHandle;
+
+  try {
+    handle = await createMaplibreMap(mapRef.value, { center: DEFAULT_CENTER, zoom: 9, controlPosition: 'bottom-right' });
+  }
+  catch {
+    // maplibre-gl failed to load, or the browser can't create a map (e.g. no WebGL2).
+    mapLoadFailed.value = true;
+    return;
+  }
 
   maplibregl = handle.maplibregl;
   detailMap = handle.map;
@@ -244,7 +271,14 @@ onMounted(async () => {
   });
   mapResizeObserver.observe(mapRef.value);
 
-  await handle.ready;
+  try {
+    await whenLoaded(handle);
+  }
+  catch {
+    mapLoadFailed.value = true;
+    destroyMap();
+    return;
+  }
 
   detailMap.resize();
   ensureLayers();
@@ -314,12 +348,41 @@ watch(
  * Failing to call `.remove()` leaks WebGL contexts and event listeners.
  */
 onBeforeUnmount(() => {
+  destroyMap();
+});
+
+function destroyMap() {
   clearLockedTaskMarkers();
   mapResizeObserver?.disconnect();
   mapResizeObserver = null;
   detailMap?.remove();
   detailMap = null;
-});
+}
+
+/**
+ * Resolves once the map has loaded. Rejects if it reports an error before its
+ * style has loaded (e.g. the style can't be fetched), as it then never loads;
+ * a later error, such as a tile failing, doesn't stop it loading.
+ */
+function whenLoaded(handle: MaplibreMapHandle): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let styleLoaded = false;
+    const onError = (event: { error: unknown }) => {
+      if (!styleLoaded) {
+        reject(event.error);
+      }
+    };
+
+    handle.map.once('style.load', () => {
+      styleLoaded = true;
+    });
+    handle.map.on('error', onError);
+    void handle.ready.then(() => {
+      handle.map.off('error', onError);
+      resolve();
+    });
+  });
+}
 
 /**
  * The outlines the view is fitted to: the AOI's, the tasks' and the task grid's geometry.
@@ -899,9 +962,19 @@ function clearLockedTaskMarkers() {
   overflow: hidden;
 }
 
-.project-detail-map {
+.project-detail-map,
+.project-detail-map-notice {
   width: 100%;
   height: 100%;
+}
+
+.project-detail-map-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: $gray-600;
+  text-align: center;
 }
 
 .project-detail-map-overlay {
