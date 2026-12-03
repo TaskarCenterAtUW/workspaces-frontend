@@ -326,11 +326,23 @@ export class Rapid3Manager {
 
     //
     // Customize Network system
-    // - Add request interceptor to apply TDEI headers to `/api/0.6` requests only.
+    // - Add request interceptor to apply TDEI headers to the workspace's OSM API
+    //   requests only, never to another host (e.g. custom map data from a link's
+    //   `data=`). URLs are compared resolved against the page, as fetch resolves
+    //   them: Rapid passes a relative OSM URL (dev's `/osm/`) as given on the main
+    //   thread, but resolved for worker fetches.
     //
     const network = context.systems.network
+    const apiRoot = new URL(`${this.#osmUrl}/api/0.6/`, window.location.href).href
+    const isWorkspaceApi = (url: string) => {
+      try {
+        return new URL(url, window.location.href).href.startsWith(apiRoot)
+      } catch {
+        return false // not a URL fetch could request either
+      }
+    }
     const interceptor = (url: string, init: RequestInit): RequestInit => {
-      if (url.includes('/api/0.6')) {
+      if (isWorkspaceApi(url)) {
         const headers = Object.fromEntries(new Headers(init.headers).entries())
         headers['Authorization'] = 'Bearer ' + this.#tdeiAuth.accessToken
         headers['X-Workspace'] = context.workspaceId

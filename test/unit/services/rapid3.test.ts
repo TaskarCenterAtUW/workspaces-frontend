@@ -1,0 +1,134 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { Rapid3Manager } from '~/services/rapid3';
+
+import type { TdeiAuthStore } from '~/services/tdei';
+
+// Written to the @test unit outline in services/rapid3.ts. Rapid 3 is an external
+// script, so a fake `Rapid` global and a fake Context stand in for it.
+
+// The whole-workspace load looks up the workspace's bbox through the OSM client.
+vi.mock('~/services/index', () => ({ osmClient: { getExportBbox: vi.fn() } }));
+vi.mock('~/util/rapid-background', () => ({ chooseBackgroundForWorkspace: vi.fn(async () => {}) }));
+
+const RAPID_URL = 'https://rapid.test/dist';
+const OSM_URL = 'http://api.test/osm/';
+
+/** A fake Rapid 3 Context: the systems and services the manager customizes. */
+function fakeContext() {
+  return {
+    embed: vi.fn(),
+    selectedIDs: () => ['n1'],
+    prepareAsync: vi.fn(async () => {}),
+    initAsync: vi.fn(async () => {}),
+    startAsync: vi.fn(async () => {}),
+    resetAsync: vi.fn(async () => {}),
+    services: {
+      osm: { _oauth: {} as Record<string, unknown>, preferJSON: true, _apiroot: 'http://api.test/osm', _connectionID: 1 } as Record<string, any>
+    },
+    systems: {
+      network: { addRequestInterceptor: vi.fn(), fetchEnvelope: vi.fn() },
+      l10n: { prependListener: vi.fn(), localeCode: 'en', _store: { set: vi.fn() } },
+      imagery: { merge: vi.fn(), _overlayLayers: new Set(['mapbox_locator_overlay']) },
+      styles: { merge: vi.fn() },
+      schema: { merge: vi.fn() },
+      editor: { merge: vi.fn() }
+    }
+  } as Record<string, any>;
+}
+
+/** Installs a fake `Rapid` global whose Context is `context`. */
+function stubRapid(context: object) {
+  vi.stubGlobal('Rapid', {
+    utilDetect: () => ({ isSupported: true }),
+    services: { available: new Set(['geoscribble', 'keepright', 'mapwithai', 'nsi', 'osmose', 'osm']) },
+    UiSuccess: function UiSuccess() {}, // a class: the manager patches its prototype
+    Context: vi.fn(function () {
+      return context;
+    })
+  });
+  vi.stubGlobal('isSecureContext', true); // happy-dom leaves it undefined, which reads as insecure
+}
+
+/** A manager with a started Rapid context, as `init` leaves it. */
+async function startedManager({ osmUrl = OSM_URL, datatype = 'osw' } = {}) {
+  const context = fakeContext();
+  stubRapid(context);
+  const auth = { accessToken: 'token-1', ok: true } as TdeiAuthStore;
+  const manager = new Rapid3Manager(RAPID_URL, osmUrl, auth, vi.fn(async () => {}));
+  manager.rapidContext = context;
+  await manager.init(7, datatype);
+  return { manager, context, auth };
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.clearAllMocks();
+});
+
+// @test unit: Rapid's requests to the workspace OSM API (URLs under <OSM URL>/api/0.6/, with a relative OSM URL such as /osm/ matched both as given and resolved against the page) get Authorization: Bearer <the TDEI access token at request time> and X-Workspace: <the context's current workspace id>, keeping their other headers (given as Headers, pairs or an object); every other request passes through unchanged, including one to another host whose URL merely contains /api/0.6 (e.g. custom map data from a data= link), so the TDEI token goes nowhere else
+describe('Rapid3Manager request interceptor', () => {
+  type Interceptor = (url: string, init: RequestInit) => RequestInit;
+
+  async function interceptorFor(osmUrl?: string) {
+    const started = await startedManager({ osmUrl });
+    const interceptor: Interceptor = started.context.systems.network.addRequestInterceptor.mock.calls[0][0];
+    return { ...started, interceptor };
+  }
+
+  const headersOf = (init: RequestInit) => new Headers(init.headers);
+
+  it('adds the TDEI token and workspace to the workspace OSM API\'s requests, keeping their other headers', async () => {
+    const { interceptor } = await interceptorFor();
+    const url = 'http://api.test/osm/api/0.6/map.json?bbox=1,2,3,4';
+
+    for (const headers of [
+      new Headers({ Accept: 'application/json' }),
+      [['Accept', 'application/json']] as [string, string][],
+      { Accept: 'application/json' }
+    ]) {
+      const init = interceptor(url, { method: 'GET', headers });
+
+      expect(init.method).toBe('GET');
+      expect(headersOf(init).get('authorization')).toBe('Bearer token-1');
+      expect(headersOf(init).get('x-workspace')).toBe('7');
+      expect(headersOf(init).get('accept')).toBe('application/json');
+    }
+  });
+
+  it('uses the token and workspace current at request time', async () => {
+    const { interceptor, auth, context } = await interceptorFor();
+
+    auth.accessToken = 'token-2';
+    context.workspaceId = 8;
+    const init = interceptor('http://api.test/osm/api/0.6/changeset/create', {});
+
+    expect(headersOf(init).get('authorization')).toBe('Bearer token-2');
+    expect(headersOf(init).get('x-workspace')).toBe('8');
+  });
+
+  it('leaves every other request unchanged, even one whose URL contains /api/0.6', async () => {
+    const { interceptor } = await interceptorFor();
+
+    for (const url of [
+      'https://elsewhere.example/api/0.6/x.geojson', // another host, e.g. a data= link
+      'https://elsewhere.example/x.geojson?q=/api/0.6', // only in the query
+      'https://elsewhere.example/osm/api/0.6/map.json', // the same path on another host
+      'http://api.test/osm/api/0.6/../../tiles/1/2/3.png', // resolves outside the API
+      'http://api.test/osm/api/capabilities' // the OSM host, outside /api/0.6/
+    ]) {
+      const init = { headers: { Accept: 'application/json' } };
+      expect(interceptor(url, init)).toBe(init);
+    }
+  });
+
+  it('matches a relative OSM URL both as given and resolved against the page', async () => {
+    const { interceptor } = await interceptorFor('/osm/');
+
+    // As given (main-thread fetches), and resolved (worker fetches).
+    for (const url of ['/osm/api/0.6/map.json', `${window.location.origin}/osm/api/0.6/map.json`]) {
+      expect(headersOf(interceptor(url, {})).get('authorization')).toBe('Bearer token-1');
+    }
+    const init = {};
+    expect(interceptor('https://elsewhere.example/osm/api/0.6/map.json', init)).toBe(init);
+  });
+});
