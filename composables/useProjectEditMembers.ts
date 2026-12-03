@@ -1,3 +1,19 @@
+// Test outline → generated in test/unit/composables/useProjectEditMembers.test.ts and test/e2e/project-edit.spec.ts
+// @test e2e: on the Edit Project page's Team Members section, a failed user search shows an error toast with the API's message, and the results don't say "No users match your search."
+// @test e2e: while one member's role change is still saving, the lead can add someone else; if that role change then fails, the member's old role comes back and the person added meanwhile stays listed
+// @test unit: editableMembers starts as the initial contributors with an empty e-mail; on mount the project group's users are loaded and matching members take their e-mail and display name; if that load fails, members keep the API's names and no error shows
+// @test unit: leadMemberCount counts lead members; isMemberRemovalLocked is true only for a lead; memberRoleOptions (PROJECT_MEMBER_ROLE_OPTIONS) is Validator and Contributor, with no Lead
+// @test unit: a non-blank memberSearchQuery sets memberSearchLoading at once and, 250 ms after the last change, sends one search of the project group's users with the trimmed text; results leave out current members, found users fill in matching members' e-mails and names, and loading ends
+// @test unit: a blank or whitespace query clears the results and loading without a request; a response or failure for an earlier query, or arriving after unmount, is ignored, and unmount cancels a pending search
+// @test unit: a failed search ends loading, clears the results, sets memberSearchFailed until the query changes (so the page doesn't say "No users match your search.") and shows an error toast (the API's message, else "Failed to load workspace users")
+// @test unit: getSearchResultRole is "contributor" until updateSearchResultRole sets "validator" or "contributor" for that user; "lead" and other values are ignored
+// @test unit: addMember POSTs { user_id, role } with the user's authUid and chosen role, adds them to editableMembers with their e-mail and display name, clears the search query and results, then reloads the members from the API (keeping known e-mails); a current member is not re-added
+// @test unit: updateMemberRole shows the new role at once, PUTs it and reloads the members; a failed PUT puts back only that member's old role, keeping changes to other members saved meanwhile; it sends nothing for a lead member, for a "lead" or unknown role, or for the member's current role
+// @test unit: removeMember asks first ("Remove Contributor", "Remove <name> from this project?", a danger-styled Remove and Cancel); Cancel sends nothing; Remove DELETEs the role, drops the member and reloads; a lead is never removed: it toasts "At least one lead must remain on the project." without asking
+// @test unit: a failed add, role change or removal toasts the API's message, else "Failed to add contributor" / "Failed to update contributor role" / "Failed to remove contributor", and leaves the members as they were; a failed add also keeps the search query and results
+// @test unit: if the reload after a saved add, role change or removal fails, the change stays and a warning toast says "Contributor added, but the team list could not be refreshed." / "Contributor role updated, but the team list could not be refreshed." / "Contributor removed, but the team list could not be refreshed."
+// @test unit: mutatingMemberId is the user's id while their add, role change or removal is in flight, and null again once it ends, whether it succeeded or failed
+
 import { toast } from 'vue3-toastify';
 
 import { resolveHttpErrorMessage } from '~/services/http';
@@ -33,6 +49,7 @@ export function useProjectEditMembers(options: {
   const { create } = useModal();
   const projectContributors = ref(options.initialContributors);
   const knownUsers = ref<ProjectWizardWorkspaceUser[]>([]);
+  const memberSearchFailed = ref(false);
   const memberSearchLoading = ref(false);
   const memberSearchQuery = ref('');
   const memberSearchResults = ref<ProjectWizardWorkspaceUser[]>([]);
@@ -55,6 +72,8 @@ export function useProjectEditMembers(options: {
     if (memberSearchDebounce) {
       clearTimeout(memberSearchDebounce);
     }
+
+    memberSearchFailed.value = false;
 
     if (!query.trim()) {
       memberSearchRequestId += 1;
@@ -121,8 +140,13 @@ export function useProjectEditMembers(options: {
       mergeKnownUsers(users);
       memberSearchResults.value = users.filter(user => !selectedMemberIds.value.has(user.authUid));
     }
-    catch {
-      if (requestId === memberSearchRequestId) memberSearchResults.value = [];
+    catch (error) {
+      // Report the failure, so it doesn't read as a search that matched nobody.
+      const message = await resolveHttpErrorMessage(error, 'Failed to load workspace users');
+      if (requestId !== memberSearchRequestId) return;
+      memberSearchResults.value = [];
+      memberSearchFailed.value = true;
+      toast.error(message);
     }
     finally {
       if (requestId === memberSearchRequestId) memberSearchLoading.value = false;
@@ -212,7 +236,6 @@ export function useProjectEditMembers(options: {
       || member.role === nextRole
     ) return;
 
-    const previousMembers = editableMembers.value;
     editableMembers.value = editableMembers.value.map(candidate =>
       candidate.id === member.id ? { ...candidate, role: nextRole } : candidate,
     );
@@ -220,7 +243,10 @@ export function useProjectEditMembers(options: {
     const persisted = await persistMemberRole(member, nextRole);
 
     if (!persisted) {
-      editableMembers.value = previousMembers;
+      // Put back only this member's role: other changes saved meanwhile stay.
+      editableMembers.value = editableMembers.value.map(candidate =>
+        candidate.id === member.id ? { ...candidate, role: member.role } : candidate
+      );
       mutatingMemberId.value = null;
       return;
     }
@@ -280,6 +306,7 @@ export function useProjectEditMembers(options: {
     isMemberRemovalLocked,
     leadMemberCount,
     memberRoleOptions: PROJECT_MEMBER_ROLE_OPTIONS,
+    memberSearchFailed,
     memberSearchLoading,
     memberSearchQuery,
     memberSearchResults,

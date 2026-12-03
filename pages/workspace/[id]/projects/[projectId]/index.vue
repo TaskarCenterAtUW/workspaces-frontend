@@ -201,6 +201,7 @@
           >
             <workspace-project-details-contributions-tab
               :contributors="supplemental.contributors"
+              :load-failed="projectContributorsLoadFailed"
               :metrics="supplemental.contributionMetrics"
             />
           </section>
@@ -210,11 +211,13 @@
             class="project-detail-tab-panel"
           >
             <workspace-project-details-contributors-tab
+              ref="contributorsTabRef"
               :can-manage="canManageContributors"
               :adding-contributor="addingContributor"
               :available-users="projectGroupUsers"
               :available-users-loading="projectGroupUsersLoading"
               :contributors="supplemental.contributors"
+              :load-failed="projectContributorsLoadFailed"
               :updating-contributor-id="mutatingContributorId"
               @add-contributor="handleAddContributor"
               @open-add-contributor="handleOpenAddContributorDialog"
@@ -335,6 +338,8 @@ const projectMapRef = useTemplateRef<{
 }>('projectMapRef');
 const projectAoi = ref(await loadProjectAoi());
 const projectTasks = ref<WorkspaceProjectTaskListItem[] | null>(await loadProjectTasks());
+// Set while the contributor list has never loaded, so the tabs say so rather than show nobody.
+const projectContributorsLoadFailed = ref(false);
 const projectContributors = ref<WorkspaceProjectContributor[]>(await loadProjectContributors());
 const projectGroupUsers = ref<ProjectWizardWorkspaceUser[]>([]);
 const EMPTY_PROJECT_TASKS: WorkspaceProjectTaskListItem[] = [];
@@ -860,6 +865,7 @@ async function loadProjectContributors(): Promise<WorkspaceProjectContributor[]>
     return await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
   }
   catch {
+    projectContributorsLoadFailed.value = true;
     return [];
   }
 }
@@ -927,6 +933,10 @@ function handleSearchAvailableUsers(value: string) {
   }, 250);
 }
 
+const contributorsTabRef = useTemplateRef<{
+  closeAddContributorDialog: () => void;
+}>('contributorsTabRef');
+
 async function handleAddContributor(payload: {
   role: WorkspaceProjectContributor['role'];
   userId: string;
@@ -945,14 +955,25 @@ async function handleAddContributor(payload: {
 
   try {
     await workspaceProjectsClient.addWorkspaceProjectRole(workspaceId, projectId, payload);
-    projectContributors.value = await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
   }
   catch (error) {
+    // The dialog stays open with the person and role still chosen, for another try.
     toast.error(await resolveHttpErrorMessage(error, 'Failed to add contributor'));
-  }
-  finally {
     addingContributor.value = false;
+    return;
   }
+
+  // The add is saved, so the dialog closes even if the list can't be reloaded: trying the
+  // add again would only be refused as a duplicate.
+  try {
+    projectContributors.value = await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
+  }
+  catch {
+    toast.warning('Contributor added, but the list could not be refreshed.');
+  }
+
+  contributorsTabRef.value?.closeAddContributorDialog();
+  addingContributor.value = false;
 }
 
 async function confirmRemoveContributor(contributor: WorkspaceProjectContributor) {
@@ -1086,6 +1107,7 @@ async function hydrateProjectDataFromApi() {
 
   if (contributorsResult.status === 'fulfilled') {
     projectContributors.value = contributorsResult.value;
+    projectContributorsLoadFailed.value = false;
   }
 }
 

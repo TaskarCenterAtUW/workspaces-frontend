@@ -243,7 +243,7 @@
               </div>
 
               <div
-                v-if="memberSearchLoading || memberSearchQuery.length > 0"
+                v-if="memberSearchLoading || (memberSearchQuery.length > 0 && !memberSearchFailed)"
                 class="project-edit-search-results"
               >
                 <div
@@ -632,6 +632,7 @@ const {
   isMemberRemovalLocked,
   leadMemberCount,
   memberRoleOptions,
+  memberSearchFailed,
   memberSearchLoading,
   memberSearchQuery,
   memberSearchResults,
