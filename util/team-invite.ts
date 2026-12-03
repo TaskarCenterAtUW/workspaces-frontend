@@ -129,6 +129,23 @@ export function campaignPortalUrl(portalUrl: string | undefined, projectGroupId:
   }
 }
 
+// TDEI portal sign-up for someone who scanned an invite QR without an account.
+// The campaign code is NOT passed as the portal's ?code= (that would redeem it
+// at registration); it rides inside returnTo, the /join link the portal sends
+// the new user back to, so it is redeemed only when they click Join Team.
+// Null when the portal URL isn't configured.
+// @test unit: portalSignUpUrl is {portal}/register?returnTo={invite link}, carries no code param, and is null without a valid portal URL
+export function portalSignUpUrl(portalUrl: string | undefined, returnTo: string): string | null {
+  try {
+    const url = new URL('/register', portalUrl);
+    url.searchParams.set('returnTo', returnTo);
+    return url.toString();
+  }
+  catch {
+    return null;
+  }
+}
+
 function formatCampaignDate(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) {

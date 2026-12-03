@@ -326,6 +326,48 @@ describe('TdeiUserClient.getProjectGroupCampaigns', () => {
   });
 });
 
+// @test unit: getReferralCodeDetails looks a campaign up without a token, and gives null when TDEI calls the code invalid or expired
+describe('TdeiUserClient.getReferralCodeDetails', () => {
+  it('looks the code up without the user\'s token', async () => {
+    const tdeiClient = new TdeiClient(TDEI_API_URL, authenticatedStore());
+    const client = new TdeiUserClient(TDEI_USER_API_URL, tdeiClient);
+    let authorization: string | null = 'unset';
+    server.use(
+      http.get(`${TDEI_USER_API_URL}referral-codes/:code`, ({ request, params }) => {
+        authorization = request.headers.get('Authorization');
+        return HttpResponse.json({
+          name: 'June Campaign Fest', type: 1, valid_from: '2026-06-07T18:30:00.000Z', valid_to: null,
+          code: params.code, instructions_url: null, description: null, redirect_url: null
+        });
+      })
+    );
+
+    expect(await client.getReferralCodeDetails('ALPL-RV8-JCF-CA')).toEqual({
+      code: 'ALPL-RV8-JCF-CA', name: 'June Campaign Fest', description: null
+    });
+    expect(authorization).toBeNull();
+    tdeiClient.logout();
+  });
+
+  it('gives null for an invalid or expired code', async () => {
+    const client = new TdeiUserClient(TDEI_USER_API_URL, new TdeiClient(TDEI_API_URL, authenticatedStore()));
+    server.use(
+      http.get(`${TDEI_USER_API_URL}referral-codes/:code`, () => new HttpResponse('Invalid/Expired referral code', { status: 410 }))
+    );
+
+    expect(await client.getReferralCodeDetails('NOPE')).toBeNull();
+  });
+
+  it('throws when TDEI fails', async () => {
+    const client = new TdeiUserClient(TDEI_USER_API_URL, new TdeiClient(TDEI_API_URL, authenticatedStore()));
+    server.use(
+      http.get(`${TDEI_USER_API_URL}referral-codes/:code`, () => new HttpResponse(null, { status: 502 }))
+    );
+
+    await expect(client.getReferralCodeDetails('X')).rejects.toThrow();
+  });
+});
+
 describe('TdeiClient.getReferenceData', () => {
   it('fetches a TDEI API path with the user\'s sign-in', async () => {
     const client = new TdeiClient(TDEI_API_URL, authenticatedStore());

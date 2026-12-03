@@ -1,7 +1,10 @@
 // Workspace invite QR landing page: /join/{workspaceId}?team={teamId}&code={campaignCode}
-// Sign-in is handled by middleware/auth.global.ts, which returns here with the
-// query intact. Loading this page never changes membership; only the Join Team
-// click does (the "user confirmation" requirement).
+// Signed out, the page shows the campaign (TDEI's public lookup) with Sign in
+// and Create an account, instead of going straight to SSO: a brand-new user
+// signs up on the TDEI portal, which sends them back here (returnTo) without
+// redeeming the code. Sign-in returns here with the query intact. Loading this
+// page never changes membership; only the Join Team click does (the "user
+// confirmation" requirement).
 //
 // Test outline → generated in test/e2e/join.spec.ts
 // @test e2e: a link with a missing or malformed team or code shows "This invite link isn't valid" and makes no API calls
@@ -15,6 +18,10 @@
 // @test e2e: a join answered 403 (TDEI refused the code) shows "This invite has expired"
 // @test e2e: a failed join (502) shows an error with Try again, and retrying sends the same request
 // @test e2e: the page shows who is signed in, and Switch account signs out and keeps this page for the next sign-in
+// @test e2e: signed out, the page shows the campaign code, name and description, makes no Workspaces API calls, and offers Sign in and Create an account (playwright snapshot this)
+// @test e2e: signed out, Sign in goes to SSO and keeps this page for after sign-in
+// @test e2e: signed out, Create an account opens the TDEI portal's /register with returnTo set to this invite link and no code param
+// @test e2e: signed out with a code TDEI calls invalid or expired, the page says so, offers only Sign in (for project-group members), and no Create an account
 
 <template>
   <app-page class="join-page">
@@ -29,6 +36,79 @@
           Loading your invite…
         </div>
       </div>
+
+      <template v-else-if="state === 'signed-out'">
+        <div class="text-center mt-4">
+          <app-icon
+            variant="diversity_3"
+            size="48"
+            no-margin
+          />
+        </div>
+        <h1 class="h4 mt-2 mb-4 text-center">
+          You've been invited to join a team
+        </h1>
+
+        <div
+          class="referral-banner mb-4"
+          :class="{ 'referral-banner-expired': campaignGone }"
+        >
+          <div class="d-flex flex-wrap align-items-baseline gap-2">
+            <span class="referral-title">Referral Code:</span>
+            <span class="referral-code font-monospace">{{ params!.code.toUpperCase() }}</span>
+          </div>
+          <div
+            v-if="campaign && (campaign.name || campaign.description)"
+            class="mt-1"
+          >
+            <strong v-if="campaign.name">{{ campaign.name }}</strong>
+            <template v-if="campaign.description">
+              <template v-if="campaign.name">
+                —
+              </template>
+              {{ campaign.description }}
+            </template>
+          </div>
+          <div
+            v-if="campaignGone"
+            class="small mt-1"
+          >
+            This code is invalid or has expired. If you're already in the
+            project group, you can still sign in and join the team.
+          </div>
+          <div
+            v-else
+            class="small text-body-secondary mt-1"
+          >
+            You'll join a team in TDEI Workspaces, and its project group, with
+            this code.
+          </div>
+        </div>
+
+        <div class="d-flex flex-column gap-2 mb-3">
+          <b-button
+            variant="primary"
+            size="lg"
+            @click="signIn"
+          >
+            <app-icon variant="login" /> Sign in to join
+          </b-button>
+          <a
+            v-if="signUpUrl && !campaignGone"
+            class="btn btn-outline-primary"
+            :href="signUpUrl"
+          >
+            <app-icon variant="person_add" /> New to TDEI? Create an account
+          </a>
+        </div>
+        <p
+          v-if="signUpUrl && !campaignGone"
+          class="small text-body-secondary text-center mb-0"
+        >
+          After you create your account and verify your email, you'll come
+          back here to join. Nothing is joined until you click Join Team.
+        </p>
+      </template>
 
       <template v-else-if="state === 'problem'">
         <div class="text-center mt-4">
@@ -163,7 +243,7 @@
       </template>
 
       <p
-        v-if="state !== 'loading'"
+        v-if="state !== 'loading' && state !== 'signed-out'"
         class="text-center small text-body-secondary mt-4 mb-0 signed-in-as"
       >
         Signed in as <strong>{{ signedInAs }}</strong>.
@@ -181,19 +261,21 @@
 </template>
 
 <script setup lang="ts">
-import { tdeiAuth, tdeiClient, workspacesClient } from '~/services/index';
-import { startTdeiSsoLogout } from '~/services/sso';
+import { tdeiAuth, tdeiClient, tdeiUserClient, workspacesClient } from '~/services/index';
+import { startTdeiSsoLogin, startTdeiSsoLogout } from '~/services/sso';
 import {
   buildScoutRouteLink,
   inviteProblemForStatus,
   isMobileDevice,
   parseTeamInviteParams,
+  portalSignUpUrl,
   type InviteProblem
 } from '~/util/team-invite';
 
+import type { TdeiReferralCodeDetails } from '~/types/tdei';
 import type { TeamInvite } from '~/types/workspaces';
 
-type State = 'loading' | 'problem' | 'confirm' | 'success';
+type State = 'loading' | 'signed-out' | 'problem' | 'confirm' | 'success';
 
 const PROBLEM_COPY: Record<InviteProblem, { icon: string; title: string; body: string }> = {
   'invalid': {
@@ -227,6 +309,10 @@ const invite = ref<TeamInvite | null>(null);
 const alreadyOnTeam = ref(false);
 const joining = ref(false);
 const joinError = ref('');
+// Signed out: the campaign from TDEI's public lookup; campaignGone when TDEI
+// calls the code invalid or expired.
+const campaign = ref<TdeiReferralCodeDetails | null>(null);
+const campaignGone = ref(false);
 
 const problemCopy = computed(() => PROBLEM_COPY[problem.value]);
 const signedInAs = computed(() => tdeiAuth.email || tdeiAuth.displayName || tdeiAuth.username);
@@ -238,6 +324,8 @@ const scoutRouteLink = computed(() => {
 
   return buildScoutRouteLink(import.meta.env.VITE_SCOUTROUTE_WORKSPACE_LINK, params.workspaceId);
 });
+
+const signUpUrl = computed(() => portalSignUpUrl(import.meta.env.VITE_TDEI_PORTAL_URL, window.location.href));
 
 function statusOf(e: unknown): number | undefined {
   const response = (e as { response?: unknown } | null)?.response;
@@ -252,6 +340,11 @@ function showProblem(p: InviteProblem) {
 async function load() {
   if (!params) {
     showProblem('invalid');
+    return;
+  }
+
+  if (!tdeiClient.auth.ok) {
+    await loadSignedOut();
     return;
   }
 
@@ -277,6 +370,23 @@ async function load() {
   else {
     state.value = 'confirm';
   }
+}
+
+async function loadSignedOut() {
+  try {
+    campaign.value = await tdeiUserClient.getReferralCodeDetails(params!.code);
+    campaignGone.value = campaign.value === null;
+  }
+  catch (e: unknown) {
+    // The banner still shows the code; sign-in and sign-up still work.
+    console.warn('Could not look up the campaign', e);
+  }
+
+  state.value = 'signed-out';
+}
+
+function signIn() {
+  startTdeiSsoLogin(route.fullPath);
 }
 
 async function join() {
@@ -329,6 +439,29 @@ onMounted(load);
 <style lang="scss" scoped>
 .join-card {
   max-width: 480px;
+}
+
+.referral-banner {
+  padding: 0.875rem 1rem;
+  border: 1px solid var(--bs-primary-border-subtle);
+  border-left: 4px solid var(--bs-primary);
+  border-radius: var(--bs-border-radius);
+  background: var(--bs-primary-bg-subtle);
+
+  &.referral-banner-expired {
+    border-color: var(--bs-warning-border-subtle);
+    border-left-color: var(--bs-warning);
+    background: var(--bs-warning-bg-subtle);
+  }
+}
+
+.referral-title {
+  font-weight: 600;
+}
+
+.referral-code {
+  font-size: 1.125rem;
+  letter-spacing: 0.04em;
 }
 
 .invite-details {

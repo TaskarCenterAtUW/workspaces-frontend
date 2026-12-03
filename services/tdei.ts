@@ -21,6 +21,8 @@ import type {
   TdeiDatasetSummary,
   TdeiDatasetMetadata,
   TdeiReferralCodeApiResponse,
+  TdeiReferralCodeDetails,
+  TdeiReferralCodeDetailsApiResponse,
   TdeiUserItem,
 } from '~/types/tdei.ts';
 import {
@@ -903,6 +905,31 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
         validTo
       };
     });
+  }
+
+  /**
+   * TDEI's public lookup of one campaign, for the invite banner shown before
+   * sign-in. Sent without a token. Null when TDEI says the code is invalid or
+   * expired (410, or 404).
+   */
+  async getReferralCodeDetails(code: string): Promise<TdeiReferralCodeDetails | null> {
+    const response = await fetch(this.url(`referral-codes/${encodeURIComponent(code)}`), {
+      signal: this._abortSignal
+    });
+
+    if (response.status === 404 || response.status === 410) {
+      return null;
+    }
+    if (!response.ok) {
+      throw new TdeiUserClientError(response);
+    }
+
+    const body = await response.json() as TdeiReferralCodeDetailsApiResponse;
+    return {
+      code: body.code || code,
+      name: body.name || null,
+      description: body.description || null
+    };
   }
 
   async getProjectGroupUsers(

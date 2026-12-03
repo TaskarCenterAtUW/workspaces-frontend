@@ -16,6 +16,14 @@ export function isAnonymousRoute(path: string): boolean {
   return ANONYMOUS_ROUTES.has(path);
 }
 
+// Pages that need a session when there is one, but show a signed-out view
+// instead of sending a signed-out visitor straight to SSO: the invite QR
+// landing, so a brand-new user sees what they were invited to and can sign up.
+// @test unit: allowsSignedOut is true for /join/{id} and false for other pages
+export function allowsSignedOut(path: string): boolean {
+  return /^\/join\/[^/]+\/?$/.test(path);
+}
+
 export class SessionRecoveryCancelledError extends Error {
   constructor() {
     super('Session recovery was cancelled by the user.');

@@ -1,0 +1,9 @@
+- text: 
+- heading "You've been invited to join a team" [level=1]
+- text: "Referral Code: ABC123"
+- strong: June Campaign Fest
+- text: — Map the sidewalks near you You'll join a team in TDEI Workspaces, and its project group, with this code.
+- button " Sign in to join"
+- link " New to TDEI? Create an account":
+  - /url: /https:\/\/portal\.test\/register\?returnTo=http%3A%2F%2Flocalhost%3A\d+%2Fjoin%2F123%3Fteam%3D456%26code%3DABC123/
+- paragraph: After you create your account and verify your email, you'll come back here to join. Nothing is joined until you click Join Team.

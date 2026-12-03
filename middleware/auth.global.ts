@@ -1,6 +1,7 @@
 import { tdeiClient } from '~/services/index';
 import { BaseHttpClientError } from '~/services/http';
 import {
+  allowsSignedOut,
   getSessionReturnRoute,
   isAnonymousRoute,
   SESSION_RECOVERY_ROUTE
@@ -46,6 +47,11 @@ export default defineNuxtRouteMiddleware(async (to, _from) => {
   }
 
   if (tdeiClient.auth.ok) {
+    return;
+  }
+
+  if (allowsSignedOut(to.path)) {
+    // The page shows its own signed-out view with Sign in and Sign up.
     return;
   }
 
