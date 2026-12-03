@@ -240,7 +240,7 @@ test.describe('project edit team members', () => {
     await expect(page.getByText('No users match your search.')).toHaveCount(0);
   });
 
-  test('a role change still saving while someone is added stays busy until it ends, and if it fails puts back only that role', async ({ page }) => {
+  test('a role change still saving while someone is added keeps its new role and stays busy until it ends, and if it fails puts back only that role', async ({ page }) => {
     await stubProjectEdit(page);
     await stubTeamMembers(page);
     const roleChange = gate();
@@ -266,6 +266,8 @@ test.describe('project edit team members', () => {
     // Bob's controls come back once his add and the reload after it are done.
     await expect(page.getByRole('button', { name: 'Remove Bob Baker' })).toBeEnabled();
     await expect(page.getByRole('combobox', { name: /^Change role for Bob Baker/ })).toBeEnabled();
+    // That reload still has Ann as a contributor, but her new role shows until her change ends.
+    await expect(annRole).toHaveAccessibleName('Change role for Ann Andrews: Validator');
     // Ann's change is still saving, so her controls, and Cancel, stay disabled.
     await expect(annRole).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Remove Ann Andrews' })).toBeDisabled();
@@ -280,5 +282,49 @@ test.describe('project edit team members', () => {
     await expect(annRole).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Remove Ann Andrews' })).toBeEnabled();
     await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
+  });
+
+  test('a role change saved after someone was added meanwhile keeps its new role, even if the reload after it fails', async ({ page }) => {
+    await stubProjectEdit(page);
+    await stubTeamMembers(page);
+    const roleChange = gate();
+    let roleSaved = false;
+    // The stubbed team keeps Ann as a contributor, so the reload after Bob's add has her old role.
+    await page.route(url => url.pathname === `${ROLES_PATH}/${ANN_ID}`, async (route) => {
+      await roleChange.opened;
+      roleSaved = true;
+      await route.fulfill({ json: teamRow(ANN_ID, 'Ann Andrews', 'validator') });
+    });
+    // Once Ann's role is saved, the members can't be reloaded.
+    await page.route(url => url.pathname === ROLES_PATH, async (route) => {
+      if (roleSaved && route.request().method() === 'GET') {
+        await route.fulfill({ status: 503, json: { detail: 'Service unavailable' } });
+        return;
+      }
+      await route.fallback();
+    });
+    await page.goto('/workspace/1/projects/18/edit?section=team');
+
+    const annRole = page.getByRole('combobox', { name: /^Change role for Ann Andrews/ });
+    await annRole.click();
+    await page.getByRole('option', { name: 'Validator', exact: true }).click();
+    await expect(annRole).toBeDisabled();
+
+    // While Ann's change is still saving, the lead adds Bob.
+    await page.getByLabel('Search users').fill('bob');
+    await page.locator('.project-edit-search-result')
+      .filter({ hasText: 'Bob Baker' })
+      .getByRole('button', { name: 'Add', exact: true })
+      .click();
+    await expect(page.getByRole('button', { name: 'Remove Bob Baker' })).toBeEnabled();
+    await expect(annRole).toHaveAccessibleName('Change role for Ann Andrews: Validator');
+
+    roleChange.open();
+
+    await expect(page.locator('.Toastify__toast--warning'))
+      .toContainText('Contributor role updated, but the team list could not be refreshed.');
+    await expect(annRole).toBeEnabled();
+    await expect(annRole).toHaveAccessibleName('Change role for Ann Andrews: Validator');
+    expect(await page.locator('.Toastify__toast--error').count()).toBe(0);
   });
 });

@@ -623,6 +623,104 @@ test.describe('project contributors', () => {
       await expect(contributorsCard(page).getByRole('heading', { level: 2 })).toHaveText('Contributors (2)');
       await expect(cara.getByRole('combobox')).toBeEnabled();
     });
+
+    test('a role change still saving keeps its new role when another person\'s change reloads the list, and if it fails only that person\'s old role comes back', async ({ page }) => {
+      const api = await openContributorsTab(page);
+      const caraSave = gate();
+      // Cara's save never reaches the stubbed team, so every reload has her old role.
+      await page.route(url => url.pathname === `${ROLES_PATH}/${CARA_ID}`, async (route) => {
+        await caraSave.opened;
+        await route.fulfill({ status: 500, json: { detail: 'The role could not be saved.' } });
+      });
+      const cara = contributorRow(page, 'Cara Contributor');
+      const vic = contributorRow(page, 'Vic Validator');
+
+      await pickRowRole(page, 'Cara Contributor', 'Validator');
+      await expect(cara.getByRole('combobox')).toBeDisabled();
+
+      // Vic's role change is saved, and the list reloaded after it still has Cara as a contributor.
+      await pickRowRole(page, 'Vic Validator', 'Contributor');
+      await expect.poll(() => api.rolesLoads).toBe(3);
+      await expect(vic.getByRole('combobox')).toBeEnabled();
+      await expect(vic).toContainText('Contributor access');
+      await expect(cara.getByRole('combobox')).toHaveAccessibleName('Change role for Cara Contributor: Validator');
+      await expect(cara).toContainText('Validator access');
+
+      // Cara's save fails: only her old role comes back, and Vic keeps his new one.
+      caraSave.open();
+      await expect(page.locator('.Toastify__toast--error')).toContainText('The role could not be saved.');
+      await expect(cara.getByRole('combobox')).toHaveAccessibleName('Change role for Cara Contributor: Contributor');
+      await expect(cara).toContainText('Contributor access');
+      await expect(cara.getByRole('combobox')).toBeEnabled();
+      await expect(vic.getByRole('combobox')).toHaveAccessibleName('Change role for Vic Validator: Contributor');
+      await expect(vic).toContainText('Contributor access');
+
+      // Her change has ended, so the next reload shows her role from the API again.
+      await pickRowRole(page, 'Vic Validator', 'Validator');
+      await expect.poll(() => api.rolesLoads).toBe(4);
+      await expect(vic.getByRole('combobox')).toBeEnabled();
+      await expect(vic.getByRole('combobox')).toHaveAccessibleName('Change role for Vic Validator: Validator');
+      await expect(cara.getByRole('combobox')).toHaveAccessibleName('Change role for Cara Contributor: Contributor');
+      expect(api.roleWrites).toEqual([
+        { method: 'PUT', path: `${ROLES_PATH}/${CARA_ID}`, body: { role: 'validator' } },
+        { method: 'PUT', path: `${ROLES_PATH}/${VIC_ID}`, body: { role: 'contributor' } },
+        { method: 'PUT', path: `${ROLES_PATH}/${VIC_ID}`, body: { role: 'validator' } }
+      ]);
+    });
+
+    test('a role change saved while someone was added meanwhile keeps its new role, even if the reload after it fails', async ({ page }) => {
+      const api = await openContributorsTab(page);
+      const caraSave = gate();
+      let reloadsFail = false;
+      // Cara's save reaches the stubbed team only once released, so the reload after Ann's add
+      // has her old role.
+      await page.route(url => url.pathname === `${ROLES_PATH}/${CARA_ID}`, async (route) => {
+        await caraSave.opened;
+        reloadsFail = true;
+        await route.fallback();
+      });
+      // From Cara's save on, the list can't be reloaded.
+      await page.route(isRolesUrl, async (route) => {
+        if (reloadsFail && route.request().method() === 'GET') {
+          await route.fulfill({ status: 503, json: { detail: 'Service unavailable' } });
+          return;
+        }
+        await route.fallback();
+      });
+      const cara = contributorRow(page, 'Cara Contributor');
+
+      await pickRowRole(page, 'Cara Contributor', 'Validator');
+      await expect(cara.getByRole('combobox')).toBeDisabled();
+
+      // While Cara's change is still saving, the lead adds Ann.
+      await openAddContributor(page);
+      await addContributorDialog(page).getByRole('option', { name: /Ann Andrews/ }).click();
+      await saveButton(page).click();
+      await expect(addContributorDialog(page)).toBeHidden();
+      await expect(contributorsCard(page).getByRole('heading', { level: 2 })).toHaveText('Contributors (4)');
+      expect(api.rolesLoads).toBe(3);
+      await expect(cara.getByRole('combobox')).toHaveAccessibleName('Change role for Cara Contributor: Validator');
+      await expect(cara).toContainText('Validator access');
+
+      caraSave.open();
+
+      await expect(page.locator('.Toastify__toast--warning'))
+        .toContainText('Role changed, but the contributor list could not be refreshed.');
+      await expect(cara.getByRole('combobox')).toBeEnabled();
+      await expect(cara.getByRole('combobox')).toHaveAccessibleName('Change role for Cara Contributor: Validator');
+      await expect(cara).toContainText('Validator access');
+      expect(api.rolesLoads).toBe(4);
+      expect(await page.locator('.Toastify__toast--error').count()).toBe(0);
+
+      // Her change has ended, so a later reload shows her role from the API: here, someone else
+      // has set it back to Contributor.
+      reloadsFail = false;
+      api.roles = api.roles.map(row => (row.user_id === CARA_ID ? roleRow(CARA_ID, 'Cara Contributor', 'contributor') : row));
+      await pickRowRole(page, 'Vic Validator', 'Contributor');
+      await expect.poll(() => api.rolesLoads).toBe(5);
+      await expect(contributorRow(page, 'Vic Validator').getByRole('combobox')).toBeEnabled();
+      await expect(cara.getByRole('combobox')).toHaveAccessibleName('Change role for Cara Contributor: Contributor');
+    });
   });
 
   test.describe('when the contributor list can\'t be loaded', () => {

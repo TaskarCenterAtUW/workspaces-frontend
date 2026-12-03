@@ -1,6 +1,7 @@
 // Test outline → generated in test/unit/composables/useProjectEditMembers.test.ts and test/e2e/project-edit.spec.ts
 // @test e2e: on the Edit Project page's Team Members section, a failed user search shows an error toast with the API's message, and the results don't say "No users match your search."
-// @test e2e: while one member's role change is still saving, the lead can add someone else; that member's role select and Remove, and the page's Cancel, stay disabled until their own change ends, even once the person added meanwhile is done (whose controls come back then); if that role change then fails, the member's old role comes back and the person added meanwhile stays listed
+// @test e2e: while one member's role change is still saving, the lead can add someone else; that member's role select and Remove, and the page's Cancel, stay disabled until their own change ends, even once the person added meanwhile is done (whose controls come back then); the member's new role still shows after the reload that follows the add, though that list has their old role; if that role change then fails, the member's old role comes back and the person added meanwhile stays listed
+// @test e2e: if that role change is saved but the reload after it fails, a warning says "Contributor role updated, but the team list could not be refreshed." and the member keeps showing the new role, though the reload after the add had their old one
 // @test unit: editableMembers starts as the initial contributors with an empty e-mail; on mount the project group's users are loaded and matching members take their e-mail and display name; if that load fails, members keep the API's names and no error shows
 // @test unit: leadMemberCount counts lead members; isMemberRemovalLocked is true only for a lead; memberRoleOptions (PROJECT_MEMBER_ROLE_OPTIONS) is Validator and Contributor, with no Lead
 // @test unit: a non-blank memberSearchQuery sets memberSearchLoading at once and, 250 ms after the last change, sends one search of the project group's users with the trimmed text; results leave out current members, found users fill in matching members' e-mails and names, and loading ends
@@ -9,6 +10,7 @@
 // @test unit: getSearchResultRole is "contributor" until updateSearchResultRole sets "validator" or "contributor" for that user; "lead" and other values are ignored
 // @test unit: addMember POSTs { user_id, role } with the user's authUid and chosen role, adds them to editableMembers with their e-mail and display name, clears the search query and results, then reloads the members from the API (keeping known e-mails); a current member is not re-added
 // @test unit: updateMemberRole shows the new role at once, PUTs it and reloads the members; a failed PUT puts back only that member's old role, keeping changes to other members saved meanwhile; it sends nothing for a lead member, for a "lead" or unknown role, or for the member's current role
+// @test unit: while a role change saves, members reloaded after another change (an add, removal or role change) still show its new role, though the reloaded list has the old one; once it ends its result stands: the new role when saved, even if the reload after it fails, else that member's old role alone
 // @test unit: removeMember asks first ("Remove Contributor", "Remove <name> from this project?", a danger-styled Remove and Cancel); Cancel sends nothing; Remove DELETEs the role, drops the member and reloads; a lead is never removed: it toasts "At least one lead must remain on the project." without asking
 // @test unit: a failed add, role change or removal toasts the API's message, else "Failed to add contributor" / "Failed to update contributor role" / "Failed to remove contributor", and leaves the members as they were; a failed add also keeps the search query and results
 // @test unit: if the reload after a saved add, role change or removal fails, the change stays and a warning toast says "Contributor added, but the team list could not be refreshed." / "Contributor role updated, but the team list could not be refreshed." / "Contributor removed, but the team list could not be refreshed."
@@ -57,6 +59,10 @@ export function useProjectEditMembers(options: {
   // The users whose add, role change or removal is in flight, each listed until their own change
   // ends, so one change ending doesn't free another person's controls while theirs still saves.
   const mutatingMemberIds = ref<string[]>([]);
+  // The new role of each member whose role change is still saving. A list reloaded meanwhile, after
+  // someone else's change, may still have their old role, so the new one shows over it until
+  // their change ends.
+  const pendingRoles = new Map<string, WorkspaceProjectContributorRole>();
   const editableMembers = ref<EditableProjectMember[]>([]);
   let memberSearchDebounce: ReturnType<typeof setTimeout> | undefined;
   let memberSearchRequestId = 0;
@@ -106,7 +112,7 @@ export function useProjectEditMembers(options: {
         email: matchedUser?.email ?? '',
         id: contributor.id,
         name: matchedUser?.displayName ?? contributor.name,
-        role: contributor.role,
+        role: pendingRoles.get(contributor.id) ?? contributor.role
       };
     });
   }
@@ -246,11 +252,13 @@ export function useProjectEditMembers(options: {
     editableMembers.value = editableMembers.value.map(candidate =>
       candidate.id === member.id ? { ...candidate, role: nextRole } : candidate,
     );
+    pendingRoles.set(member.id, nextRole);
     setMemberMutating(member.id, true);
     const persisted = await persistMemberRole(member, nextRole);
 
     if (!persisted) {
       // Put back only this member's role: other changes saved meanwhile stay.
+      pendingRoles.delete(member.id);
       editableMembers.value = editableMembers.value.map(candidate =>
         candidate.id === member.id ? { ...candidate, role: member.role } : candidate
       );
@@ -258,9 +266,11 @@ export function useProjectEditMembers(options: {
       return;
     }
 
+    // Saved, so the new role stands, whether or not the reload works.
     await refreshAfterPersistedMutation(
       'Contributor role updated, but the team list could not be refreshed.',
     );
+    pendingRoles.delete(member.id);
     setMemberMutating(member.id, false);
   }
 
