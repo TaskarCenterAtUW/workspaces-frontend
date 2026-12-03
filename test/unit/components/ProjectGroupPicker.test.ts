@@ -2,6 +2,7 @@
 
 import { mountSuspended } from '@nuxt/test-utils/runtime';
 import { describe, expect, it, vi } from 'vitest';
+import { defineComponent, h, ref } from 'vue';
 
 import ProjectGroupPicker from '~/components/ProjectGroupPicker.vue';
 
@@ -73,5 +74,39 @@ describe('ProjectGroupPicker', () => {
       '22222222-2222-2222-2222-222222222222'
     ]);
     expect(wrapper.get('input').element.value).toBe('Eastside Trails');
+  });
+
+  it('closes the list after a pick also when the picker sits inside a <label>', async () => {
+    // The merge page wraps the picker in its <label>, which forwards clicks
+    // inside it to the input.
+    const LabelledPicker = defineComponent({
+      setup() {
+        const projectGroupId = ref<string | null | undefined>(CURRENT_PROJECT_GROUP_ID);
+        return () => h('label', { for: 'merge_project_group' }, [
+          'Project Group',
+          h(ProjectGroupPicker, {
+            'id': 'merge_project_group',
+            'modelValue': projectGroupId.value,
+            'onUpdate:modelValue': (value: string | null | undefined) => {
+              projectGroupId.value = value;
+            },
+            'options': [
+              { tdei_project_group_id: '11111111-1111-1111-1111-111111111111', name: 'Puget Sound' },
+              { tdei_project_group_id: CURRENT_PROJECT_GROUP_ID, name: 'Current Project Group' }
+            ]
+          })
+        ]);
+      }
+    });
+    const wrapper = await mountSuspended(LabelledPicker, { attachTo: document.body });
+
+    await wrapper.get('input').trigger('click');
+    expect(wrapper.find('.pg-dropdown').exists()).toBe(true);
+
+    await wrapper.findAll('.list-group-item-action')[0]!.trigger('click');
+
+    expect(wrapper.find('.pg-dropdown').exists()).toBe(false);
+    expect(wrapper.get('input').element.value).toBe('Puget Sound');
+    wrapper.unmount();
   });
 });

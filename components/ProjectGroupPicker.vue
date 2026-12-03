@@ -16,10 +16,13 @@
       @input="onInput"
       @keydown="onKeydown"
     >
+    <!-- click.prevent: inside a <label> (the merge page), a click on an option
+         would otherwise be forwarded to the input and reopen the list. -->
     <div
       v-if="isOpen"
       class="pg-dropdown position-absolute w-100 mt-1"
       @mousedown.prevent
+      @click.prevent
     >
       <div class="pg-header">
         <span
