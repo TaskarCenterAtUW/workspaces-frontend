@@ -66,8 +66,9 @@
               'project-detail-add-contributor-user-selected': selectedUserId === user.authUid
             }"
             type="button"
+            role="option"
             :disabled="existing"
-            :aria-pressed="selectedUserId === user.authUid"
+            :aria-selected="selectedUserId === user.authUid"
             @click="selectUser(user.authUid)"
           >
             <span
