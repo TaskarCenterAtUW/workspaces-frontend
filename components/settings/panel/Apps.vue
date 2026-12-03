@@ -366,4 +366,9 @@ async function saveExternalAppConfiguration() {
   font-weight: 600;
   margin-bottom: 15px;
 }
+.drag-over {
+  border-style: dashed;
+  border-color: var(--bs-primary);
+  background-color: var(--bs-light);
+}
 </style>

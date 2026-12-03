@@ -516,3 +516,52 @@ test.describe('workspace settings', () => {
     await expect.poll(() => contract.violations()).toEqual([]);
   });
 });
+
+// --- from components/settings/panel/Apps.vue ---------------------------------
+test.describe('external apps panel', () => {
+  // @test e2e: dragging a file over "JSON Quest Definition" shows the dashed drop highlight,
+  //            which clears when the drag leaves or the file is dropped
+  test('highlights "JSON Quest Definition" while a file is dragged over it', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubSettings(page);
+    // Published, with a JSON quest definition, so the field is shown and enabled.
+    await page.route('**/workspaces/1', (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({ json: { ...aWorkspace, externalAppAccess: 1 } });
+      }
+      return route.fallback();
+    });
+    await page.route('**/workspaces/1/quests/long/settings', (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({ json: { ...emptyQuestSettings, type: 'JSON', definition: '{}' } });
+      }
+      return route.fallback();
+    });
+
+    await page.goto('/workspace/1/settings');
+
+    const apps = page.locator('form.card', { hasText: 'External Apps' });
+    const field = apps.getByLabel('JSON Quest Definition');
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+
+    const dataTransfer = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['{"quests":[]}'], 'quests.json', { type: 'application/json' }));
+      return transfer;
+    });
+
+    await field.dispatchEvent('dragover', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'dashed');
+
+    await field.dispatchEvent('dragleave', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+
+    await field.dispatchEvent('dragover', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'dashed');
+
+    await field.dispatchEvent('drop', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+    await expect(field).toHaveValue('{\n  "quests": []\n}');
+  });
+});
