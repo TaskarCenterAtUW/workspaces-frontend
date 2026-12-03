@@ -5,11 +5,9 @@ import { describe, expect, it, vi } from 'vitest';
 
 import ProjectGroupPicker from '~/components/ProjectGroupPicker.vue';
 
-vi.mock('~/services/index', () => ({
-  tdeiUserClient: {
-    getMyProjectGroups: vi.fn()
-  }
-}));
+// The picker makes no requests; the Nuxt test app's middleware would otherwise
+// construct the real API clients.
+vi.mock('~/services/index', () => ({}));
 
 const CURRENT_PROJECT_GROUP_ID = '33333333-3333-3333-3333-333333333333';
 
