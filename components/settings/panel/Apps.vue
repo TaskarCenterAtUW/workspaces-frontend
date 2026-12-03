@@ -215,7 +215,7 @@ import { isHttpUrl, normalizeUrl } from '~/util/url';
 import { toast } from 'vue3-toastify';
 import 'vue3-toastify/dist/index.css';
 
-import type { Workspace, WorkspaceAppAccess } from '~/types/workspaces';
+import type { QuestSettingsPatch, Workspace, WorkspaceAppAccess } from '~/types/workspaces';
 
 const longFormQuestSchemaUrl = import.meta.env.VITE_LONG_FORM_QUEST_SCHEMA;
 const longFormQuestExampleUrl = import.meta.env.VITE_LONG_FORM_QUEST_EXAMPLE_URL;
@@ -267,79 +267,95 @@ function onQuestFileDrop(event: DragEvent) {
   handleFileDrop(event, longFormQuestDef, isDraggingQuest);
 }
 
+// Checks the quest settings shown and returns what to save, or nothing after
+// showing under the field why they can't be saved.
+async function questSettingsToSave(): Promise<QuestSettingsPatch | undefined> {
+  let type = longFormQuestType.value;
+  let definition = longFormQuestDef.value;
+  let url = longFormQuestUrl.value;
+
+  if (type === 'JSON') {
+    url = undefined;
+
+    if (!definition) {
+      type = 'NONE';
+    }
+    else {
+      const validationResult = await validateJson(
+        definition,
+        longFormQuestSchemaUrl,
+        longFormQuestSchema,
+        'Long form quest definition',
+      );
+
+      if (validationResult.error) {
+        longFormQuestError.value = validationResult.error;
+        return;
+      }
+    }
+  }
+  else if (type === 'URL') {
+    definition = undefined;
+
+    if (!url) {
+      type = 'NONE';
+    }
+    else if (!isHttpUrl(url)) {
+      longFormQuestError.value = 'The URL is not valid.';
+      return;
+    }
+    else {
+      url = normalizeUrl(url);
+    }
+  }
+
+  return { type, definition, url };
+}
+
 async function saveExternalAppConfiguration() {
   if (isSaving.value) return;
 
   isSaving.value = true;
   clearExternalAppMessages();
 
+  let questSettingsSaved = false;
+
   try {
-    let type = longFormQuestType.value;
-    let definition = longFormQuestDef.value;
-    let url = longFormQuestUrl.value;
+    // With Publish off the quest settings don't apply, so they're neither
+    // checked nor sent and can't stop the lead from unpublishing.
+    if (isPublished.value) {
+      const questSettings = await questSettingsToSave();
 
-    if (type === 'JSON') {
-      url = undefined;
+      if (!questSettings) return;
 
-      if (!definition) {
-        type = 'NONE';
-      }
-      else {
-        const validationResult = await validateJson(
-          definition,
-          longFormQuestSchemaUrl,
-          longFormQuestSchema,
-          'Long form quest definition',
-        );
-
-        if (validationResult.error) {
-          longFormQuestError.value = validationResult.error;
-          return;
-        }
-      }
-    }
-    else if (type === 'URL') {
-      definition = undefined;
-
-      if (!url) {
-        type = 'NONE';
-      }
-      else if (!isHttpUrl(url)) {
-        longFormQuestError.value = 'The URL is not valid.';
-        return;
-      }
-      else {
-        url = normalizeUrl(url);
-      }
+      // The quest settings go first: the API checks a definition again and can
+      // reject it, and then nothing has changed.
+      await workspacesClient.saveLongFormQuestSettings(workspace.id, questSettings);
+      questSettingsSaved = true;
+      longFormQuestType.value = questSettings.type;
+      longFormQuestDef.value = questSettings.definition;
+      longFormQuestUrl.value = questSettings.url;
     }
 
     const externalAppAccess = externalAppAccessToSave();
     const overrideConflicts = workspaceOverrideConflicts.value;
 
-    await Promise.all([
-      workspacesClient.updateWorkspace(workspace.id, {
-        externalAppAccess,
-        overrideConflicts,
-      }),
-      workspacesClient.saveLongFormQuestSettings(workspace.id, {
-        type,
-        definition,
-        url,
-      }),
-    ]);
+    await workspacesClient.updateWorkspace(workspace.id, {
+      externalAppAccess,
+      overrideConflicts,
+    });
 
     // This panel is mounted again when the lead comes back from Members or
     // Teams, and starts from these.
     workspace.externalAppAccess = externalAppAccess;
     workspace.overrideConflicts = overrideConflicts;
     toast.success('Changes saved.');
-    longFormQuestType.value = type;
-    longFormQuestDef.value = definition;
-    longFormQuestUrl.value = url;
   }
   catch (e) {
     const errorMessage = e instanceof Error ? e.message : 'unexpected error';
-    toast.error('Failed to save changes: ' + errorMessage);
+    toast.error(questSettingsSaved
+      ? `Quest definition saved, but Publish and conflict handling were not: ${errorMessage}.`
+      : `Nothing was saved: ${errorMessage}`);
   }
   finally {
     isSaving.value = false;

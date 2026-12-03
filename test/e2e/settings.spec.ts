@@ -503,10 +503,16 @@ test.describe('workspace settings', () => {
     await general.getByRole('button', { name: 'Rename' }).click();
     await expect(successToast(page)).toBeVisible();
 
-    // External apps save (PATCH workspaces/1 + PATCH quests/long/settings).
+    // External apps save (PATCH quests/long/settings, then PATCH workspaces/1).
+    // aWorkspace is published, and Save sends the quest settings only while
+    // Publish is on, so leave it on.
     const apps = page.locator('form.card', { hasText: 'External Apps' });
-    await apps.getByLabel(/Publish this workspace/i).uncheck();
     await apps.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => contract.calls
+      .filter(call => call.method === 'PATCH')
+      .map(call => call.recordedPath)
+      .sort()
+    ).toEqual(['workspaces/1', 'workspaces/1', 'workspaces/1/quests/long/settings']);
 
     // Imagery save (PATCH imagery/settings -> ImagerySettingsPatch { definition }).
     const imagery = page.locator('form.card', { hasText: 'Custom Imagery' });
