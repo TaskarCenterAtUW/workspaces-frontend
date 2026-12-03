@@ -314,11 +314,12 @@ async function saveExternalAppConfiguration() {
     }
 
     const externalAppAccess = externalAppAccessToSave();
+    const overrideConflicts = workspaceOverrideConflicts.value;
 
     await Promise.all([
       workspacesClient.updateWorkspace(workspace.id, {
         externalAppAccess,
-        overrideConflicts: workspaceOverrideConflicts.value,
+        overrideConflicts,
       }),
       workspacesClient.saveLongFormQuestSettings(workspace.id, {
         type,
@@ -327,7 +328,10 @@ async function saveExternalAppConfiguration() {
       }),
     ]);
 
+    // This panel is mounted again when the lead comes back from Members or
+    // Teams, and starts from these.
     workspace.externalAppAccess = externalAppAccess;
+    workspace.overrideConflicts = overrideConflicts;
     toast.success('Changes saved.');
     longFormQuestType.value = type;
     longFormQuestDef.value = definition;
