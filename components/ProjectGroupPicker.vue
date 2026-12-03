@@ -9,6 +9,11 @@
       v-model="searchText"
       type="text"
       class="form-select"
+      role="combobox"
+      aria-autocomplete="list"
+      :aria-expanded="isOpen"
+      :aria-controls="isOpen ? listboxId : undefined"
+      :aria-activedescendant="activeOptionId"
       :disabled="props.disabled"
       :required="props.required"
       placeholder="Search project groups..."
@@ -35,19 +40,29 @@
         ref="listRef"
         class="pg-list-wrap"
       >
-        <ul class="list-group list-group-flush">
-          <li
-            v-if="projectGroups.length === 0"
-            class="list-group-item text-muted"
-          >
+        <!-- Kept out of the listbox, which may only contain options. -->
+        <div
+          v-if="projectGroups.length === 0"
+          class="list-group list-group-flush"
+        >
+          <div class="list-group-item text-muted">
             No project groups found.
-          </li>
+          </div>
+        </div>
+        <ul
+          :id="listboxId"
+          class="list-group list-group-flush"
+          role="listbox"
+          aria-label="Project groups"
+        >
           <li
             v-for="(pg, index) in projectGroups"
-            :id="'pg-item-' + index"
+            :id="optionId(index)"
             :key="pg.tdei_project_group_id"
             class="list-group-item list-group-item-action cursor-pointer"
             :class="{ 'highlighted': activeIndex === index, 'fw-bold': model === pg.tdei_project_group_id }"
+            role="option"
+            :aria-selected="model === pg.tdei_project_group_id"
             @click="selectGroup(pg.tdei_project_group_id)"
             @mouseenter="activeIndex = index"
           >
@@ -63,7 +78,7 @@
 </script>
 
 <script setup lang="ts">
-import { ref, watch, nextTick } from 'vue'
+import { ref, watch, nextTick, useId } from 'vue'
 import type { TdeiProjectGroupItem } from '~/types/tdei'
 
 const STORAGE_KEY_PROJECT_GROUP = 'tdei-selected-project-group'
@@ -112,6 +127,15 @@ const projectGroups = computed(() => {
     group.name.toLocaleLowerCase().includes(query)
   )
 })
+
+// Focus stays in the input; aria-activedescendant points screen readers at
+// the highlighted option.
+const baseId = useId()
+const listboxId = `${baseId}-listbox`
+const optionId = (index: number) => `${baseId}-option-${index}`
+const activeOptionId = computed(() =>
+  isOpen.value && projectGroups.value[activeIndex.value] ? optionId(activeIndex.value) : undefined
+)
 
 const onInputClick = () => {
   isOpen.value = true
@@ -179,7 +203,7 @@ const onFocus = (e: Event) => {
 const scrollToActive = () => {
   nextTick(() => {
     if (!listRef.value || activeIndex.value < 0) return
-    const activeEl = listRef.value.querySelector(`#pg-item-${activeIndex.value}`) as HTMLElement
+    const activeEl = listRef.value.querySelector(`[id="${optionId(activeIndex.value)}"]`) as HTMLElement
     if (activeEl) {
       const list = listRef.value
       const top = activeEl.offsetTop

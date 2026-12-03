@@ -198,4 +198,31 @@ describe('ProjectGroupPicker', () => {
     expect(wrapper.props('modelValue')).toBe(CURRENT.tdei_project_group_id);
     expect(wrapper.emitted('update:modelValue')).toBeUndefined();
   });
+
+  it('gives screen readers combobox semantics', async () => {
+    const wrapper = await mountPicker();
+    const input = wrapper.get('input');
+    expect(input.attributes('role')).toBe('combobox');
+    expect(input.attributes('aria-expanded')).toBe('false');
+
+    await input.trigger('focus');
+
+    expect(input.attributes('aria-expanded')).toBe('true');
+    const listbox = wrapper.get('[role="listbox"]');
+    expect(input.attributes('aria-controls')).toBe(listbox.attributes('id'));
+    const options = listbox.findAll('[role="option"]');
+    expect(options.map(option => option.text())).toEqual(['Puget Sound', 'Eastside Trails', 'Current']);
+    expect(options.map(option => option.attributes('aria-selected'))).toEqual(['false', 'false', 'true']);
+    expect(input.attributes('aria-activedescendant')).toBeUndefined();
+
+    await press(wrapper, 'ArrowDown');
+    expect(input.attributes('aria-activedescendant')).toBe(options[0]!.attributes('id'));
+    await press(wrapper, 'ArrowDown');
+    expect(input.attributes('aria-activedescendant')).toBe(options[1]!.attributes('id'));
+
+    await press(wrapper, 'Escape');
+    expect(input.attributes('aria-expanded')).toBe('false');
+    expect(input.attributes('aria-controls')).toBeUndefined();
+    expect(input.attributes('aria-activedescendant')).toBeUndefined();
+  });
 });
