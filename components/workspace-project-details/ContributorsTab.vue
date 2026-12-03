@@ -2,12 +2,12 @@
   <section class="project-detail-card project-detail-contributors-card">
     <header class="project-detail-contributors-header">
       <div class="project-detail-contributors-copy">
-        <h2>Contributors ({{ contributors.length }})</h2>
+        <h2>{{ heading }}</h2>
         <p>Manage people and their project roles.</p>
       </div>
 
       <button
-        v-if="props.canManage"
+        v-if="props.canManage && !props.loadFailed"
         class="btn btn-primary project-detail-contributors-add"
         type="button"
         :disabled="props.addingContributor"
@@ -22,7 +22,10 @@
       </button>
     </header>
 
-    <div class="project-detail-contributors-toolbar">
+    <div
+      v-if="!props.loadFailed"
+      class="project-detail-contributors-toolbar"
+    >
       <div class="project-detail-contributors-search">
         <label
           class="visually-hidden"
@@ -63,8 +66,16 @@
     </div>
 
     <div class="project-detail-contributors-list-wrap">
+      <p
+        v-if="props.loadFailed"
+        class="project-detail-contributors-empty"
+        role="alert"
+      >
+        Contributors couldn't be loaded. Refresh the page to try again.
+      </p>
+
       <ul
-        v-if="paginatedContributors.length > 0"
+        v-else-if="paginatedContributors.length > 0"
         class="project-detail-contributors-list"
       >
         <li
@@ -132,7 +143,10 @@
       </p>
     </div>
 
-    <footer class="project-detail-contributors-footer">
+    <footer
+      v-if="!props.loadFailed"
+      class="project-detail-contributors-footer"
+    >
       <div class="project-detail-contributors-footer-copy">
         <p>{{ paginationSummary }}</p>
       </div>
@@ -239,6 +253,8 @@ interface Props {
   availableUsers: ProjectWizardWorkspaceUser[];
   availableUsersLoading: boolean;
   contributors: WorkspaceProjectContributor[];
+  /** The contributor list couldn't be loaded, so `contributors` is not the project's team. */
+  loadFailed?: boolean;
   updatingContributorId?: string | null;
 }
 
@@ -277,6 +293,11 @@ const pageSizeOptions: SelectOption[] = [
 ];
 
 const normalizedPageSize = computed(() => Number(pageSize.value));
+
+// An unloaded list has no count to claim.
+const heading = computed(() =>
+  props.loadFailed ? 'Contributors' : `Contributors (${contributors.value.length})`
+);
 
 watch(() => props.contributors, (contributors) => {
   localRoles.value = Object.fromEntries(

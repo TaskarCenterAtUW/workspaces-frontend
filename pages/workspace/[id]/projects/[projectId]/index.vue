@@ -201,6 +201,7 @@
           >
             <workspace-project-details-contributions-tab
               :contributors="supplemental.contributors"
+              :load-failed="projectContributorsLoadFailed"
               :metrics="supplemental.contributionMetrics"
             />
           </section>
@@ -216,6 +217,7 @@
               :available-users="projectGroupUsers"
               :available-users-loading="projectGroupUsersLoading"
               :contributors="supplemental.contributors"
+              :load-failed="projectContributorsLoadFailed"
               :updating-contributor-id="mutatingContributorId"
               @add-contributor="handleAddContributor"
               @open-add-contributor="handleOpenAddContributorDialog"
@@ -336,6 +338,8 @@ const projectMapRef = useTemplateRef<{
 }>('projectMapRef');
 const projectAoi = ref(await loadProjectAoi());
 const projectTasks = ref<WorkspaceProjectTaskListItem[] | null>(await loadProjectTasks());
+// Set while the contributor list has never loaded, so the tabs say so rather than show nobody.
+const projectContributorsLoadFailed = ref(false);
 const projectContributors = ref<WorkspaceProjectContributor[]>(await loadProjectContributors());
 const projectGroupUsers = ref<ProjectWizardWorkspaceUser[]>([]);
 const EMPTY_PROJECT_TASKS: WorkspaceProjectTaskListItem[] = [];
@@ -861,6 +865,7 @@ async function loadProjectContributors(): Promise<WorkspaceProjectContributor[]>
     return await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
   }
   catch {
+    projectContributorsLoadFailed.value = true;
     return [];
   }
 }
@@ -1102,6 +1107,7 @@ async function hydrateProjectDataFromApi() {
 
   if (contributorsResult.status === 'fulfilled') {
     projectContributors.value = contributorsResult.value;
+    projectContributorsLoadFailed.value = false;
   }
 }
 
