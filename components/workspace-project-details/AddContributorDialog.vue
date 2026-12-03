@@ -1,3 +1,19 @@
+<!--
+  Test outline → generated in test/unit/components/WorkspaceProjectDetailsAddContributorDialog.test.ts
+  @test unit: show() opens the "Add Contributor" dialog; Cancel and hide() close it
+  @test unit: the results area is a polite live region; while loading it shows "Loading users..." in place of the list, and with no users "No users match your search."
+  @test unit: users are listed in the order given until 10 who can be added are shown; people already on the project (authUid in existingUserIds) among them still appear but don't count toward the 10; each row shows the initial of the display name (uppercased, "?" when blank), the display name and the e-mail
+  @test unit: when more people who can be added match than are shown, the list ends with "Showing 10 of <n>. Search by name or email to find others.", n counting only people who can be added; with 10 or fewer there is no such line
+  @test unit: the list is an "Available users" listbox whose users are options; clicking a user marks that option selected (aria-selected="true") and unmarks the previous one
+  @test unit: people already on the project are disabled options marked "Already added", and clicking one selects nothing
+  @test unit: typing in "Search users" emits update:search with the typed text on every input
+  @test unit: when the list changes (e.g. after a search) and no longer offers the selected user, the selection clears and "Add Contributor" is disabled again; a selected user who is still offered stays selected
+  @test unit: the role select offers only Validator and Contributor and starts on Contributor
+  @test unit: "Add Contributor" is disabled until a user is selected; clicking it emits submit { role, userId } with the chosen role and the user's authUid, and the dialog stays open with that user and role still chosen until it is closed (the page closes it once the add is saved)
+  @test unit: while saving, Cancel and "Add Contributor" are disabled and the Add button shows a spinner instead of its label
+  @test unit: however the dialog closes (Cancel, the header close button, Escape or hide()), it clears the search text and the selected user, resets the role to Contributor and emits update:search with ""
+  @test unit: Escape in the open role list closes only the list; the dialog stays open with the selected user and role kept
+-->
 <template>
   <b-modal
     ref="modal"
