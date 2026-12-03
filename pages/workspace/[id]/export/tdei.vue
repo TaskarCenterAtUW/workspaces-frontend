@@ -14,6 +14,8 @@
 //            the user, e.g. "No services available" or "No project groups available" (playwright snapshot this)
 // @test e2e: a GTFS Pathways workspace not made from a TDEI dataset asks for the agency's GTFS feed (.zip), explaining why; the form can't be submitted without it
 // @test e2e: choosing an agency feed that lacks a file TDEI's validation needs (agency, routes, trips, stop times, stops, calendar) names the missing files and isn't accepted
+// @test e2e: opened from the Export page ("Start" under "Upload to TDEI"), a failure to load the user's TDEI project groups shows the
+//            error page "Failed to load TDEI project groups", never a blank page
 <template>
   <app-page>
     <div class="text-center mt-5">
@@ -255,12 +257,29 @@ const exporter = new TdeiExporter(tdeiClient, osmClient, context);
 const route = useRoute();
 const workspaceId = Number(route.params.id);
 
-const [workspaceData, myProjectGroups] = await Promise.all([
+const [workspaceResult, projectGroupsResult] = await Promise.allSettled([
   loadWorkspace(workspaceId),
-  tdeiUserClient.getMyProjectGroups(1, '', 10000),
+  tdeiUserClient.getMyProjectGroups(1, '', 10000)
 ]);
 
-const workspace = reactive(workspaceData);
+// A missing workspace's error is the one to show, whatever happened to the project groups.
+if (workspaceResult.status === 'rejected') {
+  throw workspaceResult.reason;
+}
+
+// Fatal, as loadWorkspace's errors are: Nuxt shows a non-fatal error only on the app's first
+// load, so from the Export page this page would stay blank.
+if (projectGroupsResult.status === 'rejected') {
+  throw createError({
+    status: 500,
+    statusText: 'Failed to load TDEI project groups',
+    data: projectGroupsResult.reason,
+    fatal: true
+  });
+}
+
+const myProjectGroups = projectGroupsResult.value;
+const workspace = reactive(workspaceResult.value);
 
 const dataGeneratorRole = `${workspace.type}_data_generator`;
 const eligibleProjectGroups = myProjectGroups.filter(pg =>

@@ -1896,6 +1896,48 @@ test.describe('project page load failures', () => {
       expect(requestsTo(api, 'GET', TASKS_API_PATH).length).toBeGreaterThan(listLoads);
     });
   }
+
+  // The edit page's own loads (its outline), opened from the project page ("Edit project"): Nuxt
+  // shows a non-fatal error thrown in a page's setup only during the app's first load.
+  const editPageFailures = [
+    {
+      when: 'the user\'s TDEI roles can\'t be loaded',
+      breakApi: (api: ProjectApi) => api.failing.add('tdeiRoles'),
+      title: 'Failed to load TDEI project group roles'
+    },
+    {
+      when: 'the user may no longer edit the project',
+      breakApi: (api: ProjectApi) => {
+        api.workspaceRole = 'contributor';
+      },
+      title: 'You can\'t edit this project',
+      detail: 'Only workspace leads or project group POCs can edit this project.'
+    },
+    {
+      when: 'the team members can\'t be loaded',
+      breakApi: (api: ProjectApi) => api.failing.add('roles'),
+      title: 'Failed to load project team members'
+    }
+  ];
+
+  for (const { when, breakApi, title, detail } of editPageFailures) {
+    test(`opened from the project page, the edit page shows "${title}" when ${when}`, async ({ page }) => {
+      const api = await stubProjectApi(page);
+      await openProject(page, api);
+      breakApi(api);
+
+      await page.getByRole('button', { name: 'Edit project' }).click();
+
+      await expect(page).toHaveURL(`${PROJECT_PATH}/edit`);
+      await expect(errorHeading(page, title)).toBeVisible();
+      if (detail) {
+        await expect(page.getByRole('alert').filter({ has: page.getByRole('heading', { level: 1, name: title }) }))
+          .toContainText(detail);
+      }
+      // Inside the app's layout, so the navbar is still there to get around.
+      await expect(page.getByRole('navigation').first()).toBeVisible();
+    });
+  }
 });
 
 test.describe('project page API contract', () => {

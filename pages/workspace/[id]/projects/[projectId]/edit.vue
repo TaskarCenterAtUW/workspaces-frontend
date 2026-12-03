@@ -1,8 +1,15 @@
-// Test outline → generated in test/e2e/project-edit.spec.ts (bullets for parts of this page are also in
+// Test outline → generated in test/e2e/project-edit.spec.ts, except the load failures, in test/e2e/project-detail.spec.ts,
+//                which opens this page from the project page (bullets for parts of this page are also in
 //                components/project-wizard/RichTextEditor.vue and composables/useProjectEditMembers.ts)
 // @test e2e: the breadcrumb reads "Workspaces > {workspace title} > {project name}" (a name over 24 characters cut to 24 + "...");
 //            "Workspaces" leads to the workspace list (/dashboard), as on the project page, the workspace title to
 //            /workspace/{id}/projects and the project name to the project page
+// @test e2e: opened from the project page ("Edit project"), a failure to load the user's TDEI roles in the workspace's project group
+//            shows the error page "Failed to load TDEI project group roles", and one to load the project's team members "Failed to
+//            load project team members", never a blank page
+// @test e2e: a user who may not edit the project (neither the workspace's lead nor a POC of its project group) who reaches this page
+//            from within the app sees the error page "You can't edit this project", saying "Only workspace leads or project group
+//            POCs can edit this project.", never a blank page
 
 <template>
   <app-page
@@ -529,7 +536,7 @@ import { toast } from 'vue3-toastify';
 import 'vue3-toastify/dist/index.css';
 import { useProjectEditActions } from '~/composables/useProjectEditActions';
 import { useProjectEditMembers } from '~/composables/useProjectEditMembers';
-import { tdeiUserClient, workspaceProjectsClient } from '~/services/index';
+import { workspaceProjectsClient } from '~/services/index';
 import { resolveHttpErrorMessage } from '~/services/http';
 import { projectTextLengthError } from '~/util/project-text';
 import { validateProjectCustomImagery } from '~/services/project-custom-imagery';
@@ -586,18 +593,20 @@ const BASE_SECTIONS: ProjectEditSection[] = [
 
 const hourOptions = Array.from({ length: 24 }, (_, index) => index + 1);
 const workspace = await loadWorkspace(workspaceId);
-const myTdeiRoles = await tdeiUserClient.getMyRolesForProjectGroupById(
-  workspace.tdeiProjectGroupId
-);
+// Throws a fatal "Failed to load TDEI project group roles".
+const myTdeiRoles = await loadMyTdeiRoles(workspace.tdeiProjectGroupId);
 const { canEditProjectMetadata } = useWorkspaceProjectPermissions(
   () => workspace.role,
   myTdeiRoles
 );
 
+// Fatal, or Nuxt shows it only on the app's first load: from the project page the page stays blank.
 if (!canEditProjectMetadata.value) {
   throw createError({
-    statusCode: 403,
-    statusMessage: 'Only workspace leads or project group POCs can edit this project.',
+    status: 403,
+    statusText: 'You can\'t edit this project',
+    message: 'Only workspace leads or project group POCs can edit this project.',
+    fatal: true
   });
 }
 
@@ -896,10 +905,12 @@ async function loadProjectContributors(): Promise<WorkspaceProjectContributor[]>
     return await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
   }
   catch (error) {
+    // Fatal, as above.
     throw createError({
-      statusCode: 500,
-      statusMessage: 'Failed to load project team members',
+      status: 500,
+      statusText: 'Failed to load project team members',
       data: error,
+      fatal: true
     });
   }
 }
