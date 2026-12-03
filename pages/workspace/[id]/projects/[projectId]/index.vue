@@ -598,6 +598,10 @@ const projectGroupUsersLoading = ref(false);
 // The contributors whose role change or removal is saving, each listed until their own change
 // ends, so one change ending doesn't free another person's row while theirs still saves.
 const mutatingContributorIds = ref<string[]>([]);
+// The new role of each contributor whose role change is still saving. A list reloaded meanwhile,
+// after someone else's change, may still have their old role, so the new one shows over it until
+// their change ends.
+const pendingContributorRoles = new Map<string, WorkspaceProjectContributor['role']>();
 const mutatingTaskNumber = ref<number | null>(null);
 const selectedTaskId = ref<string | null>(null);
 const selectedTask = computed(() =>
@@ -997,7 +1001,7 @@ async function handleAddContributor(payload: {
   // The dialog closes even if the list can't be reloaded: trying the add again would only be
   // refused as a duplicate.
   try {
-    projectContributors.value = await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
+    showReloadedContributors(await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId));
   }
   catch {
     toast.warning('Contributor added, but the list could not be refreshed.');
@@ -1005,6 +1009,15 @@ async function handleAddContributor(payload: {
 
   contributorsTabRef.value?.closeAddContributorDialog();
   addingContributor.value = false;
+}
+
+// Shows a contributor list reloaded from the API, with any role still being saved in place of the
+// one it lists.
+function showReloadedContributors(contributors: WorkspaceProjectContributor[]) {
+  projectContributors.value = contributors.map((contributor) => {
+    const pendingRole = pendingContributorRoles.get(contributor.id);
+    return pendingRole === undefined ? contributor : { ...contributor, role: pendingRole };
+  });
 }
 
 function setContributorMutating(contributorId: string, mutating: boolean) {
@@ -1083,6 +1096,7 @@ async function handleUpdateContributorRole(payload: {
     };
   });
 
+  pendingContributorRoles.set(payload.contributorId, payload.role);
   setContributorMutating(payload.contributorId, true);
 
   try {
@@ -1094,6 +1108,8 @@ async function handleUpdateContributorRole(payload: {
     );
   }
   catch (error) {
+    // Put back only this person's role: changes to others saved meanwhile stay.
+    pendingContributorRoles.delete(payload.contributorId);
     projectContributors.value = projectContributors.value.map((contributor) => {
       if (contributor.id !== payload.contributorId) {
         return contributor;
@@ -1112,13 +1128,14 @@ async function handleUpdateContributorRole(payload: {
   }
 
   try {
-    projectContributors.value = await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
+    showReloadedContributors(await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId));
   }
   catch {
     // The API saved the new role, which the row already shows; only the list is stale.
     toast.warning('Role changed, but the contributor list could not be refreshed.');
   }
   finally {
+    pendingContributorRoles.delete(payload.contributorId);
     setContributorMutating(payload.contributorId, false);
   }
 }
@@ -1151,7 +1168,7 @@ async function hydrateProjectDataFromApi() {
   }
 
   if (contributorsResult.status === 'fulfilled') {
-    projectContributors.value = contributorsResult.value;
+    showReloadedContributors(contributorsResult.value);
     projectContributorsLoadFailed.value = false;
   }
 }

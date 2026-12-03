@@ -548,7 +548,8 @@ describe('useProjectEditMembers', () => {
     await vi.waitFor(() => expect(waiting.has(`PUT ${ANN}`)).toBe(true));
 
     await members.addMember(bobUser);
-    expect(shown(members)).toEqual(['Tess Lead:lead', 'Ann Andrews:contributor', 'Carl Cole:contributor', 'Bob Baker:contributor']);
+    // The reload after the add still has Ann's old role; her new one shows until her change ends.
+    expect(shown(members)).toEqual(['Tess Lead:lead', 'Ann Andrews:validator', 'Carl Cole:contributor', 'Bob Baker:contributor']);
 
     await release(`PUT ${ANN}`, { status: 504, body: { detail: 'Gateway timeout' } });
     await changing;
@@ -565,6 +566,7 @@ describe('useProjectEditMembers', () => {
 
     await members.updateMemberRole(member(members, CARL), 'validator');
     expect(member(members, CARL).role).toBe('validator');
+    expect(member(members, ANN).role).toBe('validator');
 
     await release(`PUT ${ANN}`, { status: 500 });
     await changing;
@@ -584,6 +586,62 @@ describe('useProjectEditMembers', () => {
 
     expect(roleRequests).toEqual([]);
     expect(shown(members)).toEqual(['Tess Lead:lead', 'Ann Andrews:contributor', 'Carl Cole:contributor']);
+  });
+
+  // @test unit: while a role change saves, members reloaded after another change (an add, removal or role change) still show its new role, though the reloaded list has the old one; once it ends its result stands: the new role when saved, even if the reload after it fails, else that member's old role alone
+  it.each<[string, (members: Members) => Promise<void>]>([
+    ['an add', members => members.addMember(bobUser)],
+    ['a removal', members => members.removeMember(member(members, CARL))],
+    ['a role change', members => members.updateMemberRole(member(members, CARL), 'validator')]
+  ])('keeps showing a role change still saving when the members are reloaded after %s', async (_, change) => {
+    const { members } = await mountLoaded();
+    confirmWith(true);
+    hold(`PUT ${ANN}`);
+    const changing = members.updateMemberRole(member(members, ANN), 'validator');
+    await vi.waitFor(() => expect(waiting.has(`PUT ${ANN}`)).toBe(true));
+
+    await change(members);
+
+    // That change's reload has Ann's old role: her save hasn't reached the API yet.
+    expect(roleRequests.filter(request => request === 'GET')).toHaveLength(1);
+    expect(serverRoles.find(row => row.user_id === ANN)!.role).toBe('contributor');
+    expect(member(members, ANN).role).toBe('validator');
+
+    await release(`PUT ${ANN}`);
+    await changing;
+
+    expect(member(members, ANN).role).toBe('validator');
+  });
+
+  it('keeps the new role once saved, even if the reload after it fails', async () => {
+    const { members } = await mountLoaded();
+    hold(`PUT ${ANN}`);
+    const changing = members.updateMemberRole(member(members, ANN), 'validator');
+    await vi.waitFor(() => expect(waiting.has(`PUT ${ANN}`)).toBe(true));
+    await members.addMember(bobUser);
+
+    failNext('GET', { status: 500 });
+    await release(`PUT ${ANN}`);
+    await changing;
+
+    expect(toastWarning).toHaveBeenLastCalledWith('Contributor role updated, but the team list could not be refreshed.');
+    expect(shown(members)).toEqual(['Tess Lead:lead', 'Ann Andrews:validator', 'Carl Cole:contributor', 'Bob Baker:contributor']);
+  });
+
+  it('shows the API\'s role in later reloads once a role change has ended', async () => {
+    const { members } = await mountLoaded();
+
+    // A failed change: the reload after Carl's change shows Ann's role from the API.
+    failNext(`PUT ${ANN}`, { status: 500 });
+    await members.updateMemberRole(member(members, ANN), 'validator');
+    await members.updateMemberRole(member(members, CARL), 'validator');
+    expect(member(members, ANN).role).toBe('contributor');
+
+    // A saved change that someone else then undoes: the next reload shows that too.
+    await members.updateMemberRole(member(members, ANN), 'validator');
+    serverRoles = serverRoles.map(row => (row.user_id === ANN ? { ...row, role: 'contributor' } : row));
+    await members.updateMemberRole(member(members, CARL), 'contributor');
+    expect(member(members, ANN).role).toBe('contributor');
   });
 
   // @test unit: removeMember asks first ("Remove Contributor", "Remove <name> from this project?", a danger-styled Remove and Cancel); Cancel sends nothing; Remove DELETEs the role, drops the member and reloads; a lead is never removed: it toasts "At least one lead must remain on the project." without asking
