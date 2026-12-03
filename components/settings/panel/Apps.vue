@@ -3,7 +3,34 @@
     class="card mb-4 setting-card-item"
     @submit.prevent="saveExternalAppConfiguration"
   >
-    <div class="card-body border-bottom">
+    <div
+      v-if="loadFailed"
+      class="card-body border-bottom"
+    >
+      <h2 class="card-title">
+        External Apps
+      </h2>
+
+      <div
+        class="alert alert-danger mb-0"
+        role="alert"
+      >
+        <p>External app settings couldn't be loaded.</p>
+        <button
+          type="button"
+          class="btn btn-outline-danger"
+          :disabled="isLoading"
+          @click="loadLongFormQuestSettings"
+        >
+          Try again
+        </button>
+      </div>
+    </div><!-- .card-body -->
+
+    <div
+      v-else
+      class="card-body border-bottom"
+    >
       <h2 class="card-title">
         External Apps
       </h2>
@@ -215,7 +242,7 @@ import { isHttpUrl, normalizeUrl } from '~/util/url';
 import { toast } from 'vue3-toastify';
 import 'vue3-toastify/dist/index.css';
 
-import type { QuestSettingsPatch, Workspace, WorkspaceAppAccess } from '~/types/workspaces';
+import type { QuestSettingsPatch, QuestSettingsType, Workspace, WorkspaceAppAccess } from '~/types/workspaces';
 
 const longFormQuestSchemaUrl = import.meta.env.VITE_LONG_FORM_QUEST_SCHEMA;
 const longFormQuestExampleUrl = import.meta.env.VITE_LONG_FORM_QUEST_EXAMPLE_URL;
@@ -237,17 +264,38 @@ function externalAppAccessToSave(): WorkspaceAppAccess {
   return isPublished.value ? workspace.externalAppAccess || 1 : 0;
 }
 
-const [longFormQuestSettings] = await Promise.all([
-  workspacesClient.getLongFormQuestSettings(workspace.id),
-]);
-
 const longFormQuestSchema = ref<object | undefined>();
-const longFormQuestType = ref(longFormQuestSettings.type);
-const longFormQuestDef = ref(longFormQuestSettings.definition);
-const longFormQuestUrl = ref(longFormQuestSettings.url);
+const longFormQuestType = ref<QuestSettingsType>('NONE');
+const longFormQuestDef = ref<string>();
+const longFormQuestUrl = ref<string>();
 const workspaceOverrideConflicts = ref(Boolean(workspace.overrideConflicts));
 const longFormQuestError = ref<string | null>(null);
 const isDraggingQuest = ref(false);
+const isLoading = ref(false);
+const loadFailed = ref(false);
+
+// If the quest settings can't be loaded, the panel says so in place of its
+// settings and offers no Save, so blank fields can't overwrite them.
+async function loadLongFormQuestSettings() {
+  isLoading.value = true;
+
+  try {
+    const settings = await workspacesClient.getLongFormQuestSettings(workspace.id);
+
+    longFormQuestType.value = settings.type;
+    longFormQuestDef.value = settings.definition;
+    longFormQuestUrl.value = settings.url;
+    loadFailed.value = false;
+  }
+  catch {
+    loadFailed.value = true;
+  }
+  finally {
+    isLoading.value = false;
+  }
+}
+
+await loadLongFormQuestSettings();
 
 watch(
   [

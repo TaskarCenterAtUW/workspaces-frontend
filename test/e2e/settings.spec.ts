@@ -570,4 +570,39 @@ test.describe('external apps panel', () => {
     await expect(field).toHaveCSS('border-top-style', 'solid');
     await expect(field).toHaveValue('{\n  "quests": []\n}');
   });
+
+  // @test e2e: when its settings can't be loaded, the settings page still shows General, Custom Imagery
+  //            and Delete, and External Apps shows "External app settings couldn't be loaded." with
+  //            "Try again" and no Save; "Try again" loads the settings
+  test('keeps the settings page working when the External Apps settings can\'t be loaded', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubSettings(page);
+    let questSettingsAvailable = false;
+    await page.route('**/workspaces/1/quests/long/settings', (route) => {
+      if (route.request().method() === 'GET') {
+        return questSettingsAvailable
+          ? route.fulfill({ json: emptyQuestSettings })
+          : route.fulfill({ status: 503, body: 'Service Unavailable' });
+      }
+      return route.fallback();
+    });
+
+    await page.goto('/workspace/1/settings');
+
+    const apps = page.locator('form.card', { hasText: 'External Apps' });
+    await expect(apps.getByRole('alert')).toContainText('External app settings couldn\'t be loaded.');
+    await expect(apps.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await expect(apps.getByLabel(/Publish this workspace/i)).toHaveCount(0);
+
+    await expect(page.locator('section.card').first().getByLabel('Workspace Title')).toHaveValue(aWorkspace.title);
+    await expect(page.locator('form.card', { hasText: 'Custom Imagery' }).getByLabel('Imagery JSON Definition')).toBeEnabled();
+    await expect(page.locator('div.card', { hasText: 'Delete Workspace' }).getByRole('button', { name: /^I understand/ })).toBeEnabled();
+
+    questSettingsAvailable = true;
+    await apps.getByRole('button', { name: 'Try again' }).click();
+
+    await expect(apps.getByLabel(/Publish this workspace/i)).toBeChecked();
+    await expect(apps.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await expect(apps.getByRole('alert')).toHaveCount(0);
+  });
 });
