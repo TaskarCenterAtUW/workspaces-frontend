@@ -267,7 +267,6 @@ watch(
     () => props.aoi,
     () => props.tasks,
     () => props.taskGrid,
-    () => taskFeatureCollection.value,
     () => mapReady.value,
   ],
   () => {
@@ -282,6 +281,23 @@ watch(
     fitMapToData();
   },
   { deep: true },
+);
+
+/**
+ * Selecting a task re-sends only the tasks, so the selected one is highlighted and drawn on top,
+ * and leaves the camera where it is. A task entirely outside the view (a pick from the Tasks list)
+ * is brought into view on its own.
+ */
+watch(
+  () => props.selectedTaskId,
+  () => {
+    if (!mapReady.value || !detailMap) {
+      return;
+    }
+
+    (detailMap.getSource(TASK_SOURCE_ID) as GeoJSONSource | undefined)?.setData(taskFeatureCollection.value);
+    showSelectedTask();
+  },
 );
 
 /**
@@ -529,6 +545,23 @@ function fitMapToData() {
   });
 
   hasFittedInitialBounds = true;
+}
+
+/** Fits the view to the selected task when it is entirely outside the view, e.g. picked from the Tasks list. */
+function showSelectedTask() {
+  const task = props.tasks.find(item => item.id === props.selectedTaskId);
+  const bounds = task?.geometry ? getFeatureBounds(task.geometry) : null;
+
+  if (!detailMap || !bounds || detailMap.getBounds().intersects(bounds)) {
+    return;
+  }
+
+  detailMap.fitBounds(bounds, {
+    padding: resolvePadding(),
+    duration: 500,
+    maxZoom: 14,
+    essential: true,
+  });
 }
 
 function focusSmallTask(task: ProjectWizardGeneratedTaskFeature) {
