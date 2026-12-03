@@ -606,3 +606,39 @@ test.describe('external apps panel', () => {
     await expect(apps.getByRole('alert')).toHaveCount(0);
   });
 });
+
+// --- from components/settings/panel/Imagery.vue ------------------------------
+test.describe('custom imagery panel', () => {
+  // @test e2e: dragging a file over "Imagery JSON Definition" shows the dashed drop highlight,
+  //            which clears when the drag leaves or the file is dropped
+  test('highlights "Imagery JSON Definition" while a file is dragged over it', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubSettings(page);
+
+    await page.goto('/workspace/1/settings');
+
+    const imagery = page.locator('form.card', { hasText: 'Custom Imagery' });
+    const field = imagery.getByLabel('Imagery JSON Definition');
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+
+    const dataTransfer = await page.evaluateHandle((definition) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([JSON.stringify(definition)], 'imagery.json', { type: 'application/json' }));
+      return transfer;
+    }, validImageryDef);
+
+    await field.dispatchEvent('dragover', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'dashed');
+
+    await field.dispatchEvent('dragleave', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+
+    await field.dispatchEvent('dragover', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'dashed');
+
+    await field.dispatchEvent('drop', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+    await expect(field).toHaveValue(JSON.stringify(validImageryDef, null, 2));
+  });
+});
