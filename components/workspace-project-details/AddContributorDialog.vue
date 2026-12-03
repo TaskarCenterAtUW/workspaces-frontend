@@ -91,6 +91,13 @@
             </span>
           </button>
         </div>
+
+        <p
+          v-if="!loading && addableUserCount > MAX_LISTED_ADDABLE_USERS"
+          class="project-detail-add-contributor-more"
+        >
+          Showing {{ MAX_LISTED_ADDABLE_USERS }} of {{ addableUserCount }}. Search by name or email to find others.
+        </p>
       </div>
 
       <div class="project-detail-add-contributor-field">
@@ -172,13 +179,32 @@ const roleOptions: SelectOption[] = [
   { label: 'Contributor', value: 'contributor' },
 ];
 
-const displayUsers = computed(() =>
-  props.users.slice(0, 10).map(user => ({
-    existing: props.existingUserIds.includes(user.authUid),
-    initial: getInitial(user.displayName),
-    user,
-  })),
+const MAX_LISTED_ADDABLE_USERS = 10;
+
+const addableUserCount = computed(() =>
+  props.users.filter(user => !isExistingUser(user.authUid)).length
 );
+
+// List users in order until MAX_LISTED_ADDABLE_USERS who can be added are shown. People
+// already on the project still appear among them, but don't use up any of those places.
+const displayUsers = computed(() => {
+  let listedAddableUsers = 0;
+
+  return props.users
+    .filter((user) => {
+      if (isExistingUser(user.authUid)) {
+        return listedAddableUsers < MAX_LISTED_ADDABLE_USERS;
+      }
+
+      listedAddableUsers += 1;
+      return listedAddableUsers <= MAX_LISTED_ADDABLE_USERS;
+    })
+    .map(user => ({
+      existing: isExistingUser(user.authUid),
+      initial: getInitial(user.displayName),
+      user
+    }));
+});
 
 const canSubmit = computed(() =>
   selectedUserId.value.trim().length > 0,
@@ -371,6 +397,14 @@ function selectUser(userId: string) {
   margin: 0;
   color: rgba($secondary, 0.96);
   font-size: 0.92rem;
+}
+
+.project-detail-add-contributor-more {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  color: rgba($secondary, 0.96);
+  font-size: 0.88rem;
+  border-top: 1px solid rgba($text-navy, 0.08);
 }
 
 .project-detail-add-contributor-field :deep(.tdei-select-toggle) {
