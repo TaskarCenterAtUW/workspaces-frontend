@@ -240,7 +240,7 @@ test.describe('project edit team members', () => {
     await expect(page.getByText('No users match your search.')).toHaveCount(0);
   });
 
-  test('a role change that fails after someone was added meanwhile puts back only that role', async ({ page }) => {
+  test('a role change still saving while someone is added stays busy until it ends, and if it fails puts back only that role', async ({ page }) => {
     await stubProjectEdit(page);
     await stubTeamMembers(page);
     const roleChange = gate();
@@ -265,6 +265,11 @@ test.describe('project edit team members', () => {
       .click();
     // Bob's controls come back once his add and the reload after it are done.
     await expect(page.getByRole('button', { name: 'Remove Bob Baker' })).toBeEnabled();
+    await expect(page.getByRole('combobox', { name: /^Change role for Bob Baker/ })).toBeEnabled();
+    // Ann's change is still saving, so her controls, and Cancel, stay disabled.
+    await expect(annRole).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Remove Ann Andrews' })).toBeDisabled();
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeDisabled();
 
     roleChange.open();
 
@@ -272,5 +277,8 @@ test.describe('project edit team members', () => {
     await expect(annRole).toHaveAccessibleName('Change role for Ann Andrews: Contributor');
     await expect(page.locator('.project-edit-member-item').filter({ hasText: 'Bob Baker' })).toBeVisible();
     await expect(page.locator('.project-edit-member-item')).toHaveCount(3);
+    await expect(annRole).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Remove Ann Andrews' })).toBeEnabled();
+    await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toBeEnabled();
   });
 });

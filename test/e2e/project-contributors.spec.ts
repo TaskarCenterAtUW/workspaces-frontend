@@ -224,9 +224,8 @@ function addContributorDialog(page: Page) {
   return page.getByRole('dialog', { name: 'Add Contributor' });
 }
 
-// The dialog's own Cancel and Add buttons. They are found by place, because the dialog
-// also shows Bootstrap's default footer (its own Cancel and OK), and a spinner replaces
-// Add's label while saving.
+// The dialog's own Cancel and Add buttons. They are found by place, because a spinner
+// replaces Add's label while saving.
 function dialogActions(page: Page) {
   return addContributorDialog(page).locator('.project-detail-add-contributor-actions');
 }
@@ -242,6 +241,8 @@ function saveButton(page: Page) {
 async function openAddContributor(page: Page) {
   await contributorsCard(page).getByRole('button', { name: /Add Contributor/ }).click();
   await expect(addContributorDialog(page)).toBeVisible();
+  // The dialog takes focus once it has opened; typing before then would be cut off.
+  await expect(addContributorDialog(page)).toBeFocused();
 }
 
 async function pickDialogRole(page: Page, role: 'Validator' | 'Contributor') {
@@ -284,6 +285,10 @@ test.describe('project contributors', () => {
       await openAddContributor(page);
 
       const dialog = addContributorDialog(page);
+      // No Bootstrap footer under the dialog's own actions: one Cancel, and no OK.
+      await expect(dialog.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(1);
+      await expect(dialog.getByRole('button', { name: 'OK', exact: true })).toHaveCount(0);
+      await expect(saveButton(page)).toHaveText('Add Contributor');
       await expect(dialog.getByRole('listbox', { name: 'Available users' })).toBeVisible();
       await expect(dialog.getByRole('option')).toHaveCount(4);
       expect(api.userSearches).toEqual(['']);
@@ -355,6 +360,35 @@ test.describe('project contributors', () => {
       await expect(dialog.getByRole('option')).toHaveText([/Bob Baker/]);
     });
 
+    test('while a search loads, Add is disabled, even with someone picked from the previous results', async ({ page }) => {
+      const api = await openContributorsTab(page);
+      const slowSearch = gate();
+      await page.route(isUsersUrl, async (route) => {
+        if (searchTextOf(route.request()) === 'an') {
+          await slowSearch.opened;
+        }
+        await route.fallback();
+      });
+
+      await openAddContributor(page);
+      const dialog = addContributorDialog(page);
+      await dialog.getByRole('option', { name: /Ann Andrews/ }).click();
+      await expect(saveButton(page)).toBeEnabled();
+
+      await dialog.getByLabel('Search users').fill('an');
+      await expect.poll(() => api.userSearches).toEqual(['', 'an']);
+      await expect(dialog.getByText('Loading users...')).toBeVisible();
+      await expect(saveButton(page)).toBeDisabled();
+
+      // The results for "an" still offer Ann, so she stays picked.
+      slowSearch.open();
+
+      await expect(dialog.getByRole('option')).toHaveText([/Ann Andrews/]);
+      await expect(dialog.getByRole('option', { name: /Ann Andrews/ })).toHaveAttribute('aria-selected', 'true');
+      await expect(saveButton(page)).toBeEnabled();
+      expect(api.roleWrites).toEqual([]);
+    });
+
     test('adding someone as Validator saves { user_id, role }, keeps the dialog open and busy while it saves, then closes and lists them', async ({ page }) => {
       const api = await openContributorsTab(page);
       const saving = gate();
@@ -380,6 +414,16 @@ test.describe('project contributors', () => {
       await expect(saveButton(page).getByRole('status')).toBeVisible();
       await expect(saveButton(page)).not.toContainText('Add Contributor');
       await expect(cancelButton(page)).toBeDisabled();
+      await expect(dialog.getByRole('button', { name: 'Close', exact: true })).toBeDisabled();
+
+      // Neither Escape (from inside the dialog) nor a click outside it closes it while it saves.
+      // A close would drop the modal's "show" class at once and hide it after its fade.
+      await dialog.getByLabel('Search users').press('Escape');
+      await page.mouse.click(5, 5);
+      await page.waitForTimeout(600);
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toHaveClass(/(^|\s)show(\s|$)/);
+      await expect(dialog.getByRole('option', { name: /Ann Andrews/ })).toHaveAttribute('aria-selected', 'true');
 
       saving.open();
 
@@ -417,7 +461,7 @@ test.describe('project contributors', () => {
       await expect(cancelButton(page)).toBeEnabled();
     });
 
-    test('if the add is saved but the list can\'t be reloaded, the dialog still closes with a warning', async ({ page }) => {
+    test('if the add is saved but the list can\'t be reloaded, the dialog still closes with a warning, and lists them anyway', async ({ page }) => {
       const api = await openContributorsTab(page);
       // Both loads as the page opens are done, so the next one is the reload after the add.
       await expect.poll(() => api.rolesLoads).toBe(2);
@@ -432,15 +476,30 @@ test.describe('project contributors', () => {
       await openAddContributor(page);
       const dialog = addContributorDialog(page);
       await dialog.getByRole('option', { name: /Ann Andrews/ }).click();
+      await pickDialogRole(page, 'Validator');
       await saveButton(page).click();
 
       await expect(page.locator('.Toastify__toast--warning'))
         .toContainText('Contributor added, but the list could not be refreshed.');
       await expect(dialog).toBeHidden();
       expect(api.roleWrites).toEqual([
-        { method: 'POST', path: ROLES_PATH, body: { user_id: ANN_ID, role: 'contributor' } }
+        { method: 'POST', path: ROLES_PATH, body: { user_id: ANN_ID, role: 'validator' } }
       ]);
+      expect(api.rolesLoads).toBe(3);
       await expect(page.locator('.Toastify__toast--error')).toHaveCount(0);
+
+      // The add is saved, so Ann is listed with her new role, though the list wasn't reloaded.
+      await expect(contributorsCard(page).getByRole('heading', { level: 2 })).toHaveText('Contributors (4)');
+      await expect(contributorRow(page, 'Ann Andrews')).toContainText('Validator access');
+      await expect(contributorRow(page, 'Ann Andrews').getByRole('combobox'))
+        .toHaveAccessibleName('Change role for Ann Andrews: Validator');
+
+      // So the dialog shows her as already added, rather than offering her again.
+      await openAddContributor(page);
+      const ann = dialog.getByRole('option', { name: /Ann Andrews/ });
+      await expect(ann).toBeDisabled();
+      await expect(ann).toContainText('Already added');
+      expect(api.roleWrites).toHaveLength(1);
     });
   });
 
@@ -519,6 +578,49 @@ test.describe('project contributors', () => {
       await expect(contributorRow(page, 'Cara Contributor')).toBeVisible();
       await expect(contributorRow(page, 'Cara Contributor').getByRole('button', { name: 'Remove Cara Contributor' })).toBeEnabled();
       await expect(contributorsCard(page).getByRole('heading', { level: 2 })).toHaveText('Contributors (3)');
+    });
+  });
+
+  test.describe('two people at once', () => {
+    test('a role change and a removal saving together each keep their row busy until their own ends', async ({ page }) => {
+      const api = await openContributorsTab(page);
+      const caraSave = gate();
+      const vicRemoval = gate();
+      await page.route(isRoleUrl, async (route) => {
+        const userId = new URL(route.request().url()).pathname.split('/').pop();
+        await (userId === CARA_ID ? caraSave.opened : vicRemoval.opened);
+        await route.fallback();
+      });
+      const cara = contributorRow(page, 'Cara Contributor');
+      const vic = contributorRow(page, 'Vic Validator');
+
+      await pickRowRole(page, 'Cara Contributor', 'Validator');
+      await expect(cara.getByRole('combobox')).toBeDisabled();
+      await expect(cara.getByRole('button', { name: 'Remove Cara Contributor' })).toBeDisabled();
+
+      // Vic's removal starts while Cara's role change is still saving.
+      await vic.getByRole('button', { name: 'Remove Vic Validator' }).click();
+      await page.getByRole('dialog', { name: 'Remove Contributor' }).getByRole('button', { name: 'Remove', exact: true }).click();
+      await expect.poll(() => api.roleWrites.map(write => write.method)).toEqual(['PUT', 'DELETE']);
+
+      await expect(vic.getByRole('combobox')).toBeDisabled();
+      await expect(vic.getByRole('button', { name: 'Remove Vic Validator' })).toBeDisabled();
+      await expect(cara.getByRole('combobox')).toBeDisabled();
+      await expect(cara.getByRole('button', { name: 'Remove Cara Contributor' })).toBeDisabled();
+
+      // Cara's change ends first: her row is free once the list has reloaded, and Vic's stays busy.
+      caraSave.open();
+      await expect.poll(() => api.rolesLoads).toBe(3);
+      await expect(cara.getByRole('combobox')).toBeEnabled();
+      await expect(cara.getByRole('combobox')).toHaveAccessibleName('Change role for Cara Contributor: Validator');
+      await expect(cara.getByRole('button', { name: 'Remove Cara Contributor' })).toBeEnabled();
+      await expect(vic.getByRole('combobox')).toBeDisabled();
+      await expect(vic.getByRole('button', { name: 'Remove Vic Validator' })).toBeDisabled();
+
+      vicRemoval.open();
+      await expect(vic).toHaveCount(0);
+      await expect(contributorsCard(page).getByRole('heading', { level: 2 })).toHaveText('Contributors (2)');
+      await expect(cara.getByRole('combobox')).toBeEnabled();
     });
   });
 

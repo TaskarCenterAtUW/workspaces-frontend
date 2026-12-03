@@ -633,7 +633,7 @@ async function openAddContributor(page: Page) {
   return dialog;
 }
 
-/** Closes the dialog with its own Cancel. Below it, Bootstrap's default footer adds a second Cancel and an OK. */
+/** Closes the dialog with its own Cancel. */
 async function cancelAddContributor(dialog: Locator) {
   await dialog.locator('.project-detail-add-contributor-actions').getByRole('button', { name: 'Cancel' }).click();
   await expect(dialog).toBeHidden();
@@ -1509,7 +1509,7 @@ test.describe('project page contributors', () => {
     await expect(page.getByRole('button', { name: 'Remove Casey Contributor' })).toBeVisible();
   });
 
-  test('"Add Contributor" loads the project group\'s users on first open, and reopening doesn\'t load them again', async ({ page }) => {
+  test('"Add Contributor" loads the project group\'s users on first open, and closing or reopening it doesn\'t load them again', async ({ page }) => {
     const api = await stubProjectApi(page);
     await openContributorsTab(page, api);
 
@@ -1517,13 +1517,15 @@ test.describe('project page contributors', () => {
     await expect(dialog.getByText('Ada Lovelace')).toBeVisible();
     expect(userSearches(api)).toHaveLength(1);
 
-    // Closing clears the dialog's search, which reloads the unfiltered list once typing would have paused.
+    // Closing sends no search, even once typing would have paused (250 ms).
     await cancelAddContributor(dialog);
-    await expect.poll(() => api.served.users).toBe(2);
+    await page.waitForTimeout(500);
+    expect(userSearches(api)).toHaveLength(1);
+
     dialog = await openAddContributor(page);
 
     await expect(dialog.getByText('Ada Lovelace')).toBeVisible();
-    expect(userSearches(api)).toHaveLength(2);
+    expect(userSearches(api)).toHaveLength(1);
   });
 
   test('a failed user load shows the API\'s message, and reopening the dialog tries again', async ({ page }) => {
@@ -1534,14 +1536,80 @@ test.describe('project page contributors', () => {
     await expect(page.getByText('The user directory is unavailable.')).toBeVisible();
     await expect(dialog.getByText('Ada Lovelace')).toHaveCount(0);
 
-    // Closing clears the dialog's search, which reloads the unfiltered list; let that fail too.
+    // Closing sends no search; reopening loads the users again.
     await cancelAddContributor(dialog);
-    await expect.poll(() => api.served.users).toBe(2);
     api.failing.delete('users');
     dialog = await openAddContributor(page);
 
     await expect(dialog.getByText('Ada Lovelace')).toBeVisible();
-    expect(userSearches(api)).toHaveLength(3);
+    expect(userSearches(api).map(request => request.params.get('searchText'))).toEqual(['', '']);
+  });
+
+  test('closing the dialog after a search sends no search, and it reopens listing the unfiltered users', async ({ page }) => {
+    const api = await stubProjectApi(page);
+    await openContributorsTab(page, api);
+    let dialog = await openAddContributor(page);
+    await expect(dialog.getByText('Brad Adler')).toBeVisible();
+
+    await dialog.getByLabel('Search users').fill('ada');
+    await expect(dialog.getByText('Brad Adler')).toHaveCount(0);
+    await expect(dialog.getByText('Ada Lovelace')).toBeVisible();
+    // A search sent on close would now fail, and say so after the dialog had closed.
+    api.failing.add('users');
+
+    await cancelAddContributor(dialog);
+    await page.waitForTimeout(500);
+
+    expect(userSearches(api).map(request => request.params.get('searchText'))).toEqual(['', 'ada']);
+    expect(await page.getByText('The user directory is unavailable.').count()).toBe(0);
+
+    // The users "ada" found don't match the empty search box it reopens with.
+    api.failing.delete('users');
+    dialog = await openAddContributor(page);
+
+    await expect(dialog.getByLabel('Search users')).toHaveValue('');
+    await expect(dialog.getByText('Brad Adler')).toBeVisible();
+    await expect(dialog.getByText('Ada Lovelace')).toBeVisible();
+    expect(userSearches(api).map(request => request.params.get('searchText'))).toEqual(['', 'ada', '']);
+  });
+
+  test('closing the dialog drops a search still loading or waiting to go out, so no error shows once it has closed', async ({ page }) => {
+    const api = await stubProjectApi(page);
+    await openContributorsTab(page, api);
+    let dialog = await openAddContributor(page);
+    await expect(dialog.getByText('Ada Lovelace')).toBeVisible();
+
+    // A search still loading when the dialog closes: its failure says nothing.
+    const releaseAd = hold(api, 'users:ad');
+    const adSearch = page.waitForRequest(request => new URL(request.url()).searchParams.get('searchText') === 'ad');
+    await dialog.getByLabel('Search users').fill('ad');
+    await adSearch;
+    await cancelAddContributor(dialog);
+    api.failing.add('users');
+    const adResponse = page.waitForResponse(response => new URL(response.url()).searchParams.get('searchText') === 'ad');
+    releaseAd();
+    await adResponse;
+    // Give the page time to handle the late response. Count the toasts now, rather than wait
+    // for none: a toast closes by itself after a few seconds.
+    await page.waitForTimeout(300);
+
+    expect(await page.getByText('The user directory is unavailable.').count()).toBe(0);
+
+    // A search typed just before the dialog closes never goes out (and would fail if it did).
+    // Typing and Escape are sent in one go, well within the 250 ms the search waits for typing
+    // to pause.
+    dialog = await openAddContributor(page);
+    await expect(dialog.getByText('Brad Adler')).toBeVisible();
+    await dialog.getByLabel('Search users').evaluate((input: HTMLInputElement) => {
+      input.value = 'br';
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    });
+    await expect(dialog).toBeHidden();
+    await page.waitForTimeout(500);
+
+    expect(userSearches(api).map(request => request.params.get('searchText'))).toEqual(['', 'ad']);
+    expect(await page.getByText('The user directory is unavailable.').count()).toBe(0);
   });
 
   test('a user search goes out once typing pauses, and an older, slower search never replaces newer results', async ({ page }) => {
@@ -1600,6 +1668,24 @@ test.describe('project page contributors', () => {
     await expect(dialog).toBeHidden();
     await expect(roleSelect(page, 'Ada Lovelace')).toHaveAccessibleName('Change role for Ada Lovelace: Validator');
     await expect(page.getByRole('heading', { name: 'Contributors (6)' })).toBeVisible();
+    expect(requestsTo(api, 'POST', `${PROJECT_API_PATH}/roles`).map(request => request.body))
+      .toEqual([{ user_id: ADA_ID, role: 'validator' }]);
+  });
+
+  test('an add whose reload fails still closes with a warning, and lists the person with their new role anyway', async ({ page }) => {
+    const api = await stubProjectApi(page);
+    await openContributorsTab(page, api);
+    const dialog = await openAddContributor(page);
+    api.failing.add('roles');
+
+    await dialog.getByText('Ada Lovelace').click();
+    await chooseOption(page, dialog.getByRole('combobox', { name: /^Select contributor role/ }), 'Validator');
+    await dialog.getByRole('button', { name: 'Add Contributor', exact: true }).click();
+
+    await expect(page.getByText('Contributor added, but the list could not be refreshed.')).toBeVisible();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByRole('heading', { name: 'Contributors (6)' })).toBeVisible();
+    await expect(roleSelect(page, 'Ada Lovelace')).toHaveAccessibleName('Change role for Ada Lovelace: Validator');
     expect(requestsTo(api, 'POST', `${PROJECT_API_PATH}/roles`).map(request => request.body))
       .toEqual([{ user_id: ADA_ID, role: 'validator' }]);
   });

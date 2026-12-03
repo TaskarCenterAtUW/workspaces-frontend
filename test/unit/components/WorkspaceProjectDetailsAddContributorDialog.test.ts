@@ -142,6 +142,19 @@ function addButton() {
   return actionButtons()[1]!;
 }
 
+function closeButton() {
+  return modal().querySelector<HTMLButtonElement>('.modal-header .btn-close')!;
+}
+
+function pressEscape() {
+  searchInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+}
+
+// The modal covers the page around its dialog box, so a click outside the box lands on it.
+function clickOutside() {
+  modal().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
+}
+
 async function click(element: HTMLElement) {
   element.click();
   await nextTick();
@@ -169,6 +182,8 @@ describe('AddContributorDialog', () => {
 
     await show(wrapper);
     expect(modal().querySelector('.modal-title')?.textContent?.trim()).toBe('Add Contributor');
+    // The dialog is named by its title.
+    expect(document.getElementById(modal().getAttribute('aria-labelledby')!)?.textContent?.trim()).toBe('Add Contributor');
 
     await click(cancelButton());
     await vi.waitFor(() => expect(isOpen()).toBe(false));
@@ -176,6 +191,17 @@ describe('AddContributorDialog', () => {
     await show(wrapper);
     wrapper.vm.hide();
     await vi.waitFor(() => expect(isOpen()).toBe(false));
+  });
+
+  // @test unit: the dialog has no footer: its own Cancel and "Add Contributor" are its only actions, with no second Cancel and no OK
+  it('has no footer, so Cancel and Add Contributor are its only actions', async () => {
+    await openDialog();
+
+    expect(modal().querySelector('.modal-footer')).toBeNull();
+    const buttonLabels = [...modal().querySelectorAll('button')].map(button => button.textContent?.trim());
+    expect(buttonLabels.filter(label => label === 'Cancel')).toHaveLength(1);
+    expect(buttonLabels).not.toContain('OK');
+    expect(actionButtons().map(button => button.textContent?.trim())).toEqual(['Cancel', 'Add Contributor']);
   });
 
   // @test unit: the results area is a polite live region; while loading it shows "Loading users..." in place of the list, and with no users "No users match your search."
@@ -363,16 +389,41 @@ describe('AddContributorDialog', () => {
     expect(wrapper.emitted('submit')).toEqual([[{ role: 'contributor', userId: 'ada-uid' }]]);
   });
 
-  // @test unit: while saving, Cancel and "Add Contributor" are disabled and the Add button shows a spinner instead of its label
-  it('disables Cancel and Add, with a spinner on Add, while saving', async () => {
+  // @test unit: while users are loading (e.g. a new search), "Add Contributor" is disabled and submits nothing, even with a user picked from the previous list; once the list arrives and still offers them, they stay picked and it is enabled again
+  it('can\'t add the previous pick while a new list loads', async () => {
+    const wrapper = await openDialog();
+    await click(option('Ada Lovelace'));
+    expect(addButton().disabled).toBe(false);
+
+    await wrapper.setProps({ loading: true });
+
+    expect(results().textContent).toContain('Loading users...');
+    expect(addButton().disabled).toBe(true);
+    // Fire the click even though the button is disabled: the dialog still submits nothing.
+    addButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await nextTick();
+    expect(wrapper.emitted('submit')).toBeUndefined();
+
+    await wrapper.setProps({ loading: false, users: [ada, cara] });
+
+    expect(selectedNames()).toEqual(['Ada Lovelace']);
+    expect(addButton().disabled).toBe(false);
+    await click(addButton());
+    expect(wrapper.emitted('submit')).toEqual([[{ role: 'contributor', userId: 'ada-uid' }]]);
+  });
+
+  // @test unit: while saving, Cancel, "Add Contributor" and the header close button are disabled, the Add button shows a spinner instead of its label, and neither Escape nor a click outside closes the dialog (as other project dialogs do while busy); hide() still closes it, as the page does once the add is saved
+  it('disables Cancel, Add and the close button, with a spinner on Add, while saving', async () => {
     const wrapper = await openDialog();
     await click(option('Ada Lovelace'));
     await click(addButton());
+    expect(closeButton().disabled).toBe(false);
 
     await wrapper.setProps({ saving: true });
 
     expect(cancelButton().disabled).toBe(true);
     expect(addButton().disabled).toBe(true);
+    expect(closeButton().disabled).toBe(true);
     expect(addButton().querySelector('[role="status"].spinner-border')).not.toBeNull();
     expect(addButton().textContent).not.toContain('Add Contributor');
 
@@ -380,18 +431,41 @@ describe('AddContributorDialog', () => {
 
     expect(cancelButton().disabled).toBe(false);
     expect(addButton().disabled).toBe(false);
+    expect(closeButton().disabled).toBe(false);
     expect(addButton().textContent?.trim()).toBe('Add Contributor');
   });
 
-  // @test unit: however the dialog closes (Cancel, the header close button, Escape or hide()), it clears the search text and the selected user, resets the role to Contributor and emits update:search with ""
+  it('stays open on Escape or a click outside while saving, and hide() still closes it', async () => {
+    const wrapper = await openDialog();
+    await click(option('Ada Lovelace'));
+    await pickRole('Validator');
+    await click(addButton());
+    await wrapper.setProps({ saving: true });
+
+    pressEscape();
+    clickOutside();
+    // Fire the click even though the button is disabled: it still doesn't close the dialog.
+    closeButton().dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    await settle();
+
+    expect(isOpen()).toBe(true);
+    expect(selectedNames()).toEqual(['Ada Lovelace']);
+    expect(roleValue()).toBe('Validator');
+    expect(wrapper.emitted('closed')).toBeUndefined();
+
+    wrapper.vm.hide();
+    await vi.waitFor(() => expect(isOpen()).toBe(false));
+    expect(wrapper.emitted('closed')).toEqual([[]]);
+  });
+
+  // @test unit: however the dialog closes (Cancel, the header close button, Escape, a click outside or hide()), it emits closed once, as it starts to close, then clears the search text and the selected user and resets the role to Contributor; clearing the search this way emits no update:search, so closing starts no search
   it.each<[string, (wrapper: DialogWrapper) => void]>([
     ['Cancel', () => cancelButton().click()],
-    ['the header close button', () => modal().querySelector<HTMLButtonElement>('.modal-header .btn-close')!.click()],
-    ['Escape', () => {
-      searchInput().dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
-    }],
+    ['the header close button', () => closeButton().click()],
+    ['Escape', pressEscape],
+    ['a click outside', clickOutside],
     ['hide()', wrapper => wrapper.vm.hide()]
-  ])('resets the search, pick and role when closed by %s', async (_, close) => {
+  ])('says it closed, and resets the search, pick and role, when closed by %s', async (_, close) => {
     const wrapper = await openDialog();
     await type('ad');
     await click(option('Ada Lovelace'));
@@ -399,8 +473,13 @@ describe('AddContributorDialog', () => {
 
     close(wrapper);
 
+    // At once, before its closing transition has run.
+    expect(wrapper.emitted('closed')).toEqual([[]]);
     await vi.waitFor(() => expect(isOpen()).toBe(false));
-    await vi.waitFor(() => expect(wrapper.emitted('update:search')).toEqual([['ad'], ['']]));
+    await settle();
+    expect(wrapper.emitted('closed')).toEqual([[]]);
+    // Only the search typed: none for the search box being cleared.
+    expect(wrapper.emitted('update:search')).toEqual([['ad']]);
 
     await show(wrapper);
     expect(searchInput().value).toBe('');
@@ -425,5 +504,6 @@ describe('AddContributorDialog', () => {
     expect(selectedNames()).toEqual(['Ada Lovelace']);
     expect(roleValue()).toBe('Validator');
     expect(wrapper.emitted('update:search')).toBeUndefined();
+    expect(wrapper.emitted('closed')).toBeUndefined();
   });
 });

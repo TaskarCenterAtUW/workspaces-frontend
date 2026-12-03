@@ -49,7 +49,7 @@ interface TabProps {
   availableUsersLoading: boolean;
   contributors: WorkspaceProjectContributor[];
   loadFailed: boolean;
-  updatingContributorId: string | null;
+  updatingContributorIds: string[];
 }
 
 const mounted: { unmount(): void }[] = [];
@@ -356,17 +356,41 @@ describe('ContributorsTab', () => {
     expect(selectValue(roleSelect(cara)!)).toBe('Contributor');
   });
 
-  // @test unit: Remove ("Remove <name>") emits remove-contributor with that contributor; while updatingContributorId is a row's id, that row's role select and Remove are disabled and other rows stay enabled
+  // @test unit: Remove ("Remove <name>") emits remove-contributor with that contributor; while updatingContributorIds lists a row's id, that row's role select and Remove are disabled and other rows stay enabled; several rows can be busy at once, each until its id leaves the list
   it('emits Remove with the contributor, and disables the row being updated', async () => {
     const wrapper = await mountTab();
 
     await click(removeButton('Vic Validator')!);
     expect(wrapper.emitted('remove-contributor')).toEqual([[vic]]);
 
-    await wrapper.setProps({ updatingContributorId: 'vic-uid' });
+    await wrapper.setProps({ updatingContributorIds: ['vic-uid'] });
 
     expect(roleSelect(vic)!.disabled).toBe(true);
     expect(removeButton('Vic Validator')!.disabled).toBe(true);
+    expect(roleSelect(cara)!.disabled).toBe(false);
+    expect(removeButton('Cara Contributor')!.disabled).toBe(false);
+  });
+
+  it('keeps each of several rows being updated disabled until its own id leaves the list', async () => {
+    const dee = person('dee-uid', 'Dee Contributor');
+    const wrapper = await mountTab({ contributors: [...team, dee], updatingContributorIds: ['vic-uid', 'cara-uid'] });
+
+    expect(roleSelect(vic)!.disabled).toBe(true);
+    expect(removeButton('Vic Validator')!.disabled).toBe(true);
+    expect(roleSelect(cara)!.disabled).toBe(true);
+    expect(removeButton('Cara Contributor')!.disabled).toBe(true);
+    expect(roleSelect(dee)!.disabled).toBe(false);
+    expect(removeButton('Dee Contributor')!.disabled).toBe(false);
+
+    await wrapper.setProps({ updatingContributorIds: ['cara-uid'] });
+
+    expect(roleSelect(vic)!.disabled).toBe(false);
+    expect(removeButton('Vic Validator')!.disabled).toBe(false);
+    expect(roleSelect(cara)!.disabled).toBe(true);
+    expect(removeButton('Cara Contributor')!.disabled).toBe(true);
+
+    await wrapper.setProps({ updatingContributorIds: [] });
+
     expect(roleSelect(cara)!.disabled).toBe(false);
     expect(removeButton('Cara Contributor')!.disabled).toBe(false);
   });
@@ -476,7 +500,7 @@ describe('ContributorsTab', () => {
     expect(nextButton().disabled).toBe(true);
   });
 
-  // @test unit: Add Contributor (disabled while addingContributor) emits open-add-contributor and opens the Add Contributor dialog; closeAddContributorDialog() closes it
+  // @test unit: Add Contributor (disabled while addingContributor) emits open-add-contributor and opens the Add Contributor dialog; closeAddContributorDialog() closes it; however the dialog closes, it emits close-add-contributor once, and no search-available-users
   it('opens the Add Contributor dialog, and closes it when asked', async () => {
     const wrapper = await mountTab();
     expect(isDialogOpen()).toBe(false);
@@ -484,9 +508,29 @@ describe('ContributorsTab', () => {
     await openAddContributor();
     expect(wrapper.emitted('open-add-contributor')).toEqual([[]]);
     expect(dialog().querySelector('.modal-title')?.textContent?.trim()).toBe('Add Contributor');
+    expect(wrapper.emitted('close-add-contributor')).toBeUndefined();
 
     wrapper.vm.closeAddContributorDialog();
     await vi.waitFor(() => expect(isDialogOpen()).toBe(false));
+    expect(wrapper.emitted('close-add-contributor')).toEqual([[]]);
+    expect(wrapper.emitted('search-available-users')).toBeUndefined();
+  });
+
+  it('says when the dialog closes, without a search, however it was closed', async () => {
+    const wrapper = await mountTab({ availableUsers: [availableUser('new-uid', 'Nia New')] });
+    await openAddContributor();
+    const input = dialog().querySelector<HTMLInputElement>('#project-detail-add-contributor-search')!;
+    input.value = 'nia';
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+    await nextTick();
+
+    // The dialog's own Cancel.
+    await click(dialog().querySelectorAll<HTMLButtonElement>('.project-detail-add-contributor-actions button')[0]!);
+    await vi.waitFor(() => expect(isDialogOpen()).toBe(false));
+
+    expect(wrapper.emitted('close-add-contributor')).toEqual([[]]);
+    // Only the search typed: clearing the box on close starts none.
+    expect(wrapper.emitted('search-available-users')).toEqual([['nia']]);
   });
 
   it('disables Add Contributor while an add is saving', async () => {

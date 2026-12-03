@@ -248,6 +248,11 @@ function member(members: Members, id: string) {
   return members.editableMembers.value.find(candidate => candidate.id === id)!;
 }
 
+// The busy members' ids, sorted: the order they're listed in means nothing.
+function busyIds(members: Members) {
+  return [...members.mutatingMemberIds.value].sort();
+}
+
 function resultIds(members: Members) {
   return members.memberSearchResults.value.map(user => user.authUid);
 }
@@ -517,7 +522,7 @@ describe('useProjectEditMembers', () => {
     await members.addMember(asWorkspaceUser(TDEI_USERS[1]!));
 
     expect(roleRequests).toEqual([]);
-    expect(members.mutatingMemberId.value).toBeNull();
+    expect(members.mutatingMemberIds.value).toEqual([]);
   });
 
   // @test unit: updateMemberRole shows the new role at once, PUTs it and reloads the members; a failed PUT puts back only that member's old role, keeping changes to other members saved meanwhile; it sends nothing for a lead member, for a "lead" or unknown role, or for the member's current role
@@ -699,7 +704,7 @@ describe('useProjectEditMembers', () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  // @test unit: mutatingMemberId is the user's id while their add, role change or removal is in flight, and null again once it ends, whether it succeeded or failed
+  // @test unit: mutatingMemberIds lists the user's id while their add, role change or removal is in flight, and drops it once that ends, whether it succeeded or failed; when several people are changed at once, each stays listed until their own change ends
   it.each<[string, string, string, (members: Members) => Promise<void>]>([
     ['an add', 'POST', BOB, members => members.addMember(bobUser)],
     ['a role change', `PUT ${ANN}`, ANN, members => members.updateMemberRole(member(members, ANN), 'validator')],
@@ -707,22 +712,52 @@ describe('useProjectEditMembers', () => {
   ])('marks the member busy during %s, whether it succeeds or fails', async (_, key, id, mutate) => {
     const { members } = await mountLoaded();
     confirmWith(true);
-    expect(members.mutatingMemberId.value).toBeNull();
+    expect(members.mutatingMemberIds.value).toEqual([]);
 
     hold(key);
     const failingRun = mutate(members);
     await vi.waitFor(() => expect(waiting.has(key)).toBe(true));
-    expect(members.mutatingMemberId.value).toBe(id);
+    expect(members.mutatingMemberIds.value).toEqual([id]);
     await release(key, { status: 500 });
     await failingRun;
-    expect(members.mutatingMemberId.value).toBeNull();
+    expect(members.mutatingMemberIds.value).toEqual([]);
 
     hold(key);
     const succeedingRun = mutate(members);
     await vi.waitFor(() => expect(waiting.has(key)).toBe(true));
-    expect(members.mutatingMemberId.value).toBe(id);
+    expect(members.mutatingMemberIds.value).toEqual([id]);
     await release(key);
     await succeedingRun;
-    expect(members.mutatingMemberId.value).toBeNull();
+    expect(members.mutatingMemberIds.value).toEqual([]);
+  });
+
+  it('keeps each member busy until their own change ends, when several are changed at once', async () => {
+    const { members } = await mountLoaded();
+    confirmWith(true);
+    hold(`PUT ${ANN}`);
+    hold(`DELETE ${CARL}`);
+    hold('POST');
+
+    const changing = members.updateMemberRole(member(members, ANN), 'validator');
+    await vi.waitFor(() => expect(waiting.has(`PUT ${ANN}`)).toBe(true));
+    const removing = members.removeMember(member(members, CARL));
+    await vi.waitFor(() => expect(waiting.has(`DELETE ${CARL}`)).toBe(true));
+    const adding = members.addMember(bobUser);
+    await vi.waitFor(() => expect(waiting.has('POST')).toBe(true));
+    expect(busyIds(members)).toEqual([ANN, BOB, CARL]);
+
+    // Carl's removal ends first, and only Carl is free again.
+    await release(`DELETE ${CARL}`);
+    await removing;
+    expect(busyIds(members)).toEqual([ANN, BOB]);
+
+    // A failed add frees only Bob.
+    await release('POST', { status: 500 });
+    await adding;
+    expect(busyIds(members)).toEqual([ANN]);
+
+    await release(`PUT ${ANN}`);
+    await changing;
+    expect(busyIds(members)).toEqual([]);
   });
 });

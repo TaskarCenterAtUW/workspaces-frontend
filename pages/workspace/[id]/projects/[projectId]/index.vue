@@ -77,7 +77,11 @@
 //            slower search never replaces newer results; people already on the project show "Already added"; adding someone as Validator or
 //            Contributor posts {user_id, role} to .../roles, and the dialog stays open with a spinner until the API answers, then closes and
 //            the reloaded list shows them; a failed add keeps the dialog open with the person and role still chosen and shows the API's
-//            message; an add whose reload fails still closes, with a warning that the list couldn't be refreshed
+//            message; an add whose reload fails still closes, with a warning that the list couldn't be refreshed, and lists the
+//            person with their new role anyway, as the Edit Project page does
+// @test e2e: closing the Add Contributor dialog sends no user search, and drops a search still waiting to go out or loading, so no error
+//            shows once it has closed; it reopens with an empty search listing the unfiltered users, reloaded only if a search had
+//            replaced them (or their load had failed)
 // @test e2e: removing a contributor asks "Remove {name} from this project?"; Remove sends DELETE .../roles/{userId} and drops them from the list,
 //            Cancel changes nothing, and a failure shows an error toast and keeps them
 // @test e2e: changing a contributor's role in their row (Validator or Contributor) shows it at once and sends PUT .../roles/{userId} {role}; if
@@ -320,8 +324,9 @@
               :available-users-loading="projectGroupUsersLoading"
               :contributors="supplemental.contributors"
               :load-failed="projectContributorsLoadFailed"
-              :updating-contributor-id="mutatingContributorId"
+              :updating-contributor-ids="mutatingContributorIds"
               @add-contributor="handleAddContributor"
+              @close-add-contributor="handleCloseAddContributorDialog"
               @open-add-contributor="handleOpenAddContributorDialog"
               @remove-contributor="confirmRemoveContributor"
               @search-available-users="handleSearchAvailableUsers"
@@ -586,9 +591,13 @@ const currentUserId = computed(() => workspaceProjectsClient.auth.subject || nul
 const addingContributor = ref(false);
 const isActivatingProject = ref(false);
 const projectGroupUserSearchQuery = ref('');
-const projectGroupUsersLoaded = ref(false);
+// The search text projectGroupUsers answers ('' for the unfiltered list), or null while none
+// has loaded.
+const projectGroupUsersSearchText = ref<string | null>(null);
 const projectGroupUsersLoading = ref(false);
-const mutatingContributorId = ref<string | null>(null);
+// The contributors whose role change or removal is saving, each listed until their own change
+// ends, so one change ending doesn't free another person's row while theirs still saves.
+const mutatingContributorIds = ref<string[]>([]);
 const mutatingTaskNumber = ref<number | null>(null);
 const selectedTaskId = ref<string | null>(null);
 const selectedTask = computed(() =>
@@ -875,11 +884,15 @@ async function loadProjectGroupUsers(searchText: string = '') {
     }
 
     projectGroupUsers.value = users;
-    projectGroupUsersLoaded.value = true;
+    projectGroupUsersSearchText.value = searchText;
   }
   catch (error) {
+    const message = await resolveHttpErrorMessage(error, 'Failed to load workspace users');
+
+    // Only the latest search reports, and only while the dialog is open: closing it drops
+    // its searches (handleCloseAddContributorDialog).
     if (requestId === projectGroupUserSearchRequestId) {
-      toast.error(await resolveHttpErrorMessage(error, 'Failed to load workspace users'));
+      toast.error(message);
     }
   }
   finally {
@@ -894,11 +907,28 @@ function handleOpenAddContributorDialog() {
     return;
   }
 
-  if (projectGroupUsersLoaded.value || projectGroupUsersLoading.value) {
+  // The dialog opens with an empty search, so it lists the unfiltered users: loaded the first
+  // time, and again if that failed or a search has since replaced them.
+  if (projectGroupUsersSearchText.value === '' || projectGroupUsersLoading.value) {
     return;
   }
 
-  void loadProjectGroupUsers(projectGroupUserSearchQuery.value);
+  // Users found by a search don't match the empty search box, even if the reload fails.
+  projectGroupUsers.value = [];
+  void loadProjectGroupUsers('');
+}
+
+// Closing the dialog sends no search, and drops one still waiting to go out or loading, so
+// nothing runs, or reports an error, behind the closed dialog.
+function handleCloseAddContributorDialog() {
+  if (projectGroupUserSearchDebounce) {
+    clearTimeout(projectGroupUserSearchDebounce);
+    projectGroupUserSearchDebounce = undefined;
+  }
+
+  projectGroupUserSearchRequestId += 1;
+  projectGroupUsersLoading.value = false;
+  projectGroupUserSearchQuery.value = '';
 }
 
 function handleSearchAvailableUsers(value: string) {
@@ -935,6 +965,9 @@ async function handleAddContributor(payload: {
     return;
   }
 
+  // The dialog only adds someone it lists, so take their name now, before a search can
+  // change the list.
+  const addedUser = projectGroupUsers.value.find(user => user.authUid === payload.userId);
   addingContributor.value = true;
 
   try {
@@ -947,8 +980,22 @@ async function handleAddContributor(payload: {
     return;
   }
 
-  // The add is saved, so the dialog closes even if the list can't be reloaded: trying the
-  // add again would only be refused as a duplicate.
+  // The add is saved, so list them now, as the Edit Project page does: if the reload below
+  // fails, they still show (and the dialog marks them "Already added") instead of going missing.
+  if (!projectContributors.value.some(contributor => contributor.id === payload.userId)) {
+    projectContributors.value = [
+      ...projectContributors.value,
+      {
+        id: payload.userId,
+        name: addedUser?.displayName ?? payload.userId,
+        role: payload.role,
+        updatedAt: new Date()
+      }
+    ];
+  }
+
+  // The dialog closes even if the list can't be reloaded: trying the add again would only be
+  // refused as a duplicate.
   try {
     projectContributors.value = await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
   }
@@ -958,6 +1005,11 @@ async function handleAddContributor(payload: {
 
   contributorsTabRef.value?.closeAddContributorDialog();
   addingContributor.value = false;
+}
+
+function setContributorMutating(contributorId: string, mutating: boolean) {
+  const others = mutatingContributorIds.value.filter(id => id !== contributorId);
+  mutatingContributorIds.value = mutating ? [...others, contributorId] : others;
 }
 
 async function confirmRemoveContributor(contributor: WorkspaceProjectContributor) {
@@ -979,7 +1031,7 @@ async function confirmRemoveContributor(contributor: WorkspaceProjectContributor
     return;
   }
 
-  mutatingContributorId.value = contributor.id;
+  setContributorMutating(contributor.id, true);
 
   try {
     await workspaceProjectsClient.deleteWorkspaceProjectRole(workspaceId, projectId, contributor.id);
@@ -991,7 +1043,7 @@ async function confirmRemoveContributor(contributor: WorkspaceProjectContributor
     toast.error(await resolveHttpErrorMessage(error, 'Failed to remove contributor'));
   }
   finally {
-    mutatingContributorId.value = null;
+    setContributorMutating(contributor.id, false);
   }
 }
 
@@ -1031,7 +1083,7 @@ async function handleUpdateContributorRole(payload: {
     };
   });
 
-  mutatingContributorId.value = payload.contributorId;
+  setContributorMutating(payload.contributorId, true);
 
   try {
     await workspaceProjectsClient.updateWorkspaceProjectRole(
@@ -1053,7 +1105,7 @@ async function handleUpdateContributorRole(payload: {
         updatedAt: previousUpdatedAt,
       };
     });
-    mutatingContributorId.value = null;
+    setContributorMutating(payload.contributorId, false);
 
     toast.error(await resolveHttpErrorMessage(error, 'Failed to update contributor role'));
     return;
@@ -1067,7 +1119,7 @@ async function handleUpdateContributorRole(payload: {
     toast.warning('Role changed, but the contributor list could not be refreshed.');
   }
   finally {
-    mutatingContributorId.value = null;
+    setContributorMutating(payload.contributorId, false);
   }
 }
 
