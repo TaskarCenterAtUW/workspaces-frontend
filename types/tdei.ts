@@ -107,6 +107,22 @@ export interface TdeiReferralCodeApiResponse {
   valid_to?: string | null;
 }
 
+/** GET referral-codes/{code}: TDEI's public lookup of one campaign. */
+export interface TdeiReferralCodeDetailsApiResponse {
+  code: string;
+  name?: string | null;
+  description?: string | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+}
+
+/** A campaign as the signed-out invite banner shows it. */
+export interface TdeiReferralCodeDetails {
+  code: string;
+  name: string | null;
+  description: string | null;
+}
+
 /** A project group's TDEI campaign, as the team campaign picker lists it. */
 export interface TdeiCampaign {
   id: string;

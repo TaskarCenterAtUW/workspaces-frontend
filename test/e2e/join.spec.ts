@@ -302,3 +302,94 @@ test('Switch account signs out and keeps this page for the next sign-in', async 
 
   expect(storedPath).toBe(joinPath);
 });
+
+test.describe('signed out', () => {
+  const lookupUrl = `**/tdei-user/referral-codes/${CODE}`;
+  const campaign = {
+    name: 'June Campaign Fest', type: 1, valid_from: '2026-06-07T18:30:00.000Z', valid_to: null,
+    code: CODE, instructions_url: null, description: 'Map the sidewalks near you', redirect_url: null
+  };
+
+  // Records every Workspaces API call: signed out, the page must make none.
+  function recordWorkspacesCalls(page: Page) {
+    const calls: string[] = [];
+    page.on('request', (r) => {
+      const url = r.url();
+      if (url.startsWith(TEST_API_BASE) && !url.includes('/tdei-user/') && !url.includes('/tdei/')) {
+        calls.push(`${r.method()} ${url}`);
+      }
+    });
+    return calls;
+  }
+
+  // @test e2e: signed out, the page shows the campaign code, name and description, makes no Workspaces API calls, and offers Sign in and Create an account (playwright snapshot this)
+  test('shows the campaign and offers sign-in and sign-up', async ({ page }) => {
+    await page.route(lookupUrl, route => route.fulfill({ json: campaign }));
+    const calls = recordWorkspacesCalls(page);
+
+    await page.goto(joinPath);
+
+    await expect(page.getByRole('heading', { name: /you've been invited to join a team/i })).toBeVisible();
+    await expect(card(page).getByText(CODE)).toBeVisible();
+    await expect(card(page).getByText('June Campaign Fest')).toBeVisible();
+    await expect(card(page).getByText(/map the sidewalks near you/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /sign in to join/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /create an account/i })).toBeVisible();
+    await expect(joinButton(page)).toHaveCount(0);
+    await expect(card(page)).toMatchAriaSnapshot({ name: 'join-signed-out.aria.yml' });
+    expect(calls).toEqual([]);
+  });
+
+  // @test e2e: signed out, Sign in goes to SSO and keeps this page for after sign-in
+  test('Sign in goes to SSO and comes back to this invite', async ({ page }) => {
+    await page.route(lookupUrl, route => route.fulfill({ json: campaign }));
+    await page.route('**/tdei/sso-redirect**', route => route.abort());
+
+    // Signing in navigates away, so capture the return route as it's written.
+    let storedPath: string | null = null;
+    await page.exposeFunction('__captureReturnTo', (v: string) => {
+      storedPath = JSON.parse(v).path;
+    });
+
+    await page.goto(joinPath);
+    await page.evaluate(() => {
+      const orig = localStorage.setItem.bind(localStorage);
+      localStorage.setItem = (key: string, value: string) => {
+        orig(key, value);
+        if (key === 'tdei-sso-return-to') {
+          (window as unknown as Record<string, (v: string) => void>).__captureReturnTo!(value);
+        }
+      };
+    });
+
+    const sso = page.waitForRequest('**/tdei/sso-redirect**');
+    await page.getByRole('button', { name: /sign in to join/i }).click({ noWaitAfter: true });
+    await sso;
+
+    await expect.poll(() => storedPath).toBe(joinPath);
+  });
+
+  // @test e2e: signed out, Create an account opens the TDEI portal's /register with returnTo set to this invite link and no code param
+  test('Create an account sends the invite link to the portal as returnTo', async ({ page }) => {
+    await page.route(lookupUrl, route => route.fulfill({ json: campaign }));
+
+    await page.goto(joinPath);
+    const href = await page.getByRole('link', { name: /create an account/i }).getAttribute('href');
+    const url = new URL(href!);
+
+    expect(url.origin + url.pathname).toBe('https://portal.test/register');
+    expect([...url.searchParams.keys()]).toEqual(['returnTo']);
+    expect(url.searchParams.get('returnTo')).toBe(new URL(joinPath, page.url()).toString());
+  });
+
+  // @test e2e: signed out with a code TDEI calls invalid or expired, the page says so, offers only Sign in (for project-group members), and no Create an account
+  test('an expired code offers only sign-in', async ({ page }) => {
+    await page.route(lookupUrl, route => route.fulfill({ status: 410, body: 'Invalid/Expired referral code' }));
+
+    await page.goto(joinPath);
+
+    await expect(card(page).getByText(/invalid or has expired/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /sign in to join/i })).toBeVisible();
+    await expect(page.getByRole('link', { name: /create an account/i })).toHaveCount(0);
+  });
+});

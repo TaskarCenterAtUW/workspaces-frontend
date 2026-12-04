@@ -7,6 +7,7 @@ import {
   inviteProblemForStatus,
   isMobileDevice,
   parseTeamInviteParams,
+  portalSignUpUrl,
   teamQrLink
 } from '~/util/team-invite';
 
@@ -162,5 +163,23 @@ describe('campaignPortalUrl', () => {
   it('is null without a valid portal URL', () => {
     expect(campaignPortalUrl(undefined, 'pg-1')).toBeNull();
     expect(campaignPortalUrl('not a url', 'pg-1')).toBeNull();
+  });
+});
+
+// @test unit: portalSignUpUrl is {portal}/register?returnTo={invite link}, carries no code param, and is null without a valid portal URL
+describe('portalSignUpUrl', () => {
+  const invite = 'https://workspaces.example/join/1726?team=111&code=ALPL-RV8-JCF-CA';
+
+  it('sends the invite link as returnTo, and no code of its own', () => {
+    const url = new URL(portalSignUpUrl('https://portal-dev.tdei.us', invite)!);
+
+    expect(url.origin + url.pathname).toBe('https://portal-dev.tdei.us/register');
+    expect(url.searchParams.get('returnTo')).toBe(invite);
+    expect([...url.searchParams.keys()]).toEqual(['returnTo']);
+  });
+
+  it('is null without a valid portal URL', () => {
+    expect(portalSignUpUrl(undefined, invite)).toBeNull();
+    expect(portalSignUpUrl('not a url', invite)).toBeNull();
   });
 });
