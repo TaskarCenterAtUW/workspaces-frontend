@@ -1,10 +1,49 @@
+<!--
+  Test outline → generated in test/unit/components/WorkspaceProjectDetailsAddContributorDialog.test.ts
+  @test unit: show() opens the "Add Contributor" dialog; Cancel and hide() close it
+  @test unit: the dialog has no footer: its own Cancel and "Add Contributor" are its only actions, with no second Cancel and no OK
+  @test unit: the results area is a polite live region; while loading it shows "Loading users..." in place of the list, and with no users "No users match your search."
+  @test unit: users are listed in the order given until 10 who can be added are shown; people already on the project (authUid in existingUserIds) among them still appear but don't count toward the 10; each row shows the initial of the display name (uppercased, "?" when blank), the display name and the e-mail
+  @test unit: when more people who can be added match than are shown, the list ends with "Showing 10 of <n>. Search by name or email to find others.", n counting only people who can be added; with 10 or fewer there is no such line
+  @test unit: the list is an "Available users" listbox whose users are options; clicking a user marks that option selected (aria-selected="true") and unmarks the previous one
+  @test unit: people already on the project are disabled options marked "Already added", and clicking one selects nothing
+  @test unit: typing in "Search users" emits update:search with the typed text on every input
+  @test unit: when the list changes (e.g. after a search) and no longer offers the selected user, the selection clears and "Add Contributor" is disabled again; a selected user who is still offered stays selected
+  @test unit: the role select offers only Validator and Contributor and starts on Contributor
+  @test unit: "Add Contributor" is disabled until a user is selected; clicking it emits submit { role, userId } with the chosen role and the user's authUid, and the dialog stays open with that user and role still chosen until it is closed (the page closes it once the add is saved)
+  @test unit: while users are loading (e.g. a new search), "Add Contributor" is disabled and submits nothing, even with a user picked from the previous list; once the list arrives and still offers them, they stay picked and it is enabled again
+  @test unit: while saving, Cancel, "Add Contributor" and the header close button are disabled, the Add button shows a spinner instead of its label, and neither Escape nor a click outside closes the dialog (as other project dialogs do while busy); hide() still closes it, as the page does once the add is saved
+  @test unit: however the dialog closes (Cancel, the header close button, Escape, a click outside or hide()), it emits closed once, as it starts to close, then clears the search text and the selected user and resets the role to Contributor; clearing the search this way emits no update:search, so closing starts no search
+  @test unit: Escape in the open role list closes only the list; the dialog stays open with the selected user and role kept
+-->
 <template>
   <b-modal
     ref="modal"
-    hide-footer
-    title="Add Contributor"
+    no-footer
+    :no-close-on-backdrop="saving"
+    :no-close-on-esc="saving"
+    @hide="emit('closed')"
     @hidden="resetForm"
   >
+    <!-- While an add saves, only the page (hide()) closes the dialog, as with the other
+         project dialogs while busy. This is the modal's own header, with a close button
+         that can be disabled. -->
+    <template #header="{ close, id }">
+      <h5
+        :id="`${id}-label`"
+        class="modal-title"
+      >
+        Add Contributor
+      </h5>
+      <button
+        class="btn-close"
+        type="button"
+        aria-label="Close"
+        :disabled="saving"
+        @click="close()"
+      />
+    </template>
+
     <section class="project-detail-add-contributor">
       <p class="project-detail-add-contributor-copy">
         Select a workspace user and assign their project role.
@@ -66,8 +105,9 @@
               'project-detail-add-contributor-user-selected': selectedUserId === user.authUid
             }"
             type="button"
+            role="option"
             :disabled="existing"
-            :aria-pressed="selectedUserId === user.authUid"
+            :aria-selected="selectedUserId === user.authUid"
             @click="selectUser(user.authUid)"
           >
             <span
@@ -90,6 +130,13 @@
             </span>
           </button>
         </div>
+
+        <p
+          v-if="!loading && addableUserCount > MAX_LISTED_ADDABLE_USERS"
+          class="project-detail-add-contributor-more"
+        >
+          Showing {{ MAX_LISTED_ADDABLE_USERS }} of {{ addableUserCount }}. Search by name or email to find others.
+        </p>
       </div>
 
       <div class="project-detail-add-contributor-field">
@@ -155,6 +202,8 @@ interface Props {
 
 const props = defineProps<Props>();
 const emit = defineEmits<{
+  /** The dialog has started to close, however it was closed. */
+  'closed': [];
   'submit': [payload: { role: WorkspaceProjectContributorRole; userId: string }];
   'update:search': [value: string];
 }>();
@@ -171,17 +220,49 @@ const roleOptions: SelectOption[] = [
   { label: 'Contributor', value: 'contributor' },
 ];
 
-const displayUsers = computed(() =>
-  props.users.slice(0, 10).map(user => ({
-    existing: props.existingUserIds.includes(user.authUid),
-    initial: getInitial(user.displayName),
-    user,
-  })),
+const MAX_LISTED_ADDABLE_USERS = 10;
+
+const addableUserCount = computed(() =>
+  props.users.filter(user => !isExistingUser(user.authUid)).length
 );
 
+// List users in order until MAX_LISTED_ADDABLE_USERS who can be added are shown. People
+// already on the project still appear among them, but don't use up any of those places.
+const displayUsers = computed(() => {
+  let listedAddableUsers = 0;
+
+  return props.users
+    .filter((user) => {
+      if (isExistingUser(user.authUid)) {
+        return listedAddableUsers < MAX_LISTED_ADDABLE_USERS;
+      }
+
+      listedAddableUsers += 1;
+      return listedAddableUsers <= MAX_LISTED_ADDABLE_USERS;
+    })
+    .map(user => ({
+      existing: isExistingUser(user.authUid),
+      initial: getInitial(user.displayName),
+      user
+    }));
+});
+
+// While a new list loads, the pick from the old one is hidden behind "Loading users...", so
+// it can't be added unseen. The new list then keeps or drops it (below).
 const canSubmit = computed(() =>
-  selectedUserId.value.trim().length > 0,
+  !props.loading && selectedUserId.value.trim().length > 0
 );
+
+// Only ever add someone the list offers: a pick that a new search (or the project's own
+// list) takes away is dropped rather than added unseen.
+watch(displayUsers, (users) => {
+  if (
+    selectedUserId.value
+    && !users.some(({ existing, user }) => !existing && user.authUid === selectedUserId.value)
+  ) {
+    selectedUserId.value = '';
+  }
+});
 
 defineExpose({ hide, show });
 
@@ -193,13 +274,16 @@ function hide() {
   modal.value?.hide();
 }
 
+// Once closed, the dialog starts over. Clearing the search isn't sent as update:search, which
+// would start a search behind the closed dialog; the page resets its search on `closed`.
 function resetForm() {
   searchQuery.value = '';
   selectedRole.value = 'contributor';
   selectedUserId.value = '';
-  emit('update:search', '');
 }
 
+// The dialog stays open until the page has saved the add and closes it, so a failed add
+// keeps the chosen person and role for another try.
 function submit() {
   if (!canSubmit.value) {
     return;
@@ -209,7 +293,6 @@ function submit() {
     role: selectedRole.value,
     userId: selectedUserId.value,
   });
-  hide();
 }
 
 function getInitial(name: string) {
@@ -370,6 +453,14 @@ function selectUser(userId: string) {
   margin: 0;
   color: rgba($secondary, 0.96);
   font-size: 0.92rem;
+}
+
+.project-detail-add-contributor-more {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  color: rgba($secondary, 0.96);
+  font-size: 0.88rem;
+  border-top: 1px solid rgba($text-navy, 0.08);
 }
 
 .project-detail-add-contributor-field :deep(.tdei-select-toggle) {

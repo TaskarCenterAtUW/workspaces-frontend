@@ -1,9 +1,59 @@
+<!--
+  Test outline → generated in test/unit/components/SettingsPanelApps.test.ts and test/e2e/settings.spec.ts
+  @test unit: on load, shows the saved long-form quest settings: type JSON selects "Define quests in Workspaces" with the definition in "JSON Quest Definition", type URL selects "Load quest definitions from an external URL" with the URL in "Quest Definition URL", type NONE selects neither and shows no field; "Override" is selected when overrideConflicts is true, otherwise "Resolve"
+  @test unit: under either quest field, the "JSON Schema" and "example" links open VITE_LONG_FORM_QUEST_SCHEMA and VITE_LONG_FORM_QUEST_EXAMPLE_URL in a new tab
+  @test unit: the "Publish this workspace for external apps" switch is on when externalAppAccess is 1 (Public) or 2 (Project Group Only) and off when it is 0; Save sends the stored value if the switch was left alone, 1 after turning it on, 0 after turning it off
+  @test unit: a non-lead (validator or contributor) sees "Only workspace owners can change external app settings." and the switch, every radio, the quest field and Save are disabled; a lead (project-group POCs included) sees no notice
+  @test unit: for a lead, while the switch is off the Resolve/Override radios, the quest-type radios and the quest field are disabled but Save is enabled; turning the switch on enables them
+  @test unit: with Publish on, Save sends PATCH workspaces/{id}/quests/long/settings, then PATCH workspaces/{id} with {externalAppAccess, overrideConflicts}, then shows the "Changes saved." toast; a JSON definition that passes the schema at VITE_LONG_FORM_QUEST_SCHEMA is sent as {type: "JSON", definition: <the text, trimmed>} with no url
+  @test unit: with Publish on, a definition that isn't JSON or fails the schema shows why under the field ("Long form quest definition is not valid JSON: …" / "Long form quest definition JSON is not valid: …"), a schema that can't be fetched shows "Failed to validate long form quest definition: …", and nothing is saved; the message clears when the quest type, definition, URL or switch changes
+  @test unit: an http(s) URL is saved normalized ("HTTPS://Example.com/quests.json" as {type: "URL", url: "https://example.com/quests.json"}, no definition) and the field then shows it; any other text (e.g. "example.com", "ftp://host/q.json") shows "The URL is not valid." and nothing is saved
+  @test unit: saving either quest type with its field empty saves type "NONE" (definition and url empty or absent), after which neither quest radio is selected and no quest field shows
+  @test unit: with Publish off, Save doesn't check the quest definition (no schema download) or send the quest settings, even when the stored definition fails the schema or the schema can't be fetched: it sends only PATCH workspaces/{id} with externalAppAccess 0 and the Resolve/Override choice shown, then shows "Changes saved."
+  @test unit: while saving, Save reads "Saving…" with aria-busy="true" and the switch, every radio, the quest field and Save are disabled; submitting again meanwhile sends no more requests
+  @test unit: if the quest settings can't be saved, nothing else is sent and the error toast reads "Nothing was saved: <reason>"; if they were saved but the PATCH of workspaces/{id} then fails, it reads "Quest definition saved, but Publish and conflict handling were not: <reason>." (with no second period after a reason that ends a sentence or is cut short with "…"); with Publish off, a failed save reads "Nothing was saved: <reason>"; the reason is the server's, read as services/http.ts reads it (a JSON detail or message, such as why it rejected the quest definition, several validation errors joined with "; ", or a plain-text body, at most 300 characters), or the error message when the server gives none, such as for a proxy's HTML error page; either way the form is enabled again and still shows the lead's Publish and Resolve/Override choices
+  @test unit: leaving the panel (for Members or Teams) and coming back shows the workspace's saved settings: a Publish or Resolve/Override change saved before leaving stays, and a Publish change that was never saved, or failed to save, is not shown
+  @test unit: if the quest settings can't be loaded, shows "External app settings couldn't be loaded." and under it the server's reason if it gives one in JSON or plain text (nothing for, say, a proxy's HTML error page; the error, such as "Failed to fetch", if the request got no answer), with a "Try again" button in place of the settings, and no Save; "Try again" loads and shows them
+  @test unit: dropping a JSON file (named .json or typed as JSON) on "JSON Quest Definition" fills it with the file's JSON, pretty-printed, and shows "JSON file loaded successfully."; a .json file that isn't valid JSON goes in as is with the warning "The selected file is not valid JSON."; any other file is refused with "Please drop a valid JSON file." and the text is unchanged
+  @test e2e: dragging a file over "JSON Quest Definition" shows the dashed drop highlight, which clears when the drag leaves or the file is dropped
+  @test e2e: when its settings can't be loaded, the settings page still shows General, Custom Imagery and Delete, and External Apps shows "External app settings couldn't be loaded." with "Try again" and no Save; "Try again" loads the settings
+-->
 <template>
   <form
     class="card mb-4 setting-card-item"
     @submit.prevent="saveExternalAppConfiguration"
   >
-    <div class="card-body border-bottom">
+    <div
+      v-if="loadFailed"
+      class="card-body border-bottom"
+    >
+      <h2 class="card-title">
+        External Apps
+      </h2>
+
+      <div
+        class="alert alert-danger mb-0"
+        role="alert"
+      >
+        <p>External app settings couldn't be loaded.</p>
+        <p v-if="loadFailureReason">
+          {{ loadFailureReason }}
+        </p>
+        <button
+          type="button"
+          class="btn btn-outline-danger"
+          :disabled="isLoading"
+          @click="loadLongFormQuestSettings"
+        >
+          Try again
+        </button>
+      </div>
+    </div><!-- .card-body -->
+
+    <div
+      v-else
+      class="card-body border-bottom"
+    >
       <h2 class="card-title">
         External Apps
       </h2>
@@ -21,11 +71,9 @@
       <div class="form-check form-switch">
         <label class="form-check-label">
           <input
-            v-model="workspace.externalAppAccess"
+            v-model="isPublished"
             type="checkbox"
             class="form-check-input"
-            :true-value="1"
-            :false-value="0"
             :disabled="!isLead || isSaving"
           >
           Publish this workspace for external apps
@@ -211,13 +259,14 @@
 </template>
 
 <script setup lang="ts">
+import { resolveHttpErrorMessage } from '~/services/http';
 import { workspacesClient } from '~/services/index';
 import { handleFileDrop, validateJson } from '~/util/schema';
 import { isHttpUrl, normalizeUrl } from '~/util/url';
 import { toast } from 'vue3-toastify';
 import 'vue3-toastify/dist/index.css';
 
-import type { Workspace } from '~/types/workspaces';
+import type { QuestSettingsPatch, QuestSettingsType, Workspace, WorkspaceAppAccess } from '~/types/workspaces';
 
 const longFormQuestSchemaUrl = import.meta.env.VITE_LONG_FORM_QUEST_SCHEMA;
 const longFormQuestExampleUrl = import.meta.env.VITE_LONG_FORM_QUEST_EXAMPLE_URL;
@@ -226,28 +275,62 @@ const workspace = inject<Workspace>('workspace')!;
 const { isLead } = useWorkspaceRole();
 const isSaving = ref(false);
 
+// Any access but 0 publishes the workspace: 1 is Public, 2 Project Group Only.
+const isPublished = ref(workspace.externalAppAccess !== 0);
+
 // The quest-definition controls only apply when the workspace is published for
 // external apps, so they're disabled when "Publish" is off, while saving, or for non-leads.
-const appControlsDisabled = computed(() => !isLead.value || !workspace.externalAppAccess || isSaving.value);
+const appControlsDisabled = computed(() => !isLead.value || !isPublished.value || isSaving.value);
 
-const [longFormQuestSettings] = await Promise.all([
-  workspacesClient.getLongFormQuestSettings(workspace.id),
-]);
+// An untouched switch keeps the stored access (e.g. Project Group Only);
+// turning it on publishes to the public.
+function externalAppAccessToSave(): WorkspaceAppAccess {
+  return isPublished.value ? workspace.externalAppAccess || 1 : 0;
+}
 
 const longFormQuestSchema = ref<object | undefined>();
-const longFormQuestType = ref(longFormQuestSettings.type);
-const longFormQuestDef = ref(longFormQuestSettings.definition);
-const longFormQuestUrl = ref(longFormQuestSettings.url);
+const longFormQuestType = ref<QuestSettingsType>('NONE');
+const longFormQuestDef = ref<string>();
+const longFormQuestUrl = ref<string>();
 const workspaceOverrideConflicts = ref(Boolean(workspace.overrideConflicts));
 const longFormQuestError = ref<string | null>(null);
 const isDraggingQuest = ref(false);
+const isLoading = ref(false);
+const loadFailed = ref(false);
+const loadFailureReason = ref('');
+
+// If the quest settings can't be loaded, the panel says so in place of its
+// settings and offers no Save, so blank fields can't overwrite them.
+async function loadLongFormQuestSettings() {
+  isLoading.value = true;
+
+  try {
+    const settings = await workspacesClient.getLongFormQuestSettings(workspace.id);
+
+    longFormQuestType.value = settings.type;
+    longFormQuestDef.value = settings.definition;
+    longFormQuestUrl.value = settings.url;
+    loadFailed.value = false;
+  }
+  catch (e) {
+    // Under the notice: the server's reason if it gives one in JSON or plain text, or why
+    // the request got no answer.
+    loadFailureReason.value = await resolveHttpErrorMessage(e, '');
+    loadFailed.value = true;
+  }
+  finally {
+    isLoading.value = false;
+  }
+}
+
+await loadLongFormQuestSettings();
 
 watch(
   [
     longFormQuestType,
     longFormQuestDef,
     longFormQuestUrl,
-    () => workspace.externalAppAccess,
+    isPublished,
   ],
   () => { clearExternalAppMessages(); },
 );
@@ -260,72 +343,102 @@ function onQuestFileDrop(event: DragEvent) {
   handleFileDrop(event, longFormQuestDef, isDraggingQuest);
 }
 
+// Ends a reason with a period, unless the server's own sentence already has one
+// or the reason was cut short with "…".
+function asSentence(reason: string): string {
+  return /[.!?…]$/.test(reason) ? reason : `${reason}.`;
+}
+
+// Checks the quest settings shown and returns what to save, or nothing after
+// showing under the field why they can't be saved.
+async function questSettingsToSave(): Promise<QuestSettingsPatch | undefined> {
+  let type = longFormQuestType.value;
+  let definition = longFormQuestDef.value;
+  let url = longFormQuestUrl.value;
+
+  if (type === 'JSON') {
+    url = undefined;
+
+    if (!definition) {
+      type = 'NONE';
+    }
+    else {
+      const validationResult = await validateJson(
+        definition,
+        longFormQuestSchemaUrl,
+        longFormQuestSchema,
+        'Long form quest definition',
+      );
+
+      if (validationResult.error) {
+        longFormQuestError.value = validationResult.error;
+        return;
+      }
+    }
+  }
+  else if (type === 'URL') {
+    definition = undefined;
+
+    if (!url) {
+      type = 'NONE';
+    }
+    else if (!isHttpUrl(url)) {
+      longFormQuestError.value = 'The URL is not valid.';
+      return;
+    }
+    else {
+      url = normalizeUrl(url);
+    }
+  }
+
+  return { type, definition, url };
+}
+
 async function saveExternalAppConfiguration() {
   if (isSaving.value) return;
 
   isSaving.value = true;
   clearExternalAppMessages();
 
+  let questSettingsSaved = false;
+
   try {
-    let type = longFormQuestType.value;
-    let definition = longFormQuestDef.value;
-    let url = longFormQuestUrl.value;
+    // With Publish off the quest settings don't apply, so they're neither
+    // checked nor sent and can't stop the lead from unpublishing.
+    if (isPublished.value) {
+      const questSettings = await questSettingsToSave();
 
-    if (type === 'JSON') {
-      url = undefined;
+      if (!questSettings) return;
 
-      if (!definition) {
-        type = 'NONE';
-      }
-      else {
-        const validationResult = await validateJson(
-          definition,
-          longFormQuestSchemaUrl,
-          longFormQuestSchema,
-          'Long form quest definition',
-        );
-
-        if (validationResult.error) {
-          longFormQuestError.value = validationResult.error;
-          return;
-        }
-      }
-    }
-    else if (type === 'URL') {
-      definition = undefined;
-
-      if (!url) {
-        type = 'NONE';
-      }
-      else if (!isHttpUrl(url)) {
-        longFormQuestError.value = 'The URL is not valid.';
-        return;
-      }
-      else {
-        url = normalizeUrl(url);
-      }
+      // The quest settings go first: the API checks a definition again and can
+      // reject it, and then nothing has changed.
+      await workspacesClient.saveLongFormQuestSettings(workspace.id, questSettings);
+      questSettingsSaved = true;
+      longFormQuestType.value = questSettings.type;
+      longFormQuestDef.value = questSettings.definition;
+      longFormQuestUrl.value = questSettings.url;
     }
 
-    await Promise.all([
-      workspacesClient.updateWorkspace(workspace.id, {
-        externalAppAccess: workspace.externalAppAccess,
-        overrideConflicts: workspaceOverrideConflicts.value,
-      }),
-      workspacesClient.saveLongFormQuestSettings(workspace.id, {
-        type,
-        definition,
-        url,
-      }),
-    ]);
+    const externalAppAccess = externalAppAccessToSave();
+    const overrideConflicts = workspaceOverrideConflicts.value;
 
+    await workspacesClient.updateWorkspace(workspace.id, {
+      externalAppAccess,
+      overrideConflicts,
+    });
+
+    // This panel is mounted again when the lead comes back from Members or
+    // Teams, and starts from these.
+    workspace.externalAppAccess = externalAppAccess;
+    workspace.overrideConflicts = overrideConflicts;
     toast.success('Changes saved.');
-    longFormQuestType.value = type;
-    longFormQuestDef.value = definition;
-    longFormQuestUrl.value = url;
   }
   catch (e) {
-    const errorMessage = e instanceof Error ? e.message : 'unexpected error';
-    toast.error('Failed to save changes: ' + errorMessage);
+    // The server's reason, such as why it rejected the quest definition, when it gives one.
+    const reason = await resolveHttpErrorMessage(e, e instanceof Error ? e.message : 'unexpected error');
+    toast.error(questSettingsSaved
+      ? `Quest definition saved, but Publish and conflict handling were not: ${asSentence(reason)}`
+      : `Nothing was saved: ${reason}`);
   }
   finally {
     isSaving.value = false;
@@ -351,5 +464,10 @@ async function saveExternalAppConfiguration() {
   font-size: 16px;
   font-weight: 600;
   margin-bottom: 15px;
+}
+.drag-over {
+  border-style: dashed;
+  border-color: var(--bs-primary);
+  background-color: var(--bs-light);
 }
 </style>

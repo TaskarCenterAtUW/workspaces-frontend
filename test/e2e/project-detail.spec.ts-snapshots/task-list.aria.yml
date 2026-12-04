@@ -1,0 +1,17 @@
+- list:
+  - listitem:
+    - text: Task ID
+    - 'button "Task #3"':
+      - strong: "Task #3"
+    - text: /Status Completed Locked By Not locked Last Updated Jan \d+, \d+/
+  - listitem:
+    - text: Task ID
+    - 'button "Task #2"':
+      - strong: "Task #2"
+    - button "Locked by Avery Mapper":  
+    - text: /Status Validating Locked By Avery Mapper Last Updated Jan \d+, \d+/
+  - listitem:
+    - text: Task ID
+    - 'button "Task #1"':
+      - strong: "Task #1"
+    - text: /Status Ready for mapping Locked By Not locked Last Updated Jan \d+, \d+/

@@ -1,0 +1,11 @@
+- article:
+  - text: Status In Progress Created By
+  - strong: Pat Lead
+  - text: Total Tasks
+  - strong: "3"
+  - text: Created Date
+  - strong: /Jan \d+, \d+/
+- article:
+  - heading "Description" [level=2]
+  - paragraph: Map every curb ramp downtown. Note the <b>tactile</b> paving & "detectable" warnings.
+  - paragraph: Ask the project lead about anything unclear.

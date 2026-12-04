@@ -49,12 +49,9 @@ lint_status="skipped"; unit_status="skipped"; e2e_status="skipped"
 # --- lint ------------------------------------------------------------------
 if $run_lint; then
   section "Lint (eslint)"
-  # Lint the entire codebase, but skip the two stylistic rules the app source
-  # hasn't been migrated to yet (semicolons + trailing commas). These stay
-  # enforced in the editor / `npm run lint`; we only relax them here.
-  if npx eslint . \
-      --rule '@stylistic/semi: off' \
-      --rule '@stylistic/comma-dangle: off'; then
+  # Lint the entire codebase, as CI's `npm run lint` does. eslint.config.mjs
+  # enforces semicolons and no trailing commas in test/ only.
+  if npx eslint .; then
     lint_status="${GREEN}passed${RESET}"
   else
     lint_status="${RED}failed${RESET}"
@@ -79,7 +76,7 @@ section "Summary"
 printf '  %-26s %b\n' "Lint (eslint)" "$lint_status"
 printf '  %-26s %b\n' "Unit tests (vitest)" "$unit_status"
 printf '  %-26s %b\n' "E2E tests (playwright)" "$e2e_status"
-printf '%sTip: the e2e suite intentionally has failing tests that document spec/code divergences.%s\n' "$DIM" "$RESET"
+printf '%sTip: e2e tests follow the @test outlines, so a new e2e failure usually means the code and its outline disagree.%s\n' "$DIM" "$RESET"
 
 # Exit non-zero if any selected suite failed.
 if printf '%s%s%s' "$lint_status" "$unit_status" "$e2e_status" | grep -q "failed"; then

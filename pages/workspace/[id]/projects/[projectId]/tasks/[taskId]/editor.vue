@@ -1,3 +1,19 @@
+// Test outline → generated in test/e2e/project-detail.spec.ts (the project page's outline covers this page's "Project not found" and
+//                "Failed to load project details")
+// @test e2e: a task whose details the API can't load shows the error page "Failed to load task details", never a blank page, whether the
+//            editor is opened directly or from the project page ("Map a Task"). That includes a task the API answers 404 to by id and
+//            whose lookup by task number in the project's task list then fails
+// @test e2e: a task that doesn't exist (the API answers 404 to it by id, and no task in the project has that number) shows the error
+//            page "Task not found" and "This task does not exist or has been deleted." with "View my workspaces", as a missing project
+//            shows "Project not found", whether the editor is opened directly or from the project page; an address whose task part
+//            isn't a positive whole number (e.g. .../tasks/abc/editor) is not found either, without asking the API, whether opened
+//            directly or reached within the app
+// @test e2e: if Rapid can't start because its script can't load, doesn't define Rapid or can't set Rapid up, the sidebar says so and
+//            why ("Rapid could not start." and the reason, e.g. "The Rapid script failed to load. Reload the page to try again."), with
+//            the rest of the page still there, rather than the editor staying blank
+// @test e2e: if Rapid's script finishes loading after the page that added it was left, before this page opens (e.g. while the
+//            user is back on the project page), this page starts Rapid for its task, rather than waiting for a start no page made
+
 <template>
   <app-page
     fluid
@@ -57,10 +73,7 @@
 <script setup lang="ts">
 import { rapid3Manager, rapidManager, workspaceProjectsClient } from '~/services/index';
 import { WorkspaceProjectsClientError } from '~/services/projects';
-import type {
-  WorkspaceProjectDetail,
-  WorkspaceProjectTaskDetail,
-} from '~/types/projects';
+import type { WorkspaceProjectTaskDetail } from '~/types/projects';
 import type { TaskEditorActionId } from '~/types/task-editor';
 import { shapeToCenter } from '~/util/geojson';
 
@@ -81,10 +94,22 @@ const apiUrl = import.meta.env.VITE_API_URL;
 let allowNextRouteLeave = false;
 let resolvePendingRouteLeave: ((shouldLeave: boolean) => void) | null = null;
 
-const [project, task] = await Promise.all([
-  loadProjectDetail(),
+// A missing project's tasks are missing too, so the project's error is the one to show.
+const [projectResult, taskResult] = await Promise.allSettled([
+  loadProject(workspaceId, projectId),
   loadTaskDetail(),
 ]);
+
+if (projectResult.status === 'rejected') {
+  throw projectResult.reason;
+}
+
+if (taskResult.status === 'rejected') {
+  throw taskResult.reason;
+}
+
+const project = projectResult.value;
+const task = taskResult.value;
 const changesetTag = `#tm-${projectId}-${task.taskNumber}`;
 
 const {
@@ -167,6 +192,7 @@ function handleBeforeUnload(event: BeforeUnloadEvent) {
 }
 
 let stopLoadedWatch: (() => void) | null = null;
+let stopLoadErrorWatch: (() => void) | null = null;
 let stopStateChangeListener: (() => void) | null = null;
 let stopUploadResultListener: (() => void) | null = null;
 
@@ -202,6 +228,13 @@ onMounted(() => {
   syncTaskHash();
 
   if (!manager.loaded.value) {
+    // Rapid's script couldn't load or set Rapid up, now or on an earlier page: say why, rather
+    // than leave the editor blank.
+    stopLoadErrorWatch = watch(manager.loadError, (reason) => {
+      if (reason) {
+        editorLoadErrorMessage.value = `Rapid could not start. ${reason}`;
+      }
+    }, { immediate: true });
     stopLoadedWatch = watch(manager.loaded, (isLoaded) => {
       if (!isLoaded) {
         return;
@@ -221,8 +254,15 @@ onMounted(() => {
     return;
   }
 
-  editorContainer.value.appendChild(manager.containerNode);
   editorLoadErrorMessage.value = '';
+  if (!manager.started) {
+    // Rapid's script finished loading after the page that added it was left, before this
+    // page opened, so no page has started Rapid.
+    void mountEditor().catch(error => handleEditorLoadFailure('initialize', error));
+    return;
+  }
+
+  editorContainer.value.appendChild(manager.containerNode);
   void manager.switchWorkspace(workspaceId, project.customImagery, changesetTag)
     .catch(error => handleEditorLoadFailure('switch', error));
 });
@@ -230,54 +270,70 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload);
   stopLoadedWatch?.();
+  stopLoadErrorWatch?.();
   stopStateChangeListener?.();
   stopUploadResultListener?.();
 });
 
-async function loadProjectDetail(): Promise<WorkspaceProjectDetail> {
-  try {
-    return await workspaceProjectsClient.getWorkspaceProjectDetail(workspaceId, projectId);
-  }
-  catch (error) {
-    throw createError({
-      statusCode: 500,
-      statusMessage: 'Failed to load project details',
-      data: error,
-    });
-  }
-}
-
+// Both errors are fatal, or Nuxt doesn't show them: opened from the project page the editor
+// never appears, and opened directly the page fails on the missing task.
 async function loadTaskDetail(): Promise<WorkspaceProjectTaskDetail> {
+  // An address whose task part isn't a positive whole number (e.g. "abc") names no task, as
+  // loadProject treats a project id: not found, without asking the API.
+  const taskNumber = Number(taskId);
+
+  if (!Number.isInteger(taskNumber) || taskNumber <= 0) {
+    throw taskNotFoundError();
+  }
+
+  let task: WorkspaceProjectTaskDetail | null;
+
   try {
-    return await workspaceProjectsClient.getWorkspaceProjectTaskDetail(
-      workspaceId,
-      projectId,
-      taskId,
-    );
+    task = await workspaceProjectsClient.getWorkspaceProjectTaskDetail(workspaceId, projectId, taskId);
   }
   catch (error) {
-    const fallbackTaskDetail = await loadTaskDetailByTaskNumber(taskId, error);
-
-    if (fallbackTaskDetail) {
-      return fallbackTaskDetail;
+    if (!(error instanceof WorkspaceProjectsClientError) || error.response.status !== 404) {
+      throw taskDetailsError(error);
     }
 
-    throw createError({
-      statusCode: 500,
-      statusMessage: 'Failed to load task details',
-      data: error,
-    });
+    try {
+      task = await loadTaskDetailByTaskNumber(taskId);
+    }
+    catch (lookupError) {
+      // Looking the task up by its number failed too: the same failed load,
+      // not a raw error that leaves the page blank.
+      throw taskDetailsError(lookupError);
+    }
   }
+
+  if (!task) {
+    throw taskNotFoundError();
+  }
+
+  return task;
 }
 
-async function loadTaskDetailByTaskNumber(
-  taskIdentifier: string,
-  error: unknown,
-): Promise<WorkspaceProjectTaskDetail | null> {
-  if (!(error instanceof WorkspaceProjectsClientError) || error.response.status !== 404) {
-    return null;
-  }
+function taskNotFoundError() {
+  return createError({
+    status: 404,
+    statusText: 'Task not found',
+    message: 'This task does not exist or has been deleted.',
+    fatal: true
+  });
+}
 
+function taskDetailsError(cause: unknown) {
+  return createError({
+    status: 500,
+    statusText: 'Failed to load task details',
+    data: cause,
+    fatal: true
+  });
+}
+
+// The API knows no task by the address's id: the address may give the task's number instead.
+// Null when it isn't a task number, or no task in the project has it.
+async function loadTaskDetailByTaskNumber(taskIdentifier: string): Promise<WorkspaceProjectTaskDetail | null> {
   const taskNumber = Number(taskIdentifier);
 
   if (!Number.isInteger(taskNumber) || taskNumber < 1) {
@@ -291,11 +347,7 @@ async function loadTaskDetailByTaskNumber(
     return null;
   }
 
-  return await workspaceProjectsClient.getWorkspaceProjectTaskDetail(
-    workspaceId,
-    projectId,
-    matchedTask.id,
-  );
+  return await workspaceProjectsClient.getWorkspaceProjectTaskDetail(workspaceId, projectId, matchedTask.id);
 }
 function handleBackNavigation() {
   void navigateTo(backToTasksRoute.value);

@@ -428,3 +428,27 @@ test('an agency feed missing files TDEI needs is named and refused', async ({ pa
   });
   await expect(page.getByRole('alert')).toHaveCount(0);
 });
+
+// @test e2e: opened from the Export page ("Start" under "Upload to TDEI"), a failure to load the user's TDEI project groups shows the
+//            error page "Failed to load TDEI project groups", never a blank page
+test('opened from the Export page, a failure to load the user\'s project groups shows the error page', async ({ page }) => {
+  await seedAuthenticatedSession(page);
+  await stubPageLoad(page, [eligibleProjectGroup]);
+  await stubServices(page);
+  await page.goto('/workspace/1/export');
+  const start = page.getByRole('link').filter({ hasText: 'Start' });
+  await expect(start).toBeVisible();
+
+  // From here on, the project groups fail to load. Nuxt shows a non-fatal error thrown in a
+  // page's setup only during the app's first load, so after in-app navigation the page was blank.
+  await page.route('**/project-group-roles/**', route =>
+    route.fulfill({ status: 500, json: { detail: 'Internal Server Error' } })
+  );
+  await start.click();
+
+  await expect(page).toHaveURL('/workspace/1/export/tdei');
+  await expect(page.getByRole('alert').getByRole('heading', { level: 1, name: 'Failed to load TDEI project groups' }))
+    .toBeVisible();
+  // Inside the app's layout, so the navbar is still there to get around.
+  await expect(page.getByRole('navigation').first()).toBeVisible();
+});

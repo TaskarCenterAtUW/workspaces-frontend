@@ -1,3 +1,16 @@
+// Test outline → generated in test/e2e/project-edit.spec.ts, except the load failures, in test/e2e/project-detail.spec.ts,
+//                which opens this page from the project page (bullets for parts of this page are also in
+//                components/project-wizard/RichTextEditor.vue and composables/useProjectEditMembers.ts)
+// @test e2e: the breadcrumb reads "Workspaces > {workspace title} > {project name}" (a name over 24 characters cut to 24 + "...");
+//            "Workspaces" leads to the workspace list (/dashboard), as on the project page, the workspace title to
+//            /workspace/{id}/projects and the project name to the project page
+// @test e2e: opened from the project page ("Edit project"), a failure to load the user's TDEI roles in the workspace's project group
+//            shows the error page "Failed to load TDEI project group roles", and one to load the project's team members "Failed to
+//            load project team members", never a blank page
+// @test e2e: a user who may not edit the project (neither the workspace's lead nor a POC of its project group) who reaches this page
+//            from within the app sees the error page "You can't edit this project", saying "Only workspace leads or project group
+//            POCs can edit this project.", never a blank page
+
 <template>
   <app-page
     fluid
@@ -10,7 +23,7 @@
           class="project-edit-breadcrumbs"
           aria-label="Breadcrumb"
         >
-          <nuxt-link :to="projectsRoute">Workspaces</nuxt-link>
+          <nuxt-link to="/dashboard">Workspaces</nuxt-link>
           <span aria-hidden="true">&gt;</span>
           <nuxt-link :to="projectsRoute">{{ workspace.title }}</nuxt-link>
           <span aria-hidden="true">&gt;</span>
@@ -70,7 +83,7 @@
               <button
                 class="btn btn-link project-edit-cancel"
                 type="button"
-                :disabled="saving || mutatingMemberId !== null"
+                :disabled="saving || mutatingMemberIds.length > 0"
                 @click="handleCancel"
               >
                 Cancel
@@ -166,6 +179,7 @@
               <client-only fallback-tag="div">
                 <project-wizard-rich-text-editor
                   v-model="form.instructions"
+                  aria-label="Detailed Task Instructions"
                 />
               </client-only>
               <p
@@ -242,7 +256,7 @@
               </div>
 
               <div
-                v-if="memberSearchLoading || memberSearchQuery.length > 0"
+                v-if="memberSearchLoading || (memberSearchQuery.length > 0 && !memberSearchFailed)"
                 class="project-edit-search-results"
               >
                 <div
@@ -276,18 +290,18 @@
                         :model-value="getSearchResultRole(user.authUid)"
                         :options="memberRoleOptions"
                         :aria-label="`Select role for ${user.displayName}`"
-                        :disabled="mutatingMemberId === user.authUid"
+                        :disabled="mutatingMemberIds.includes(user.authUid)"
                         @update:model-value="updateSearchResultRole(user.authUid, $event)"
                       />
 
                       <button
                         class="btn project-edit-search-add"
                         type="button"
-                        :disabled="mutatingMemberId === user.authUid"
+                        :disabled="mutatingMemberIds.includes(user.authUid)"
                         @click="addMember(user)"
                       >
                         <app-spinner
-                          v-if="mutatingMemberId === user.authUid"
+                          v-if="mutatingMemberIds.includes(user.authUid)"
                           size="sm"
                         />
                         <template v-else>
@@ -336,19 +350,19 @@
                       :model-value="member.role"
                       :options="memberRoleOptions"
                       :aria-label="`Change role for ${member.name}`"
-                      :disabled="mutatingMemberId === member.id"
+                      :disabled="mutatingMemberIds.includes(member.id)"
                       @update:model-value="updateMemberRole(member, $event)"
                     />
 
                     <button
                       class="btn project-edit-member-remove"
                       type="button"
-                      :disabled="isMemberRemovalLocked(member) || mutatingMemberId === member.id"
+                      :disabled="isMemberRemovalLocked(member) || mutatingMemberIds.includes(member.id)"
                       :aria-label="`Remove ${member.name}`"
                       @click="removeMember(member)"
                     >
                       <app-spinner
-                        v-if="mutatingMemberId === member.id"
+                        v-if="mutatingMemberIds.includes(member.id)"
                         size="sm"
                       />
                       <app-icon
@@ -522,7 +536,7 @@ import { toast } from 'vue3-toastify';
 import 'vue3-toastify/dist/index.css';
 import { useProjectEditActions } from '~/composables/useProjectEditActions';
 import { useProjectEditMembers } from '~/composables/useProjectEditMembers';
-import { tdeiUserClient, workspaceProjectsClient } from '~/services/index';
+import { workspaceProjectsClient } from '~/services/index';
 import { resolveHttpErrorMessage } from '~/services/http';
 import { projectTextLengthError } from '~/util/project-text';
 import { validateProjectCustomImagery } from '~/services/project-custom-imagery';
@@ -579,22 +593,24 @@ const BASE_SECTIONS: ProjectEditSection[] = [
 
 const hourOptions = Array.from({ length: 24 }, (_, index) => index + 1);
 const workspace = await loadWorkspace(workspaceId);
-const myTdeiRoles = await tdeiUserClient.getMyRolesForProjectGroupById(
-  workspace.tdeiProjectGroupId
-);
+// Throws a fatal "Failed to load TDEI project group roles".
+const myTdeiRoles = await loadMyTdeiRoles(workspace.tdeiProjectGroupId);
 const { canEditProjectMetadata } = useWorkspaceProjectPermissions(
   () => workspace.role,
   myTdeiRoles
 );
 
+// Fatal, or Nuxt shows it only on the app's first load: from the project page the page stays blank.
 if (!canEditProjectMetadata.value) {
   throw createError({
-    statusCode: 403,
-    statusMessage: 'Only workspace leads or project group POCs can edit this project.',
+    status: 403,
+    statusText: 'You can\'t edit this project',
+    message: 'Only workspace leads or project group POCs can edit this project.',
+    fatal: true
   });
 }
 
-const project = ref(await loadProjectDetail());
+const project = ref(await loadProject(workspaceId, projectId));
 const currentUserIdForRole = workspaceProjectsClient.auth.subject || null;
 const {
   canManageContributors,
@@ -631,10 +647,11 @@ const {
   isMemberRemovalLocked,
   leadMemberCount,
   memberRoleOptions,
+  memberSearchFailed,
   memberSearchLoading,
   memberSearchQuery,
   memberSearchResults,
-  mutatingMemberId,
+  mutatingMemberIds,
   removeMember,
   updateMemberRole,
   updateSearchResultRole,
@@ -795,7 +812,7 @@ async function openSection(sectionId: ProjectEditSectionId) {
 }
 
 async function handleCancel() {
-  if (mutatingMemberId.value !== null) {
+  if (mutatingMemberIds.value.length > 0) {
     return;
   }
 
@@ -883,28 +900,17 @@ async function handleSave() {
   }
 }
 
-async function loadProjectDetail(): Promise<WorkspaceProjectDetail> {
-  try {
-    return await workspaceProjectsClient.getWorkspaceProjectDetail(workspaceId, projectId);
-  }
-  catch (error) {
-    throw createError({
-      statusCode: 500,
-      statusMessage: 'Failed to load project details',
-      data: error,
-    });
-  }
-}
-
 async function loadProjectContributors(): Promise<WorkspaceProjectContributor[]> {
   try {
     return await workspaceProjectsClient.getWorkspaceProjectRoles(workspaceId, projectId);
   }
   catch (error) {
+    // Fatal, as above.
     throw createError({
-      statusCode: 500,
-      statusMessage: 'Failed to load project team members',
+      status: 500,
+      statusText: 'Failed to load project team members',
       data: error,
+      fatal: true
     });
   }
 }

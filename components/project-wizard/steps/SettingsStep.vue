@@ -82,6 +82,7 @@
       <client-only fallback-tag="div">
         <project-wizard-rich-text-editor
           v-model="instructionsModel"
+          aria-label="Instructions"
         />
       </client-only>
       <p

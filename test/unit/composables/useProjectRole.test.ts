@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ref } from 'vue';
 import {
   useProjectRole,
-  useWorkspaceProjectPermissions,
+  useWorkspaceProjectPermissions
 } from '~/composables/useProjectRole';
 
 import type { WorkspaceRole } from '~/types/workspaces';
@@ -11,8 +11,8 @@ const getWorkspaceProjectUserRole = vi.hoisted(() => vi.fn());
 
 vi.mock('~/services/index', () => ({
   workspaceProjectsClient: {
-    getWorkspaceProjectUserRole,
-  },
+    getWorkspaceProjectUserRole
+  }
 }));
 
 function projectPermissions(permissions: ReturnType<typeof useWorkspaceProjectPermissions>) {

@@ -6,8 +6,8 @@ const checkWorkspaceCreate = vi.hoisted(() => vi.fn());
 
 vi.mock('~/services/index', () => ({
   workspacesClient: {
-    checkWorkspaceCreate,
-  },
+    checkWorkspaceCreate
+  }
 }));
 
 const PG_ID = '11111111-1111-4111-8111-111111111111';
@@ -58,7 +58,7 @@ describe('useWorkspaceCreateCheck', () => {
     expect(checkWorkspaceCreate).toHaveBeenCalledWith({
       type: 'osw',
       tdeiProjectGroupId: PG_ID,
-      tdeiRecordId: DATASET_ID,
+      tdeiRecordId: DATASET_ID
     });
   });
 
