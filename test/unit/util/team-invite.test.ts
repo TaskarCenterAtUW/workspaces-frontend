@@ -166,20 +166,20 @@ describe('campaignPortalUrl', () => {
   });
 });
 
-// @test unit: portalSignUpUrl is {portal}/register?returnTo={invite link}, carries no code param, and is null without a valid portal URL
+// @test unit: portalSignUpUrl is {portal}/register?code={campaign code}&returnTo={invite link}, and is null without a valid portal URL
 describe('portalSignUpUrl', () => {
   const invite = 'https://workspaces.example/join/1726?team=111&code=ALPL-RV8-JCF-CA';
 
-  it('sends the invite link as returnTo, and no code of its own', () => {
-    const url = new URL(portalSignUpUrl('https://portal-dev.tdei.us', invite)!);
+  it('sends the campaign code for referral registration, and the invite link as returnTo', () => {
+    const url = new URL(portalSignUpUrl('https://portal-dev.tdei.us', 'ALPL-RV8-JCF-CA', invite)!);
 
     expect(url.origin + url.pathname).toBe('https://portal-dev.tdei.us/register');
+    expect(url.searchParams.get('code')).toBe('ALPL-RV8-JCF-CA');
     expect(url.searchParams.get('returnTo')).toBe(invite);
-    expect([...url.searchParams.keys()]).toEqual(['returnTo']);
   });
 
   it('is null without a valid portal URL', () => {
-    expect(portalSignUpUrl(undefined, invite)).toBeNull();
-    expect(portalSignUpUrl('not a url', invite)).toBeNull();
+    expect(portalSignUpUrl(undefined, 'X', invite)).toBeNull();
+    expect(portalSignUpUrl('not a url', 'X', invite)).toBeNull();
   });
 });

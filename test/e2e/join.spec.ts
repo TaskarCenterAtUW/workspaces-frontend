@@ -369,8 +369,8 @@ test.describe('signed out', () => {
     await expect.poll(() => storedPath).toBe(joinPath);
   });
 
-  // @test e2e: signed out, Create an account opens the TDEI portal's /register with returnTo set to this invite link and no code param
-  test('Create an account sends the invite link to the portal as returnTo', async ({ page }) => {
+  // @test e2e: signed out, Create an account opens the TDEI portal's /register with the campaign code and returnTo set to this invite link
+  test('Create an account opens referral registration that returns to this invite', async ({ page }) => {
     await page.route(lookupUrl, route => route.fulfill({ json: campaign }));
 
     await page.goto(joinPath);
@@ -378,7 +378,7 @@ test.describe('signed out', () => {
     const url = new URL(href!);
 
     expect(url.origin + url.pathname).toBe('https://portal.test/register');
-    expect([...url.searchParams.keys()]).toEqual(['returnTo']);
+    expect(url.searchParams.get('code')).toBe(CODE);
     expect(url.searchParams.get('returnTo')).toBe(new URL(joinPath, page.url()).toString());
   });
 

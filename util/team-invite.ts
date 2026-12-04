@@ -130,14 +130,16 @@ export function campaignPortalUrl(portalUrl: string | undefined, projectGroupId:
 }
 
 // TDEI portal sign-up for someone who scanned an invite QR without an account.
-// The campaign code is NOT passed as the portal's ?code= (that would redeem it
-// at registration); it rides inside returnTo, the /join link the portal sends
-// the new user back to, so it is redeemed only when they click Join Team.
+// ?code= makes it the portal's referral registration: no email verification,
+// and the new account joins the campaign's project group. returnTo (this /join
+// link) tells the portal to skip its usual instructions/redirect and send the
+// user straight back here to sign in and join the team.
 // Null when the portal URL isn't configured.
-// @test unit: portalSignUpUrl is {portal}/register?returnTo={invite link}, carries no code param, and is null without a valid portal URL
-export function portalSignUpUrl(portalUrl: string | undefined, returnTo: string): string | null {
+// @test unit: portalSignUpUrl is {portal}/register?code={campaign code}&returnTo={invite link}, and is null without a valid portal URL
+export function portalSignUpUrl(portalUrl: string | undefined, campaignCode: string, returnTo: string): string | null {
   try {
     const url = new URL('/register', portalUrl);
+    url.searchParams.set('code', campaignCode);
     url.searchParams.set('returnTo', returnTo);
     return url.toString();
   }
