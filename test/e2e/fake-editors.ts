@@ -13,6 +13,8 @@
 // window.__fakeRapidContext, the Pathways fake's window.__fakePathwaysContext, and Rapid 3's
 // manager puts its own on window.rapidContext.
 
+import { aWorkspace, myWorkspaces } from '../mocks/fixtures';
+
 import type { Page, Route } from '@playwright/test';
 
 export const CSS = (route: Route) => route.fulfill({ body: '', contentType: 'text/css' });
@@ -148,8 +150,14 @@ export const PATHWAYS_SCRIPT = (route: Route) => route.fulfill({
   `
 });
 
-// Stub all three editors' assets so any code path is inert and never 500s.
+// Stub all three editors' assets so any code path is inert and never 500s. The
+// workspace edit page also checks the user can see the workspace, so it is
+// answered too: one of the canned workspaces, or the first with the asked-for id.
 export async function stubAllEditors(page: Page) {
+  await page.route(/\/workspaces\/(\d+)$/, (route) => {
+    const id = Number(new URL(route.request().url()).pathname.split('/').pop());
+    return route.fulfill({ json: myWorkspaces.find(w => w.id === id) ?? { ...aWorkspace, id } });
+  });
   await page.route('**/rapid/rapid.css', CSS);
   await page.route('**/rapid/rapid.js', RAPID2_SCRIPT);
   await page.route('**/rapid3/css/rapid.css', CSS);

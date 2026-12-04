@@ -39,7 +39,8 @@ test.describe('Workspace not found', () => {
     'merge',
     'projects',
     'projects/5',
-    'projects/create'
+    'projects/create',
+    'edit'
   ];
 
   for (const subpath of workspacePages) {
