@@ -31,10 +31,10 @@ export default defineVitestConfig({
       // by line with the Playwright e2e coverage (scripts/merge-coverage.mjs).
       reporter: ['text', 'text-summary', 'json-summary', 'json', 'html', 'lcovonly'],
       reportsDirectory: './coverage',
-      // The code unit tests exercise. Components and composables count too:
-      // their unit tests add to the e2e coverage in the combined report. Pages
-      // are left to the e2e suite.
-      include: ['services/**', 'util/**', 'composables/**', 'components/**']
+      // The code unit tests exercise. Components, composables and app/ (the
+      // router options) count too: their unit tests add to the e2e coverage in
+      // the combined report. Pages are left to the e2e suite.
+      include: ['services/**', 'util/**', 'composables/**', 'components/**', 'app/**']
     }
   }
 });
