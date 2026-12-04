@@ -84,6 +84,12 @@ export async function seedRefreshableExpiredSession(page: Page) {
 // Pre-selects a project group in sessionStorage so dashboard.vue's
 // getLastProjectGroupId() restores it on load (the dashboard reads this
 // synchronously during setup).
+/** Follows a link within the app (no reload), as the app's own links do. */
+export async function followLink(page: Page, url: string) {
+  await page.evaluate(to => (document.querySelector('#__nuxt') as any).__vue_app__
+    .config.globalProperties.$router.push(to), url);
+}
+
 export async function seedProjectGroupSelection(page: Page, group: { id: string; name: string }) {
   await page.addInitScript((g) => {
     sessionStorage.setItem('tdei-selected-project-group', JSON.stringify(g));

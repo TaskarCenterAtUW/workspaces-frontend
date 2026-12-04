@@ -1,5 +1,8 @@
-import { test, expect, seedAuthenticatedSession } from './fixtures';
+import { test, expect, followLink, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
+import { EDITOR_SCRIPT_WITH, PATHWAYS_SCRIPT, RAPID2_SCRIPT, RAPID3_SCRIPT, stubAllEditors } from './fake-editors';
+
+import type { Route } from '@playwright/test';
 
 // Generated from the @test outline in pages/workspace/[id]/edit.vue.
 //
@@ -12,168 +15,12 @@ import { recordContract } from './contract';
 // flips `manager.loaded`, and the page appends `manager.containerNode` into
 // `.editorContainer` and calls `manager.init(workspaceId)`.
 //
-// To get a *successfully loaded* editor (so we can snapshot its UI) the stubbed
-// script must define the global namespace the manager pokes at AND render some
-// visible UI into the container node. The helpers below fulfill each script URL
-// with exactly enough of a fake editor to make the manager's load+init path run
-// to completion and paint a recognizable editor surface.
+// The fake editors in fake-editors.ts stand in for the real scripts: each loads and
+// starts far enough to paint a recognizable editor surface (so we can snapshot its UI).
 //
-// Beyond the bbox lookup below (when the URL has no map location), the page itself makes NO workspaces API (api.test/workspaces/...) calls — it reads
-// the workspace id straight off the route — so the contract test should see an
+// Beyond the bbox lookup (when the URL has no map location; stubAllEditors answers it), the page itself makes NO workspaces API
+// (api.test/workspaces/...) calls — it reads the workspace id straight off the route — so the contract test should see an
 // empty violation list.
-
-type Route = import('@playwright/test').Route;
-
-const CSS = (route: Route) => route.fulfill({ body: '', contentType: 'text/css' });
-
-// A fake Rapid 2 global (services/rapid.ts). `#onLoaded` does `new Rapid.Context()`
-// then sets containerNode/assetPath; `init` sets workspaceId/tdeiAuth/preauth,
-// awaits `initAsync()`, then `#patchRapid` reads `services.osm._oauth`.
-// A test can set `window.__holdEditorInit` (a promise) to keep `initAsync()`
-// pending until it settles, or `window.__failEditorInit` to make it reject.
-const RAPID2_SCRIPT = (route: Route) => route.fulfill({
-  contentType: 'application/javascript',
-  headers: { 'Access-Control-Allow-Origin': '*' }, // the app loads editor scripts with CORS
-  body: `
-    window.Rapid = {
-      Context: class {
-        constructor() { window.__fakeRapidContext = this; window.__hashAtStart = location.hash; }
-        embed() {}
-        async resetAsync() {}
-        async initAsync() {
-          await window.__holdEditorInit;
-          if (window.__failEditorInit) throw new Error('fake editor failed to start');
-          this.containerNode.innerHTML =
-            '<div class="fake-editor" role="application" aria-label="Rapid 2 editor">Rapid 2 editor</div>';
-        }
-        services = { osm: { _oauth: { fetch: () => {}, authenticated: () => true }, userDetails: () => {} } };
-        systems = {
-          urlhash: { initialHashParams: new Map() },
-          editor: {
-            changes: () => ({ created: [], deleted: [], modified: [] }),
-            on: () => {}
-          },
-          uploader: { on: () => {} }
-        };
-      }
-    };
-  `
-});
-
-// A fake Rapid 3 global (services/rapid3.ts). `#onRapidLoaded` checks
-// `Rapid.utilDetect().isSupported`, then builds a Context. `init` runs the sequence
-// `#prePrepare()` -> `prepareAsync()` -> `#preInit()` -> `initAsync()` ->
-// `#preStart()` -> `startAsync()`, customizing Rapid's services/systems along the
-// way. The fake must expose every namespace those hooks poke at so init() runs to
-// completion and initAsync() paints the editor surface:
-//   - Rapid.services.available          (#prePrepare deletes optional services)
-//   - context.systems.network           (#preInit adds a request interceptor)
-//   - context.systems.l10n              (#preInit overrides OSM-specific strings)
-//   - Rapid.UiSuccess                   (#preInit stubs the community index on its prototype)
-//   - context.systems.imagery / .styles (#preStart merges overrides)
-//   - context.systems.schema            (#preStart merges the pathways schema; the
-//                                        fake records merged assetIDs on window.__schemaMerges)
-//   - context.systems.editor / .filters (pathways level tools read the graph and wrap
-//                                        the filter methods once Rapid has started)
-//   - context.resetAsync                (wrapped to reload a pathways workspace after resets)
-const RAPID3_SCRIPT = (route: Route) => route.fulfill({
-  contentType: 'application/javascript',
-  headers: { 'Access-Control-Allow-Origin': '*' }, // the app loads editor scripts with CORS
-  body: `
-    window.Rapid = {
-      utilDetect: () => ({ isSupported: true }),
-      services: { available: new Set(['geoscribble', 'keepright', 'mapwithai', 'nsi', 'osmose']) },
-      UiSuccess: class {},
-      Context: class {
-        embed() {}
-        async prepareAsync() {}
-        async initAsync() {
-          this.containerNode.innerHTML =
-            '<div class="fake-editor" role="application" aria-label="Rapid 3 editor">Rapid 3 editor</div>';
-        }
-        async resetAsync() {}
-        async startAsync() {}
-        services = { osm: { _oauth: { fetch: () => {}, authenticated: () => true }, userDetails: () => {} } };
-        systems = {
-          network: { addRequestInterceptor: () => {} },
-          l10n: { prependListener: () => {}, localeCode: 'en', _store: new Map() },
-          imagery: { merge: () => {}, _overlayLayers: new Set(['mapbox_locator_overlay']) },
-          // Styles merge just before the schema step in #preStart; flag it so tests
-          // can tell the schema step has run.
-          styles: { merge: () => { window.__stylesMerged = true; } },
-          schema: { merge: (input) => { (window.__schemaMerges ||= []).push(input.assetID); } },
-          editor: {
-            on: () => {},
-            staging: { graph: {
-              base: { entities: new Map() },
-              local: { entities: new Map() },
-              hasEntity: () => undefined,
-              parentWays: () => []
-            } }
-          },
-          filters: { isHidden: () => null, filterScene: (entities) => entities, emit: () => {} }
-        };
-      }
-    };
-  `
-});
-
-// Serves something else as an editor's script, e.g. one that can't run in this browser.
-const EDITOR_SCRIPT_WITH = (body: string) => (route: Route) => route.fulfill({
-  contentType: 'application/javascript',
-  headers: { 'Access-Control-Allow-Origin': '*' },
-  body
-});
-
-// A fake Pathways (iD) global (services/pathways.ts). `#onLoaded` builds a
-// coreContext via the fluent `window.iD` API; `init` wires the connection and
-// calls `init()`; `#patchEditor` reads `connection().oauthClient.xhr`.
-const PATHWAYS_SCRIPT = (route: Route) => route.fulfill({
-  contentType: 'application/javascript',
-  headers: { 'Access-Control-Allow-Origin': '*' }, // the app loads editor scripts with CORS
-  body: `
-    (function () {
-      var node = null;
-      var conn = {
-        apiConnections: function () { return conn; },
-        switch: function () { return conn; },
-        oauthClient: { xhr: function () {} },
-        userDetails: function () {}
-      };
-      var ctx = {
-        embed: function () { return ctx; },
-        containerNode: function (n) { if (n) { node = n; return ctx; } return node; },
-        assetPath: function () { return ctx; },
-        setsDocumentTitle: function () { return ctx; },
-        connection: function () { return conn; },
-        init: function () {
-          node.innerHTML =
-            '<div class="fake-editor" role="application" aria-label="Pathways editor">Pathways editor</div>';
-        },
-        reset: function () {}
-      };
-      window.iD = { coreContext: function () { return ctx; } };
-    })();
-  `
-});
-
-// Follows a link within the app (no reload), as the app's own links do.
-async function followLink(page: import('@playwright/test').Page, url: string) {
-  await page.evaluate(to => (document.querySelector('#__nuxt') as any).__vue_app__
-    .config.globalProperties.$router.push(to), url);
-}
-
-// Stub all three editors' assets so any code path is inert and never 500s.
-async function stubAllEditors(page: import('@playwright/test').Page) {
-  await page.route('**/rapid/rapid.css', CSS);
-  await page.route('**/rapid/rapid.js', RAPID2_SCRIPT);
-  await page.route('**/rapid3/css/rapid.css', CSS);
-  await page.route('**/rapid3/js/rapid-dev.min.js', RAPID3_SCRIPT);
-  await page.route('**/pathways/iD.css', CSS);
-  await page.route('**/pathways/iD.js', PATHWAYS_SCRIPT);
-  // An empty workspace by default: the editor keeps its own starting location.
-  await page.route(/\/workspaces\/\d+\/bbox/, route => route.fulfill({ status: 204 }));
-}
 
 test.describe('workspace edit (editor host)', () => {
   // @test e2e: loading this page successfully loads the Rapid editor with the workspace data, and shows the editor UI (playwright snapshot this)
