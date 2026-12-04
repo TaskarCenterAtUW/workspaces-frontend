@@ -13,7 +13,7 @@ export interface ColourPixels {
 }
 
 export interface FindColoursOptions {
-  /** Elements over the map to leave out, such as a legend in the same colours. */
+  /** Elements over the map to leave out, such as a legend in the same colours (MapLibre's controls always are). */
   mask?: Locator[];
   /** How far each channel may be from the colour's, out of 255. */
   tolerance?: number;
@@ -28,8 +28,13 @@ export async function findColours<Name extends string>(
   colours: Record<Name, string>,
   { mask = [], tolerance = 14 }: FindColoursOptions = {}
 ): Promise<Record<Name, ColourPixels>> {
-  // Masked elements are painted over in a colour no map test looks for.
-  const screenshot = await target.screenshot({ animations: 'disabled', mask, maskColor: '#ff00ff' });
+  // Masked elements are painted over in a colour no map test looks for. MapLibre's own
+  // controls (zoom buttons, attribution) always are: they aren't what the map drew, and
+  // their edges come out in other colours on other platforms (on Linux, the "MapLibre"
+  // link's text has bluish-grey edges, within the tolerance of a grid line's colour).
+  // Each control, not their container, which has no size of its own.
+  const controls = target.locator('.maplibregl-ctrl');
+  const screenshot = await target.screenshot({ animations: 'disabled', mask: [...mask, controls], maskColor: '#ff00ff' });
   // Playwright's argument typing loses a generic record, so pass plain strings.
   const wanted: Record<string, string> = colours;
 
