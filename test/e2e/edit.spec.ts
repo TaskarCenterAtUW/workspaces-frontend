@@ -1,4 +1,4 @@
-import { test, expect, followLink, seedAuthenticatedSession } from './fixtures';
+import { test, expect, followLink, gate, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
 import { EDITOR_SCRIPT_WITH, PATHWAYS_SCRIPT, RAPID2_SCRIPT, RAPID3_SCRIPT, stubAllEditors } from './fake-editors';
 
@@ -268,10 +268,11 @@ test.describe('workspace edit (editor host)', () => {
     await page.goto('/workspace/1/edit?datatype=osw');
     const loading = page.locator('.edit-page .editor-loading');
     await expect(loading.getByRole('status')).toBeVisible();
+    // The editor is starting for workspace 1 (init sets the workspace first, then waits on the held start).
+    await expect.poll(() => page.evaluate(() => (window as any).__fakeRapidContext?.workspaceId)).toBe(1);
 
     // Leave for another workspace's editor in the app (no reload), while the editor is still starting.
-    await page.evaluate(() => (document.querySelector('#__nuxt') as any).__vue_app__
-      .config.globalProperties.$router.push('/workspace/2/edit?datatype=osw'));
+    await followLink(page, '/workspace/2/edit?datatype=osw');
     await expect(page).toHaveURL(/\/workspace\/2\/edit/);
     // The new page has mounted once it has switched the editor to workspace 2.
     await expect.poll(() => page.evaluate(() => (window as any).__fakeRapidContext?.workspaceId)).toBe(2);
@@ -335,6 +336,86 @@ test.describe('workspace edit (editor host)', () => {
       expect(scriptRequests).toBe(1);
     });
   }
+
+  // @test e2e: leaving this page and coming back while the editor is still starting shows the spinner again until it has started; coming back while the editor's script is still loading (Rapid 2, Rapid 3 or the Pathways editor) waits for that same script, which is added to the page only once; if that script finishes loading after the page that added it was left, before an editor page waits for it (the next one is still looking up its workspace's extent, or isn't open yet), that page starts the editor, with the spinner until it has started
+  for (const [name, query, script, fake, loaded, startedWorkspace] of [
+    ['Rapid 2', 'datatype=osw', '/rapid/rapid.js', RAPID2_SCRIPT,
+      () => !!(window as any).__fakeRapidContext, () => (window as any).__fakeRapidContext.workspaceId],
+    ['Rapid 3', 'datatype=osw&editor=rapid3', '/rapid3/js/rapid-dev.min.js', RAPID3_SCRIPT,
+      () => !!(window as any).rapidContext, () => (window as any).rapidContext.workspaceId],
+    ['Pathways editor', 'datatype=pathways', '/pathways/iD.js', PATHWAYS_SCRIPT,
+      () => !!(window as any).__fakePathwaysContext, () => (window as any).__fakePathwaysContext.workspaceId]
+  ] as const) {
+    test(`starts ${name} when its script loads after the page that added it was left, while the next page looks up its extent`, async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubAllEditors(page);
+      const scriptGate = gate();
+      await page.route(`**${script}`, async (route) => {
+        await scriptGate.pass();
+        await fake(route);
+      });
+      const extentGate = gate();
+      await page.route(/\/workspaces\/2\/bbox/, async (route) => {
+        await extentGate.pass();
+        await route.fulfill({ status: 204 });
+      });
+
+      // Don't wait for `load`: the held script could hold it back until released.
+      await page.goto(`/workspace/1/edit?${query}`, { waitUntil: 'domcontentloaded' });
+      await scriptGate.reached;
+
+      // Leave for another workspace's editor in the app (no reload), and let the script load
+      // while that page is still looking up its extent, before it waits for the script.
+      await followLink(page, `/workspace/2/edit?${query}`);
+      await extentGate.reached;
+      scriptGate.open();
+      await expect.poll(() => page.evaluate(loaded)).toBe(true);
+      const loading = page.locator('.edit-page .editor-loading');
+      await expect(loading.getByRole('status')).toBeVisible();
+
+      extentGate.open();
+
+      await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
+      await expect(loading).toHaveCount(0);
+      expect(await page.evaluate(startedWorkspace)).toBe(2);
+    });
+  }
+
+  // @test e2e: leaving this page and coming back while the editor is still starting shows the spinner again until it has started; coming back while the editor's script is still loading (Rapid 2, Rapid 3 or the Pathways editor) waits for that same script, which is added to the page only once; if that script finishes loading after the page that added it was left, before an editor page waits for it (the next one is still looking up its workspace's extent, or isn't open yet), that page starts the editor, with the spinner until it has started
+  test('starts the editor, with the spinner until it has, on an editor page opened after its script loaded with none open', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubAllEditors(page);
+    const scriptGate = gate();
+    await page.route('**/rapid/rapid.js', async (route) => {
+      await scriptGate.pass();
+      await RAPID2_SCRIPT(route);
+    });
+    const extentGate = gate();
+    await page.route(/\/workspaces\/2\/bbox/, async (route) => {
+      await extentGate.pass();
+      await route.fulfill({ status: 204 });
+    });
+
+    await page.goto('/workspace/1/edit?datatype=osw', { waitUntil: 'domcontentloaded' });
+    await scriptGate.reached;
+
+    // Leave for a page without an editor, and let the script load there.
+    await followLink(page, '/help');
+    await expect(page.locator('.edit-page')).toHaveCount(0);
+    scriptGate.open();
+    await expect.poll(() => page.evaluate(() => !!(window as any).__fakeRapidContext)).toBe(true);
+
+    await followLink(page, '/workspace/2/edit?datatype=osw');
+    await extentGate.reached;
+    const loading = page.locator('.edit-page .editor-loading');
+    await expect(loading.getByRole('status')).toBeVisible();
+
+    extentGate.open();
+
+    await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
+    await expect(loading).toHaveCount(0);
+    expect(await page.evaluate(() => (window as any).__fakeRapidContext.workspaceId)).toBe(2);
+  });
 
   // @test e2e: if the editor fails to start, the page says so in place of the spinner; when the editor's script can't load, it also says so, naming the editor ("The Rapid script failed to load. Reload the page to try again." for Rapid 2 and Rapid 3, "The Pathways editor script failed to load. Reload the page to try again." for the Pathways editor), and says it again on coming back, without adding the script again; when the browser can't run Rapid 3, it says why
   test('says so when the editor fails to start', async ({ page }) => {

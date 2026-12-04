@@ -11,6 +11,8 @@
 // @test e2e: if Rapid can't start because its script can't load, doesn't define Rapid or can't set Rapid up, the sidebar says so and
 //            why ("Rapid could not start." and the reason, e.g. "The Rapid script failed to load. Reload the page to try again."), with
 //            the rest of the page still there, rather than the editor staying blank
+// @test e2e: if Rapid's script finishes loading after the page that added it was left, before this page opens (e.g. while the
+//            user is back on the project page), this page starts Rapid for its task, rather than waiting for a start no page made
 
 <template>
   <app-page
@@ -252,8 +254,15 @@ onMounted(() => {
     return;
   }
 
-  editorContainer.value.appendChild(manager.containerNode);
   editorLoadErrorMessage.value = '';
+  if (!manager.started) {
+    // Rapid's script finished loading after the page that added it was left, before this
+    // page opened, so no page has started Rapid.
+    void mountEditor().catch(error => handleEditorLoadFailure('initialize', error));
+    return;
+  }
+
+  editorContainer.value.appendChild(manager.containerNode);
   void manager.switchWorkspace(workspaceId, project.customImagery, changesetTag)
     .catch(error => handleEditorLoadFailure('switch', error));
 });

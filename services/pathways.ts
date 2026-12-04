@@ -3,6 +3,7 @@
 // @test unit: when the script loads, one iD context is created (iD.coreContext()) and embedded (embed(true)) with the manager's container node and <base> as its asset path, without setting the document title; it becomes editorContext, and only then does loaded turn true
 // @test unit: a script that fails to load logs "Failed to load Pathways editor script from:" with its URL, and loadError is "The Pathways editor script failed to load. Reload the page to try again."
 // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, loadError is "The Pathways editor couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and editorContext stays unset
+// @test unit: started is false until init() is called, and true from the call on (so a page that finds the editor loaded can tell whether any page has started it)
 
 import {
   BlobReader,
@@ -397,6 +398,13 @@ export class PathwaysEditorManager {
   /** Reactive flag indicating whether the editor script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>;
 
+  /**
+   * Whether {@link init} has been called, so the editor has started. The script can finish
+   * loading after the page that added it was left, before the next page waits for it; then no
+   * page has started the editor, and the page that finds it {@link loaded} has to.
+   */
+  started = false;
+
   /** Why the editor can't start, when its script couldn't load or set it up (for the edit page to show); undefined otherwise. */
   loadError = ref<string>();
 
@@ -450,6 +458,7 @@ export class PathwaysEditorManager {
   }
 
   init(workspaceId: number) {
+    this.started = true;
     const osmConnection = { url: this.#osmUrl, apiUrl: this.#osmUrl };
 
     this.editorContext.workspaceId = workspaceId;

@@ -84,6 +84,30 @@ export async function seedRefreshableExpiredSession(page: Page) {
 // Pre-selects a project group in sessionStorage so dashboard.vue's
 // getLastProjectGroupId() restores it on load (the dashboard reads this
 // synchronously during setup).
+/**
+ * A gate for a route handler to wait at: `reached` settles once a request has arrived at
+ * `pass()`, which returns once `open()` is called.
+ */
+export function gate() {
+  let open!: () => void;
+  let arrive!: () => void;
+  const opened = new Promise<void>((resolve) => {
+    open = resolve;
+  });
+  const reached = new Promise<void>((resolve) => {
+    arrive = resolve;
+  });
+
+  return {
+    reached,
+    open,
+    pass: async () => {
+      arrive();
+      await opened;
+    }
+  };
+}
+
 /** Follows a link within the app (no reload), as the app's own links do. */
 export async function followLink(page: Page, url: string) {
   await page.evaluate(to => (document.querySelector('#__nuxt') as any).__vue_app__

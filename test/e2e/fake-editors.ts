@@ -8,6 +8,10 @@
 // manager pokes at AND render some visible UI into the container node. The helpers below
 // fulfill each script URL with exactly enough of a fake editor to make the manager's
 // load+init path run to completion and paint a recognizable editor surface.
+//
+// Once a script has loaded, the manager has created its context: the Rapid 2 fake's is
+// window.__fakeRapidContext, the Pathways fake's window.__fakePathwaysContext, and Rapid 3's
+// manager puts its own on window.rapidContext.
 
 import type { Page, Route } from '@playwright/test';
 
@@ -139,7 +143,7 @@ export const PATHWAYS_SCRIPT = (route: Route) => route.fulfill({
         },
         reset: function () {}
       };
-      window.iD = { coreContext: function () { return ctx; } };
+      window.iD = { coreContext: function () { window.__fakePathwaysContext = ctx; return ctx; } };
     })();
   `
 });

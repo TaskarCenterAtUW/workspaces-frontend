@@ -5,6 +5,7 @@
 // @test unit: if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); loaded stays false and rapidContext (and globalThis.rapidContext) stay unset
 // @test unit: a script that fails to load logs "Failed to load Rapid3 script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
 // @test unit: init(workspaceId, datatype) records the datatype; sets the context's workspaceId, tdeiAuth and preauth { url, apiUrl } (the OSM URL without trailing slashes); drops the geoscribble, keepright, mapwithai, nsi and osmose services; then runs prepareAsync, the network/OSM/locale customizations, initAsync, the imagery/style/schema customizations, startAsync and chooseBackgroundForWorkspace(context) in that order, resolving after the last and rejecting if any step fails
+// @test unit: started is false until init() is called, and true from the call on, before init finishes (so a page that finds Rapid loaded can tell whether any page has started it)
 // @test unit: Rapid's requests to the workspace OSM API (URLs under <OSM URL>/api/0.6/, with a relative OSM URL such as /osm/ matched both as given and resolved against the page) get Authorization: Bearer <the TDEI access token at request time> and X-Workspace: <the context's current workspace id>, keeping their other headers (given as Headers, pairs or an object); every other request passes through unchanged, including one to another host whose URL merely contains /api/0.6 (e.g. custom map data from a data= link), so the TDEI token goes nowhere else
 // @test unit: Rapid's OSM service counts as signed in while the TDEI session is ok; its logout() refreshes the TDEI session instead (one refresh for overlapping calls, signed out until it finishes) and returns the service; getUserDetailsAsync resolves null, getUserChangesetsAsync []; the post-save screen gets an empty community index and renders no community data
 // @test unit: on each change to an English locale, the OSM-branded strings get workspace wording (e.g. core.commit.title "Upload Changes", core.map_data.layers.osm.title "Workspace Data", core.loading_auth "Connecting...") under 'en', and also under the locale's own code for en-* variants other than en-US; non-English locales keep Rapid's own strings
@@ -76,6 +77,13 @@ export class Rapid3Manager {
 
   /** Reactive flag indicating whether the Rapid 3 script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>
+
+  /**
+   * Whether {@link init} has been called, so Rapid has started or is starting. The script can
+   * finish loading after the page that added it was left, before the next page waits for it;
+   * then no page has started Rapid, and the page that finds it {@link loaded} has to.
+   */
+  started = false
 
   /**
    * Why Rapid 3 can't start, when its script couldn't load or this browser
@@ -220,6 +228,7 @@ export class Rapid3Manager {
    * @returns A promise that resolves once the editor is fully started.
    */
   init(workspaceId: number, datatype?: string) {
+    this.started = true
     const context = this.rapidContext
     this.datatype = datatype
     context.workspaceId = workspaceId

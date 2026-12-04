@@ -1,5 +1,6 @@
-import { test, expect, seedAuthenticatedSession } from './fixtures';
+import { test, expect, followLink, gate, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
+import { CSS, RAPID2_SCRIPT } from './fake-editors';
 import { findColours } from './map-pixels';
 import { aWorkspace, projectGroups, USER_ID } from '../mocks/fixtures';
 
@@ -2001,7 +2002,7 @@ test.describe('project page load failures', () => {
   }
 });
 
-// The task editor page's outline: Rapid 2 that can't start (cases as in edit.spec.ts).
+// The task editor page's outline: Rapid 2 that can't start (cases as in edit.spec.ts), and Rapid 2 that no page started.
 test.describe('task editor page', () => {
   const rapidScriptWith = (body: string) => (route: Route) => route.fulfill({
     contentType: 'application/javascript',
@@ -2039,6 +2040,36 @@ test.describe('task editor page', () => {
       await expect(page.getByText('Task #1', { exact: true }).first()).toBeVisible();
     });
   }
+
+  // @test e2e: if Rapid's script finishes loading after the page that added it was left, before this page opens (e.g. while the
+  //            user is back on the project page), this page starts Rapid for its task, rather than waiting for a start no page made
+  test('starts Rapid for its task when its script loaded after the page that added it was left', async ({ page }) => {
+    await stubProjectApi(page);
+    await page.route('**/rapid/rapid.css', CSS);
+    const scriptGate = gate();
+    await page.route('**/rapid/rapid.js', async (route) => {
+      await scriptGate.pass();
+      await RAPID2_SCRIPT(route);
+    });
+
+    // Don't wait for `load`: the held script could hold it back until released.
+    await page.goto(`${PROJECT_PATH}/tasks/1/editor`, { waitUntil: 'domcontentloaded' });
+    await scriptGate.reached;
+
+    // Back to the project page within the app (no reload), and let the script load there.
+    await followLink(page, PROJECT_PATH);
+    await expect(page.getByRole('heading', { level: 2, name: PROJECT_NAME })).toBeVisible();
+    scriptGate.open();
+    await expect.poll(() => page.evaluate(() => !!(window as any).__fakeRapidContext)).toBe(true);
+
+    await followLink(page, `${PROJECT_PATH}/tasks/2/editor`);
+
+    await expect(page.locator('.fake-editor')).toBeVisible();
+    await expect(page.getByText('Task #2', { exact: true }).first()).toBeVisible();
+    // Started for task 2: its changeset hashtag.
+    expect(await page.evaluate(() => (window as any).__fakeRapidContext.systems.urlhash.initialHashParams.get('hashtags')))
+      .toBe('#tm-18-2');
+  });
 });
 
 test.describe('project page API contract', () => {

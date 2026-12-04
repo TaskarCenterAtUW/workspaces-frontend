@@ -192,3 +192,18 @@ describe('PathwaysEditorManager.load', () => {
     expect(manager.editorContext).toBeNull();
   });
 });
+
+describe('PathwaysEditorManager.started', () => {
+  // @test unit: started is false until init() is called, and true from the call on (so a page that finds the editor loaded can tell whether any page has started it)
+  it('is false until init is called, and true from the call on', async () => {
+    const connection = { apiConnections: vi.fn(), switch: vi.fn(), oauthClient: { xhr: vi.fn() } };
+    const manager = new PathwaysEditorManager(EDITOR_URL, 'http://api.test/osm/', { accessToken: 'token-1', ok: true } as TdeiAuthStore);
+    manager.editorContext = { connection: () => connection, init: vi.fn() };
+    expect(manager.started).toBe(false);
+
+    await manager.init(7);
+
+    expect(manager.started).toBe(true);
+    expect(manager.editorContext.init).toHaveBeenCalledOnce();
+  });
+});

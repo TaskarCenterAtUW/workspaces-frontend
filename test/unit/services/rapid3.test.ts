@@ -319,6 +319,21 @@ describe('Rapid3Manager.load', () => {
 
 // @test unit: init(workspaceId, datatype) records the datatype; sets the context's workspaceId, tdeiAuth and preauth { url, apiUrl } (the OSM URL without trailing slashes); drops the geoscribble, keepright, mapwithai, nsi and osmose services; then runs prepareAsync, the network/OSM/locale customizations, initAsync, the imagery/style/schema customizations, startAsync and chooseBackgroundForWorkspace(context) in that order, resolving after the last and rejecting if any step fails
 describe('Rapid3Manager.init', () => {
+  // @test unit: started is false until init() is called, and true from the call on, before init finishes (so a page that finds Rapid loaded can tell whether any page has started it)
+  it('is started from the moment init is called, before it finishes', async () => {
+    const { manager, context } = loadedManager(fakeContext());
+    const preparing = deferred<undefined>();
+    context.prepareAsync.mockImplementation(() => preparing.promise);
+    expect(manager.started).toBe(false);
+
+    const starting = manager.init(7, 'osw');
+    expect(manager.started).toBe(true);
+
+    preparing.resolve(undefined);
+    await starting;
+    expect(manager.started).toBe(true);
+  });
+
   it('sets Rapid up for the workspace, then prepares, inits and starts it, customizing it in between', async () => {
     const context = fakeContext();
     const { manager, auth } = loadedManager(context, 'http://api.test/osm//');

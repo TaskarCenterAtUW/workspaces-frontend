@@ -3,6 +3,7 @@
 // @test unit: when the script loads, one Rapid Context is created and embedded (embed(true)) with the manager's container node and <base> as its asset path; it becomes rapidContext, and only then does loaded turn true
 // @test unit: a script that fails to load logs "Failed to load Rapid script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
 // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and rapidContext stays unset
+// @test unit: started is false until init() is called, and true from the call on, before init finishes (so a page that finds Rapid loaded can tell whether any page has started it)
 
 import { ref } from 'vue';
 import { tdeiOsmAuth } from '~/services/osm-auth';
@@ -37,6 +38,13 @@ export class RapidManager {
 
   /** Reactive flag indicating whether the Rapid script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>;
+
+  /**
+   * Whether {@link init} has been called, so Rapid has started or is starting. The script can
+   * finish loading after the page that added it was left, before the next page waits for it;
+   * then no page has started Rapid, and the page that finds it {@link loaded} has to.
+   */
+  started = false;
 
   /** Why Rapid can't start, when its script couldn't load or set it up (for the edit page to show); undefined otherwise. */
   loadError = ref<string>();
@@ -130,6 +138,7 @@ export class RapidManager {
     customImagerySource: ImagerySource | null = null,
     changesetHashtags?: string,
   ): Promise<void> {
+    this.started = true;
     this.rapidContext.workspaceId = workspaceId;
     this.rapidContext.tdeiAuth = this.#tdeiAuth;
     this.rapidContext.preauth = { url: this.#osmUrl, apiUrl: this.#osmUrl };

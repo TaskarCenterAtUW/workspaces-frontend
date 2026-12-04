@@ -301,6 +301,38 @@ describe('RapidManager subscriptions', () => {
   });
 });
 
+describe('RapidManager.started', () => {
+  // @test unit: started is false until init() is called, and true from the call on, before init finishes (so a page that finds Rapid loaded can tell whether any page has started it)
+  it('is false until init is called, and true from the call on, before init finishes', async () => {
+    let finishInit!: () => void;
+    const manager = new RapidManager(
+      '/rapid/',
+      'https://www.openstreetmap.org/',
+      { ok: true } as TdeiAuthStore,
+      vi.fn().mockResolvedValue(undefined)
+    );
+    manager.rapidContext = {
+      initAsync: () => new Promise<void>((resolve) => {
+        finishInit = resolve;
+      }),
+      services: { osm: { _oauth: { authenticated: vi.fn(), fetch: vi.fn() }, userDetails: vi.fn() } },
+      systems: {
+        urlhash: { initialHashParams: new Map<string, string>() },
+        editor: { changes: () => ({ created: [], deleted: [], modified: [] }), on: vi.fn() },
+        uploader: { on: vi.fn() }
+      }
+    };
+    expect(manager.started).toBe(false);
+
+    const starting = manager.init(1763);
+    expect(manager.started).toBe(true);
+
+    finishInit();
+    await starting;
+    expect(manager.started).toBe(true);
+  });
+});
+
 describe('RapidManager OSM sign-in', () => {
   it('refreshes the TDEI token when Rapid logs out after an API auth error, instead of retrying forever', async () => {
     const refresh = vi.fn().mockResolvedValue(undefined);
