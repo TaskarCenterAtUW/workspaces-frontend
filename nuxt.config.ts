@@ -33,7 +33,9 @@ function istanbulPlugin(options: Parameters<typeof istanbul>[0]) {
 // production builds never load this plugin, so no coverage counters ship.
 const coveragePlugins = process.env.COVERAGE
   ? [istanbulPlugin({
-      include: ['components/**', 'pages/**', 'composables/**', 'services/**', 'util/**', 'middleware/**', 'plugins/**', 'layouts/**', 'app.vue'],
+      // All of the app's own source. Coverage leaves out any file in neither this
+      // list nor vitest.config.ts's, so add new folders and top-level files here.
+      include: ['components/**', 'pages/**', 'composables/**', 'services/**', 'util/**', 'middleware/**', 'plugins/**', 'layouts/**', 'app/**', 'app.vue', 'error.vue'],
       extension: ['.js', '.ts', '.vue'],
       requireEnv: false,
       // The e2e coverage run serves a production build (nuxt build && preview) so
