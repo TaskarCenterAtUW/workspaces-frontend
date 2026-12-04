@@ -38,8 +38,12 @@ CI's coverage table is **line** coverage of the unit and e2e runs combined.
 `npm run coverage:combine` merges them by line
 ([scripts/merge-coverage.mjs](scripts/merge-coverage.mjs)): Vitest (V8) and the
 e2e build (istanbul) number statements differently, so merging statements drops
-or double-counts hits. Unit coverage counts `services/`, `util/`, `composables/`
-and `components/`. CI fails if total line coverage drops below `FLOOR` in
+or double-counts hits. Unit coverage counts `services/`, `util/`, `composables/`,
+`components/` and `app/`. The e2e build counts those plus `pages/`,
+`middleware/`, `plugins/`, `layouts/`, `app.vue` and `error.vue` (the `include`
+list in [nuxt.config.ts](nuxt.config.ts)). A file in neither list isn't counted
+at all, so add any new source folder or top-level file to nuxt.config.ts's list.
+CI fails if total line coverage drops below `FLOOR` in
 [scripts/coverage-report.mjs](scripts/coverage-report.mjs); raise it when a
 change raises coverage, leaving about two points of headroom. The total varies
 between runs of the same code, mostly with whether headless Chrome manages to
