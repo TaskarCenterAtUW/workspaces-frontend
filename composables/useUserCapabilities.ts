@@ -27,7 +27,7 @@ export function useUserCapabilities() {
     }
     loading.value = true;
     try {
-      const { items } = await tdeiUserClient.getMyProjectGroups(1, '', 10000);
+      const items = await tdeiUserClient.getMyProjectGroups(1, '', 10000);
       projectGroups.value = items;
       loaded.value = true;
       return items;

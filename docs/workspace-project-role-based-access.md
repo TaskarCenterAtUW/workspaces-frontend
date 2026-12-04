@@ -33,7 +33,7 @@ For example, assigning a project `validator` role to a workspace
 | Edit project details and settings | Yes | Yes | No | No | No |
 | Activate, close, or reset a project | Yes | Yes | No | No | No |
 | Delete a project | Yes | Yes | No | No | No |
-| Manage project contributors | Only if also a lead | Yes | Yes | No | No |
+| Manage project contributors | Yes | Yes | Yes | No | No |
 | Map tasks | With a tasking role | Yes | Yes | Yes | Yes |
 | Validate tasks | With a lead or validator role | Yes | Yes | Yes | No |
 
@@ -42,7 +42,7 @@ both roles.
 
 ## Managing project contributors
 
-A workspace lead or project lead can:
+A project-group POC, workspace lead or project lead can:
 
 - add validators and contributors;
 - change a user between validator and contributor; and
@@ -66,7 +66,9 @@ The following rules also apply:
 - A user cannot validate their own mapping.
 - A task is locked when a user starts working on it.
 - Other users cannot work on a locked task.
-- The user who owns the lock can unlock the task.
+- The user who owns the lock can unlock the task. A workspace lead or
+  project-group POC can also unlock another user's lock, after confirming the
+  prompt that names who holds it.
 
 ## Implementation
 

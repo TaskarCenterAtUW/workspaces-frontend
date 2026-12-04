@@ -1,3 +1,15 @@
+<!--
+  Test outline → generated in test/unit/components/DashboardWorkspaceJobFailureDialog.test.ts and test/e2e/dashboard.spec.ts
+  @test e2e: on the dashboard, a failed import's status badge opens "Workspace import failed" with the job's message, error code and failed step, and never shows the job's request (it can hold a TDEI token)
+  @test unit: show(workspaceId) opens the dialog titled "Workspace import failed", with a spinner and "Loading failure details…" while GET workspaces/{id}/jobs is pending; its footer's only button, Close, closes it
+  @test unit: shows the first import job in the list (a job type starting "workspace-import", so file imports count) if it failed (status "failed" or response.success false), otherwise the list's first job: its message, then Failed step (current_task), Error code (response.messageCode), Job type, Job ID and Last updated
+  @test unit: a job with no response or no message shows "The import failed without an error message."; a missing failed step or error code shows "Unknown"
+  @test unit: Last updated is shown in the user's local time, reading a timestamp with no zone as UTC; one that can't be parsed is shown as sent
+  @test unit: with no jobs, shows the warning "No job details are available for this workspace."
+  @test unit: when the request fails, a danger alert shows the API's error message, or "Failed to load import failure details." when the response carries none
+  @test unit: calling show() again before the first request settles shows only the latest workspace's result or error, and the spinner stays until the latest request settles
+  @test unit: hovering, focusing or clicking a help label (Failed step, Error code, Job type, Job ID) shows its explanation in a tooltip that the label's aria-describedby points to, one at a time; leaving or blurring it hides it; closing the dialog or calling show() again clears it
+-->
 <template>
   <b-modal
     ref="modal"

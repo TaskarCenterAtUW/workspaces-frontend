@@ -1,3 +1,12 @@
+// Test outline → generated in test/e2e/project-create.spec.ts (bullets for parts of this page are also in
+//                components/project-wizard/AoiGeometryMap.vue and components/project-wizard/RichTextEditor.vue; error.vue's
+//                outline covers this page's "Workspace not found")
+// @test e2e: opened from the projects list ("New Project"), a failure to load the user's TDEI roles in the workspace's project group
+//            shows the error page "Failed to load TDEI project group roles", never a blank page
+// @test e2e: a user who may not create projects (neither the workspace's lead nor a POC of its project group) who reaches this
+//            page from within the app sees the error page "You can't create projects in this workspace", saying "Only workspace
+//            leads or project group POCs can create projects.", never a blank page
+
 <template>
   <app-page
     fluid
@@ -81,7 +90,7 @@
                   :is-drawing="isAreaDrawMode"
                   :warning-message="areaWarningMessage"
                   @download="downloadAreaOfInterest"
-                  @draw="startAreaDrawMode"
+                  @draw="startAreaDrawing"
                   @reset="resetAreaOfInterest"
                   @upload="importAreaOfInterest"
                   @update:area-display-unit="selectAreaUnit"
@@ -170,8 +179,10 @@
             :aoi="displayedAoi"
             :camera-padding="mapPadding"
             :draw-mode="isAreaStepActive && isAreaDrawMode"
+            :draw-session="areaDrawSession"
             :editable="isAreaStepActive"
-            :map-state="stepData.map"
+            :extent="workspaceExtent"
+            :step="currentStep"
             @update:aoi="updateAreaFeature"
             @update:draw-mode="updateAreaDrawMode"
           />
@@ -194,13 +205,14 @@
 </template>
 
 <script setup lang="ts">
-import { projectWizardClient, tdeiUserClient } from '~/services/index';
+import { projectWizardClient, workspacesClient } from '~/services/index';
 import { resolveHttpErrorMessage } from '~/services/http';
 import { projectTextLengthError } from '~/util/project-text';
 import { validateProjectCustomImagery } from '~/services/project-custom-imagery';
 import { calculateProjectWizardAoiAreaSquareKilometers } from '~/services/project-wizard-aoi';
 import { buildProjectWizardReviewSummary } from '~/services/project-wizard-review';
 
+import type { BoundingBox } from '~/types/bbox';
 import type {
   ProjectWizardAreaStepDefinition,
   ProjectWizardCreateResult,
@@ -215,35 +227,46 @@ import type {
 const route = useRoute();
 const workspaceId = Number(route.params.id);
 
-const workspace = await loadWorkspace(workspaceId).catch((error) => {
-  // Keep "Workspace not found" as is; anything else is a failure to load.
-  throw isNuxtError(error)
-    ? error
-    : createError({ statusCode: 500, statusMessage: 'Failed to load workspace.', data: error });
-});
+// Throws "Workspace not found", or a fatal "Failed to load workspace".
+const workspace = await loadWorkspace(workspaceId);
 
-const myTdeiRoles = await tdeiUserClient.getMyRolesForProjectGroupById(
-  workspace.tdeiProjectGroupId
-).catch((error) => {
-  throw createError({ statusCode: 500, statusMessage: 'Failed to load TDEI project group roles.', data: error });
-});
+// Throws a fatal "Failed to load TDEI project group roles".
+const myTdeiRoles = await loadMyTdeiRoles(workspace.tdeiProjectGroupId);
 
 const { canCreateProject } = useWorkspaceProjectPermissions(
   () => workspace.role,
   myTdeiRoles
 );
 
+// Fatal, or Nuxt shows it only on the app's first load: from the projects list the page stays blank.
 if (!canCreateProject.value) {
   throw createError({
-    statusCode: 403,
-    statusMessage: 'Only workspace leads or project group POCs can create projects.',
+    status: 403,
+    statusText: 'You can\'t create projects in this workspace',
+    message: 'Only workspace leads or project group POCs can create projects.',
+    fatal: true
   });
 }
+
+// The map opens on the workspace's data until the project has an area: undefined while the
+// extent loads, null when the workspace has no data or the lookup fails (the map shows the world).
+const workspaceExtent = ref<BoundingBox | null>();
+
+void workspacesClient.getWorkspaceBbox(workspaceId).then(
+  (bbox) => {
+    workspaceExtent.value = bbox ?? null;
+  },
+  (error: unknown) => {
+    console.warn('Could not find the workspace extent to open the map at:', error);
+    workspaceExtent.value = null;
+  }
+);
 
 const projectsRoute = `/workspace/${workspaceId}/projects`;
 const PROJECT_NAME_CHECK_DEBOUNCE_MS = 300;
 const IMAGERY_VALIDATION_DEBOUNCE_MS = 300;
 const imagerySchemaUrl = import.meta.env.VITE_IMAGERY_SCHEMA;
+const currentUserId = projectWizardClient.auth.subject || null;
 
 const {
   creating,
@@ -263,7 +286,7 @@ const {
   stepData,
   steps,
   createProject,
-} = useProjectWizard(workspaceId);
+} = useProjectWizard(workspaceId, currentUserId);
 
 if (import.meta.client) {
   hydrateDraft();
@@ -307,6 +330,9 @@ const {
   draft,
 });
 const { areaUnit, selectAreaUnit } = useAreaDisplayUnit();
+// Counts presses of Draw. The map starts a fresh drawing on each, also while it is already
+// drawing, when its drawMode doesn't change.
+const areaDrawSession = ref(0);
 const creationCompleted = computed(() => createdProject.value !== null);
 const hasAreaOfInterest = computed(() => draft.area.aoi !== null);
 const aoiAreaSquareKilometers = computed(() =>
@@ -329,7 +355,7 @@ const {
   retryLoadWorkspaceUsers,
 } = useProjectWizardSettings({
   currentStep,
-  currentUserId: projectWizardClient.auth.subject || null,
+  currentUserId,
   draft,
   projectGroupId: workspace.tdeiProjectGroupId,
 });
@@ -576,6 +602,11 @@ async function validateCurrentCustomImagery() {
   const result = await validateCustomImagery(customImagery, requestId);
 
   return { customImagery, requestId, result };
+}
+
+function startAreaDrawing() {
+  areaDrawSession.value += 1;
+  startAreaDrawMode();
 }
 
 function updateDetailsField(fieldId: ProjectWizardDetailsFieldId, value: string) {

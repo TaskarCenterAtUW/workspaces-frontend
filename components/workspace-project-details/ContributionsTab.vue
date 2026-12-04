@@ -21,7 +21,18 @@
       </article>
     </div>
 
-    <div class="project-detail-contribution-counts">
+    <p
+      v-if="loadFailed"
+      class="project-detail-contribution-load-error"
+      role="alert"
+    >
+      Contributors couldn't be loaded. Refresh the page to try again.
+    </p>
+
+    <div
+      v-else
+      class="project-detail-contribution-counts"
+    >
       <article
         v-for="item in countCards"
         :key="item.label"
@@ -42,6 +53,8 @@ import type {
 
 interface Props {
   contributors: WorkspaceProjectContributor[];
+  /** The contributor list couldn't be loaded, so there is nothing to count. */
+  loadFailed?: boolean;
   metrics: WorkspaceProjectContributionMetric[];
 }
 
@@ -136,6 +149,16 @@ const countCards = computed(() => {
 
 .project-detail-contribution-count-card {
   padding: 1rem;
+}
+
+.project-detail-contribution-load-error {
+  margin: 0;
+  padding: 1.25rem;
+  color: #5a607b;
+  text-align: center;
+  background: #FCFCFF;
+  border: 1px solid #E2E2F5;
+  border-radius: 12px;
 }
 
 .project-detail-contribution-count-card h3 {

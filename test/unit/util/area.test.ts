@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatArea,
   isAreaDisplayUnit,
-  isUnitedStatesLocale,
+  isUnitedStatesLocale
 } from '~/util/area';
 
 describe('area utilities', () => {

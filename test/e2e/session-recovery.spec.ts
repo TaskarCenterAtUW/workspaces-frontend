@@ -3,7 +3,7 @@ import {
   seedAuthenticatedSession,
   seedExpiredSession,
   seedRefreshableExpiredSession,
-  test,
+  test
 } from './fixtures';
 import { projectGroups } from '../mocks/fixtures';
 

@@ -1,3 +1,6 @@
+// Test outline → generated in test/unit/services/tdei.test.ts
+// @test unit: TdeiUserClient.getMyProjectGroups GETs project-group-roles/<auth subject> with page_size, page_no, sort_by (and searchText when given) and resolves with the user's project groups as { tdei_project_group_id, name (the API's project_group_name), roles ([] when absent) }, or [] when the response can't be read
+
 import { BlobReader, BlobWriter, TextWriter, ZipReader } from '@zip.js/zip.js';
 import type { FileEntry } from '@zip.js/zip.js';
 
@@ -230,20 +233,6 @@ export class TdeiClient extends BaseHttpClient implements ICancelableClient {
 
   clone(signal?: AbortSignal) {
     return new TdeiClient(this._baseUrl, this.#auth, signal ?? this._abortSignal);
-  }
-
-  async authenticate(username: string, password: string) {
-    const sessionRevision = this.#sessionRevision;
-    const response = await super._send('authenticate', 'POST', { username, password });
-
-    // Do not restore a session that changed while login was in progress.
-    if (sessionRevision !== this.#sessionRevision) {
-      throw new SessionRecoveryCancelledError();
-    }
-
-    const body = await response.json();
-
-    this.#setAuth(username, body);
   }
 
   async completeSsoLogin(code: string, state: string, clientId?: string) {
@@ -831,7 +820,7 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
     return new TdeiUserClient(this._baseUrl, this.#tdeiClient, signal ?? this._abortSignal);
   }
 
-  async getMyProjectGroups(pageNo: number = 1, searchText: string = '', pageSize: number = 10, sortBy: 'name' | 'created_at' = 'name'): Promise<{ items: TdeiProjectGroup[]; total?: number }> {
+  async getMyProjectGroups(pageNo: number = 1, searchText: string = '', pageSize: number = 10, sortBy: 'name' | 'created_at' = 'name'): Promise<TdeiProjectGroup[]> {
     let url = `project-group-roles/${this.#auth.subject}?page_size=${pageSize}&page_no=${pageNo}&sort_by=${sortBy}`;
     if (searchText) {
       url += `&searchText=${encodeURIComponent(searchText)}`;
@@ -840,18 +829,15 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
     const response = await this._get(url);
 
     try {
-      const totalHeader = response.headers.get('X-Total-Count');
-      const totalParsed = totalHeader !== null ? parseInt(totalHeader, 10) : NaN;
-      const total = Number.isNaN(totalParsed) ? undefined : totalParsed;
       const items = (await response.json() as TdeiProjectGroupApiResponse[]) ?? [];
-      return { items: items.map(p => ({
+      return items.map(p => ({
         tdei_project_group_id: p.tdei_project_group_id,
         name: p.project_group_name,
-        roles: p.roles ?? [],
-      })), total };
+        roles: p.roles ?? []
+      }));
     } catch (e) {
       console.warn('getMyProjectGroups: failed to parse API response', e);
-      return { items: [] };
+      return [];
     }
   }
 

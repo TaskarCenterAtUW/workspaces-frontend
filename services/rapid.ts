@@ -1,3 +1,10 @@
+// Test outline → generated in test/unit/services/rapid.test.ts
+// @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>rapid.css"> to the head and an async, crossorigin="anonymous" <script src="<base>rapid.js"> to the body (<base> = the base URL), only once: a later call adds nothing, whether the script is still loading or has loaded
+// @test unit: when the script loads, one Rapid Context is created and embedded (embed(true)) with the manager's container node and <base> as its asset path; it becomes rapidContext, and only then does loaded turn true
+// @test unit: a script that fails to load logs "Failed to load Rapid script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
+// @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and rapidContext stays unset
+// @test unit: started is false until init() is called, and true from the call on, before init finishes (so a page that finds Rapid loaded can tell whether any page has started it)
+
 import { ref } from 'vue';
 import { tdeiOsmAuth } from '~/services/osm-auth';
 import type { TdeiAuthStore } from '~/services/tdei';
@@ -26,9 +33,21 @@ export class RapidManager {
   #refreshAuth: () => Promise<void>;
   #stateCallback: ((state: any) => void) | null = null;
   #uploadCallback: ((result: any) => void) | null = null;
+  /** Whether {@link load} has added the script and stylesheet, which it does once. */
+  #loadStarted = false;
 
   /** Reactive flag indicating whether the Rapid script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>;
+
+  /**
+   * Whether {@link init} has been called, so Rapid has started or is starting. The script can
+   * finish loading after the page that added it was left, before the next page waits for it;
+   * then no page has started Rapid, and the page that finds it {@link loaded} has to.
+   */
+  started = false;
+
+  /** Why Rapid can't start, when its script couldn't load or set it up (for the edit page to show); undefined otherwise. */
+  loadError = ref<string>();
 
   /** The DOM element that the Rapid editor mounts into. */
   containerNode: HTMLDivElement;
@@ -82,10 +101,18 @@ export class RapidManager {
     }
   }
 
+  /**
+   * Adds the Rapid script and stylesheet to the document, once: later calls do
+   * nothing, including while the script is still loading (a second copy would
+   * replace the context that `init` is starting), so a returning page waits on
+   * the same load. If the script fails to load, the failure is logged and
+   * {@link loadError} says so, as it does when Rapid can't be set up from it.
+   */
   load() {
-    if (this.loaded.value) {
-      return
+    if (this.#loadStarted) {
+      return;
     }
+    this.#loadStarted = true;
 
     const style = document.createElement('link');
     style.setAttribute('href', this.#baseUrl + 'rapid.css');
@@ -98,7 +125,11 @@ export class RapidManager {
     // Loaded with CORS so the editor's errors reach Sentry with their details (wsrapid serves `Access-Control-Allow-Origin: *`)
     script.crossOrigin = 'anonymous';
     script.async = true;
-    script.onload = this.#onLoaded.bind(this);
+    script.onload = () => this.#onLoaded(script.src);
+    script.onerror = (e) => {
+      console.error('Failed to load Rapid script from:', script.src, e);
+      this.loadError.value = 'The Rapid script failed to load. Reload the page to try again.';
+    };
     document.body.appendChild(script);
   }
 
@@ -107,6 +138,7 @@ export class RapidManager {
     customImagerySource: ImagerySource | null = null,
     changesetHashtags?: string,
   ): Promise<void> {
+    this.started = true;
     this.rapidContext.workspaceId = workspaceId;
     this.rapidContext.tdeiAuth = this.#tdeiAuth;
     this.rapidContext.preauth = { url: this.#osmUrl, apiUrl: this.#osmUrl };
@@ -175,13 +207,36 @@ export class RapidManager {
     }
   }
 
-  #onLoaded() {
-    this.rapidContext = new Rapid.Context();
-    this.rapidContext.embed(true);
-    this.rapidContext.containerNode = this.containerNode;
-    this.rapidContext.assetPath = this.#baseUrl;
+  /**
+   * Script onload handler: creates and embeds the Rapid `Context`, then sets
+   * {@link loaded}. If the script at `src` didn't define `Rapid`, logs that and
+   * sets {@link loadError} instead; if setting Rapid up throws, sets
+   * {@link loadError} and rethrows. Either way the page says so rather than
+   * waiting for Rapid forever.
+   */
+  #onLoaded(src: string) {
+    if (typeof Rapid === 'undefined') {
+      console.error('Rapid script loaded without defining Rapid:', src);
+      this.loadError.value = 'Rapid script was not loaded.';
+      return;
+    }
 
-    console.log('Rapid loaded', this.rapidContext);
+    let context;
+    try {
+      context = new Rapid.Context();
+      context.embed(true);
+      context.containerNode = this.containerNode;
+      context.assetPath = this.#baseUrl;
+    }
+    catch (err) {
+      this.loadError.value = 'Rapid couldn\'t be set up. Reload the page to try again.';
+      // Left uncaught so it reaches Sentry as an issue, with Rapid's details (a
+      // console.error would only reach its logs).
+      throw err;
+    }
+
+    this.rapidContext = context;
+    console.log('Rapid loaded', context);
     // Tell the page Rapid is loaded only after its context is ready.
     this.loaded.value = true;
   }

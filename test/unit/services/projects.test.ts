@@ -17,7 +17,7 @@ const tdeiClient = {
   sendProtectedRequest: async (
     request: (accessToken: string) => Promise<Response>
   ) => await request('test-access-token'),
-  auth: { complete: false, accessToken: '' },
+  auth: { complete: false, accessToken: '' }
 } as unknown as TdeiClient;
 
 function makeClient() {
@@ -31,13 +31,13 @@ function makeTask(taskNumber: number): WorkspaceProjectTaskApiItem {
     status: 'to_map',
     geometry: {
       type: 'Polygon',
-      coordinates: [],
+      coordinates: []
     },
     area_sqkm: 0.001,
     lock: null,
     last_mapper: null,
     created_at: '2026-07-23T09:07:38.988772Z',
-    updated_at: '2026-07-23T09:07:38.989055Z',
+    updated_at: '2026-07-23T09:07:38.989055Z'
   };
 }
 
@@ -59,10 +59,10 @@ describe('WorkspaceProjectsClient.getWorkspaceProjectTasks', () => {
           pagination: {
             page: 1,
             page_size: 1000,
-            total: allTasks.length,
-          },
+            total: allTasks.length
+          }
         });
-      }),
+      })
     );
 
     const tasks = await makeClient().getWorkspaceProjectTasks(1763, 39);
@@ -92,10 +92,10 @@ describe('WorkspaceProjectsClient.getWorkspaceProjectTasks', () => {
           pagination: {
             page,
             page_size: pageSize,
-            total: allTasks.length,
-          },
+            total: allTasks.length
+          }
         });
-      }),
+      })
     );
 
     const tasks = await makeClient().getWorkspaceProjectTasks(1763, 39);
@@ -119,10 +119,10 @@ describe('WorkspaceProjectsClient.getWorkspaceProjectTaskDetail', () => {
             notes: 'Complete the missing crossings.',
             created_at: '2026-08-06T10:45:34.533Z',
             created_by_user_id: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
-            created_by_user_name: 'Ada Lovelace',
-          }],
-        }),
-      ),
+            created_by_user_name: 'Ada Lovelace'
+          }]
+        })
+      )
     );
 
     const task = await makeClient().getWorkspaceProjectTaskDetail(1764, 46, 9);
@@ -132,7 +132,7 @@ describe('WorkspaceProjectsClient.getWorkspaceProjectTaskDetail', () => {
       notes: 'Complete the missing crossings.',
       createdAt: new Date('2026-08-06T10:45:34.533Z'),
       createdByUserId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
-      createdByUserName: 'Ada Lovelace',
+      createdByUserName: 'Ada Lovelace'
     }]);
   });
 });
@@ -515,6 +515,7 @@ describe('WorkspaceProjectsClient task normalization', () => {
       taskNumber: 7,
       mapperName: 'Ada Lovelace',
       updatedAt: formatTaskDate('2026-07-23T09:07:38.989055Z'),
+      updatedAtIso: '2026-07-23T09:07:38.989055Z',
       lock: null,
       locked: false,
       lastMapperId: USER_ID,
@@ -561,6 +562,7 @@ describe('WorkspaceProjectsClient task normalization', () => {
     const [task] = await normalize({ ...makeTask(1), updated_at: 'not a date' });
 
     expect(task!.updatedAt).toBe('not a date');
+    expect(task!.updatedAtIso).toBe('not a date');
   });
 });
 

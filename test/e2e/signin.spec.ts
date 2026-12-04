@@ -1,5 +1,14 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
+import { projectGroups, TEST_API_BASE } from '../mocks/fixtures';
+
+// A signed-in user's navbar loads their TDEI project groups (useUserCapabilities),
+// as does the dashboard, where /signin sends them.
+test.beforeEach(async ({ page }) => {
+  await page.route(`${TEST_API_BASE}tdei-user/project-group-roles/**`, route =>
+    route.fulfill({ json: projectGroups })
+  );
+});
 
 // @test e2e: validate that all the API calls used on this page match the Swagger spec
 test('makes no API calls that violate the OpenAPI spec', async ({ page }) => {
@@ -57,12 +66,13 @@ test('shows the username in the toolbar only when logged in', async ({ page }) =
 // --- from components/SigninForm.vue -----------------------------------------
 test.describe('signin form', () => {
   // @test e2e: an unauthenticated user starts TDEI SSO from the TDEI Login button
-  test('starts TDEI SSO from the TDEI Login button', async ({ page }) => {
+  test('starts TDEI SSO from the TDEI Login button', async ({ page, baseURL }) => {
     await page.route('**/tdei/sso-redirect**', route => route.abort());
     await page.goto('/signin');
 
     await expect(page.getByLabel('TDEI Username')).toHaveCount(0);
     await expect(page.locator('#password')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Sign In', exact: true })).toHaveCount(0);
 
     const ssoRequest = page.waitForRequest('**/tdei/sso-redirect**');
     await page.getByRole('button', { name: 'TDEI Login' }).click({ noWaitAfter: true });
@@ -70,7 +80,7 @@ test.describe('signin form', () => {
     const requestUrl = new URL((await ssoRequest).url());
     expect(requestUrl.pathname).toBe('/tdei/sso-redirect');
     expect(requestUrl.searchParams.get('redirect_uri'))
-      .toBe('http://localhost:3000/auth/callback');
+      .toBe(new URL('/auth/callback', baseURL).href);
   });
 
   // @test e2e: registration and password recovery link back to the configured TDEI Portal pages

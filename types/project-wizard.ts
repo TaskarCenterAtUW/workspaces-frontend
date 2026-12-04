@@ -3,7 +3,6 @@ import type {
   FeatureCollection,
   GeoJsonProperties,
   LineString,
-  Point,
   Polygon,
 } from 'geojson';
 
@@ -12,7 +11,6 @@ import type { ImagerySource } from '~/types/imagery';
 import type { WorkspaceProjectsApiStatus } from '~/types/projects';
 
 export type ProjectWizardStepId = 'details' | 'area' | 'settings' | 'review';
-export type ProjectWizardMapTone = 'primary' | 'accent' | 'muted';
 export type ProjectWizardNameAvailabilityStatus = 'idle' | 'checking' | 'available' | 'unavailable';
 export type ProjectWizardFieldType = 'text' | 'textarea';
 export type ProjectWizardDetailsFieldId = 'name' | 'description' | 'imageryUrl';
@@ -27,38 +25,11 @@ export interface ProjectWizardFieldDefinition<FieldId extends string = string> {
   type: ProjectWizardFieldType;
 }
 
-export type ProjectWizardMapGeometry
-  = | Point
-    | LineString
-    | Polygon;
-
-export interface ProjectWizardMapFeatureProperties {
-  label?: string;
-  tone?: ProjectWizardMapTone;
-}
-
-export type ProjectWizardMapFeature = Feature<
-  ProjectWizardMapGeometry,
-  ProjectWizardMapFeatureProperties
->;
-
-export type ProjectWizardMapFeatureCollection = FeatureCollection<
-  ProjectWizardMapGeometry,
-  ProjectWizardMapFeatureProperties
->;
-
-export interface ProjectWizardMapState {
-  center: [number, number];
-  features: ProjectWizardMapFeatureCollection;
-  zoom: number;
-}
-
 export interface ProjectWizardBaseStepDefinition {
   description: string;
   nextLabel: string;
   step: ProjectWizardStepId;
   title: string;
-  map: ProjectWizardMapState;
 }
 
 export interface ProjectWizardDetailsStepDefinition extends ProjectWizardBaseStepDefinition {

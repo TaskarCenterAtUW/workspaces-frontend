@@ -4,7 +4,7 @@ import {
   keepOnePinPerProjectGroup,
   readWorkspacePins,
   removeUnavailableWorkspacePins,
-  writeWorkspacePins,
+  writeWorkspacePins
 } from '~/util/workspace-pins';
 
 describe('workspace pin persistence', () => {

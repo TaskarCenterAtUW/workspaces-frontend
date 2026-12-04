@@ -1,5 +1,5 @@
 - button "Cancel"
 - alert:
   - heading " An error occurred:" [level=6]
-  - text: boom
+  - text: Failed to create workspace from file.
 - button "Try again"
