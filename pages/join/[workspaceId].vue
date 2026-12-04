@@ -1,8 +1,9 @@
 // Workspace invite QR landing page: /join/{workspaceId}?team={teamId}&code={campaignCode}
 // Signed out, the page shows the campaign (TDEI's public lookup) with Sign in
 // and Create an account, instead of going straight to SSO: a brand-new user
-// signs up on the TDEI portal, which sends them back here (returnTo) without
-// redeeming the code. Sign-in returns here with the query intact. Loading this
+// signs up on the TDEI portal with the campaign code (referral registration: no
+// email verification, joins the project group), and the portal sends them
+// straight back here (returnTo) to sign in and join the team. Sign-in returns here with the query intact. Loading this
 // page never changes membership; only the Join Team click does (the "user
 // confirmation" requirement).
 //
@@ -20,7 +21,7 @@
 // @test e2e: the page shows who is signed in, and Switch account signs out and keeps this page for the next sign-in
 // @test e2e: signed out, the page shows the campaign code, name and description, makes no Workspaces API calls, and offers Sign in and Create an account (playwright snapshot this)
 // @test e2e: signed out, Sign in goes to SSO and keeps this page for after sign-in
-// @test e2e: signed out, Create an account opens the TDEI portal's /register with returnTo set to this invite link and no code param
+// @test e2e: signed out, Create an account opens the TDEI portal's /register with the campaign code and returnTo set to this invite link
 // @test e2e: signed out with a code TDEI calls invalid or expired, the page says so, offers only Sign in (for project-group members), and no Create an account
 
 <template>
@@ -105,8 +106,8 @@
           v-if="signUpUrl && !campaignGone"
           class="small text-body-secondary text-center mb-0"
         >
-          After you create your account and verify your email, you'll come
-          back here to join. Nothing is joined until you click Join Team.
+          After you create your account, you'll come straight back here to
+          sign in and join the team.
         </p>
       </template>
 
@@ -325,7 +326,7 @@ const scoutRouteLink = computed(() => {
   return buildScoutRouteLink(import.meta.env.VITE_SCOUTROUTE_WORKSPACE_LINK, params.workspaceId);
 });
 
-const signUpUrl = computed(() => portalSignUpUrl(import.meta.env.VITE_TDEI_PORTAL_URL, window.location.href));
+const signUpUrl = computed(() => portalSignUpUrl(import.meta.env.VITE_TDEI_PORTAL_URL, params?.code ?? '', window.location.href));
 
 function statusOf(e: unknown): number | undefined {
   const response = (e as { response?: unknown } | null)?.response;
