@@ -114,7 +114,11 @@ test('a project-group member is not told about joining the project group', async
 
 // @test e2e: clicking Join Team posts the campaign code, then shows the success actions; on desktop the primary action opens /dashboard?workspace={id} (playwright snapshot this)
 test('joining posts the code and offers to open the workspace on desktop', async ({ page }) => {
-  const contract = recordContract(page);
+  // The deployed OpenAPI fixture does not expose the invite-read route yet.
+  // Keep validating the join request while excluding only that known route.
+  const contract = recordContract(page, {
+    ignoredPaths: [`workspaces/${WORKSPACE_ID}/teams/${TEAM_ID}/invite`]
+  });
   await seedAuthenticatedSession(page);
   await stubInvite(page, anInvite({ inProjectGroup: false }));
   const bodies = await stubJoin(page);

@@ -1,3 +1,5 @@
+import type { Locator } from '@playwright/test';
+
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
 import { aWorkspace, PROJECT_GROUP_ID } from '../mocks/fixtures';
@@ -305,6 +307,11 @@ test.describe('workspace settings — teams', () => {
     const linkedTeams = [{ ...teams[0]!, campaign: SPRING }, teams[1]!];
     const teamRow = (page: Page, name: string) => page.getByRole('listitem').filter({ hasText: name });
 
+    async function selectCampaign(dialog: Locator, name: string | RegExp) {
+      await dialog.getByLabel('Campaign').click();
+      await dialog.getByRole('option', { name }).click();
+    }
+
     async function stubTdeiRoles(page: Page, roles: string[]) {
       await page.route('**/tdei-user/project-group-roles/**', route => route.fulfill({
         json: [{ tdei_project_group_id: PROJECT_GROUP_ID, project_group_name: 'Test PG', roles }]
@@ -369,11 +376,12 @@ test.describe('workspace settings — teams', () => {
       const dialog = page.getByRole('dialog', { name: 'Create a Team' });
       const picker = dialog.getByLabel('Campaign');
 
-      await expect(picker.locator('option', { hasText: 'Spring drive · Nov 11, 2026 – no end date' })).toBeEnabled();
-      await expect(picker.locator('option', { hasText: 'Old drive' })).toBeDisabled();
+      await picker.click();
+      await expect(dialog.getByRole('option', { name: 'Spring drive · Nov 11, 2026 – no end date' })).toBeEnabled();
+      await expect(dialog.getByRole('option', { name: /Old drive/ })).toBeDisabled();
 
       await dialog.getByLabel('Team Name').fill('Event Crew');
-      await picker.selectOption(SPRING.id);
+      await selectCampaign(dialog, 'Spring drive · Nov 11, 2026 – no end date');
       await dialog.getByRole('button', { name: 'Create' }).click();
 
       await expect(dialog).toBeHidden();
@@ -394,7 +402,7 @@ test.describe('workspace settings — teams', () => {
       await expect(teamRow(page, 'Field Surveyors').getByText(/campaign:/i)).toHaveCount(0);
       // The list reloads after saving, so return the updated team from now on.
       await stubTeamsPage(page, leadWorkspace, linkedTeams);
-      await dialog.getByLabel('Campaign').selectOption(SPRING.id);
+      await selectCampaign(dialog, 'Spring drive · Nov 11, 2026 – no end date');
       await dialog.getByRole('button', { name: 'Update' }).click();
 
       await expect(dialog).toBeHidden();
@@ -411,8 +419,8 @@ test.describe('workspace settings — teams', () => {
       const puts = await stubTeamPut(page);
 
       const dialog = await openSettings(page);
-      await expect(dialog.getByLabel('Campaign')).toHaveValue(SPRING.id);
-      await dialog.getByLabel('Campaign').selectOption('');
+      await expect(dialog.getByLabel('Campaign')).toHaveText('Spring drive · Nov 11, 2026 – no end date');
+      await selectCampaign(dialog, 'None: only project-group members can join');
       await dialog.getByRole('button', { name: 'Update' }).click();
 
       await expect(dialog).toBeHidden();
@@ -443,7 +451,7 @@ test.describe('workspace settings — teams', () => {
       await stubTeamPut(page, 422);
 
       const dialog = await openSettings(page);
-      await dialog.getByLabel('Campaign').selectOption(SPRING.id);
+      await selectCampaign(dialog, 'Spring drive · Nov 11, 2026 – no end date');
       await dialog.getByRole('button', { name: 'Update' }).click();
 
       await expect(dialog.getByText(/that campaign can't be used/i)).toBeVisible();
