@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  avivHandoff,
   buildScoutRouteLink,
   buildTeamInviteUrl,
   campaignOptionLabel,
   campaignPortalUrl,
   inviteProblemForStatus,
+  isIosDevice,
   isMobileDevice,
   parseTeamInviteParams,
   portalSignUpUrl,
@@ -90,6 +92,67 @@ describe('isMobileDevice', () => {
   it('is false for desktop browsers', () => {
     expect(isMobileDevice(ua.mac, 0)).toBe(false);
     expect(isMobileDevice(ua.windows, 10)).toBe(false);
+  });
+});
+
+const phones = {
+  android: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36',
+  iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
+  mac: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15'
+};
+
+describe('isIosDevice', () => {
+  it('is true for iPhone and iPadOS (a Mac user agent with touch)', () => {
+    expect(isIosDevice(phones.iphone)).toBe(true);
+    expect(isIosDevice(phones.mac, 5)).toBe(true);
+  });
+
+  it('is false for Android and desktop', () => {
+    expect(isIosDevice(phones.android, 5)).toBe(false);
+    expect(isIosDevice(phones.mac, 0)).toBe(false);
+  });
+});
+
+describe('avivHandoff', () => {
+  const invite = { workspaceId: 1726, teamId: 111, code: 'AB C&1' };
+  const config = {
+    joinLink: 'avivscr://join?workspace={workspaceId}&team={teamId}&code={code}&env=dev',
+    iosInstallUrl: 'https://testflight.example/aviv',
+    androidInstallUrl: 'https://firebase.example/aviv',
+    iosAppLinks: 'true'
+  };
+
+  it('returns null on desktop', () => {
+    expect(avivHandoff(phones.mac, 0, config, invite)).toBeNull();
+  });
+
+  it('returns null on a phone with nothing to offer', () => {
+    expect(avivHandoff(phones.android, 5, {}, invite)).toBeNull();
+    expect(avivHandoff(phones.iphone, 5, { joinLink: config.joinLink, iosAppLinks: 'false' }, invite)).toBeNull();
+  });
+
+  it('on Android fills the invite into the open link and offers the Android install link', () => {
+    expect(avivHandoff(phones.android, 5, config, invite)).toEqual({
+      platform: 'android',
+      openUrl: 'avivscr://join?workspace=1726&team=111&code=AB%20C%261&env=dev',
+      banner: false,
+      installUrl: 'https://firebase.example/aviv'
+    });
+  });
+
+  it('on iPhone shows the banner only when iosAppLinks is "true", never the open link, and the iOS install link', () => {
+    expect(avivHandoff(phones.iphone, 5, config, invite)).toEqual({
+      platform: 'ios',
+      openUrl: null,
+      banner: true,
+      installUrl: 'https://testflight.example/aviv'
+    });
+    expect(avivHandoff(phones.iphone, 5, { ...config, iosAppLinks: '' }, invite)).toEqual({
+      platform: 'ios',
+      openUrl: null,
+      banner: false,
+      installUrl: 'https://testflight.example/aviv'
+    });
   });
 });
 

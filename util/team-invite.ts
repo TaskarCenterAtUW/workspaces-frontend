@@ -72,6 +72,69 @@ export function buildScoutRouteLink(template: string | undefined, workspaceId: n
   return template.trim().replaceAll('{workspaceId}', encodeURIComponent(String(workspaceId)));
 }
 
+// @test unit: isIosDevice is true for iPhone/iPad/iPod and iPadOS (Macintosh with touch), and false for Android and desktop
+export function isIosDevice(userAgent: string, maxTouchPoints: number = 0): boolean {
+  if (/iPhone|iPad|iPod/i.test(userAgent)) {
+    return true;
+  }
+
+  return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
+}
+
+// How the /join page hands a phone over to the AVIV ScoutRoute app, like the
+// TDEI portal's /app-link page. On iPhone, iOS itself shows an "Open" banner
+// on /join once the app handles this domain's /join links (iosAppLinks; see
+// docs/aviv-app-links.md); on Android the page links to the app's scheme.
+// Both offer the install link.
+export interface AvivConfig {
+  // Android open link, e.g. "avivscr://join?workspace={workspaceId}&team={teamId}&code={code}&env=dev".
+  joinLink?: string;
+  iosInstallUrl?: string;
+  androidInstallUrl?: string;
+  // "true" once the AVIV iOS app handles this site's /join links.
+  iosAppLinks?: string;
+}
+
+export interface AvivHandoff {
+  platform: 'ios' | 'android';
+  // Android only: the app link with this invite filled in.
+  openUrl: string | null;
+  // iPhone only: iOS shows its "Open" banner at the top of the page.
+  banner: boolean;
+  installUrl: string | null;
+}
+
+// @test unit: avivHandoff returns null on desktop, and null on a phone with nothing to offer
+// @test unit: avivHandoff on Android fills {workspaceId}, {teamId} and {code} (URL-encoded) into the open link and offers the Android install link
+// @test unit: avivHandoff on iPhone never offers the Android open link, shows the banner only when iosAppLinks is "true", and offers the iOS install link
+export function avivHandoff(
+  userAgent: string,
+  maxTouchPoints: number,
+  config: AvivConfig,
+  invite: TeamInviteParams
+): AvivHandoff | null {
+  if (!isMobileDevice(userAgent, maxTouchPoints)) {
+    return null;
+  }
+
+  const ios = isIosDevice(userAgent, maxTouchPoints);
+  const installUrl = (ios ? config.iosInstallUrl : config.androidInstallUrl)?.trim() || null;
+  const banner = ios && config.iosAppLinks?.trim().toLowerCase() === 'true';
+  const template = config.joinLink?.trim();
+  const openUrl = !ios && template
+    ? template
+        .replaceAll('{workspaceId}', encodeURIComponent(String(invite.workspaceId)))
+        .replaceAll('{teamId}', encodeURIComponent(String(invite.teamId)))
+        .replaceAll('{code}', encodeURIComponent(invite.code))
+    : null;
+
+  if (!openUrl && !installUrl && !banner) {
+    return null;
+  }
+
+  return { platform: ios ? 'ios' : 'android', openUrl, banner, installUrl };
+}
+
 export type InviteProblem = 'invalid' | 'expired' | 'not-found' | 'unavailable';
 
 // Which call failed: reading the invite (GET …/invite) or joining (POST …/members).
