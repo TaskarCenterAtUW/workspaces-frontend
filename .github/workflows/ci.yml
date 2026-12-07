@@ -43,8 +43,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run typecheck
 
-      # --coverage produces coverage/coverage-final.json (Vitest v8, istanbul
-      # shape), later merged with the e2e coverage.
+      # --coverage produces coverage/lcov.info (Vitest v8), later merged by line
+      # with the e2e coverage.
       - name: Unit tests
         if: ${{ !cancelled() }}
         run: npm run test:coverage
@@ -73,12 +73,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:e2e:coverage
 
-      # Merge unit (Vitest v8) + e2e (istanbul) coverage into one report.
+      # Merge unit (Vitest v8) + e2e (istanbul) coverage into one report, by
+      # line: their statement maps don't line up (scripts/merge-coverage.mjs).
       - name: Combine coverage
-        if: ${{ !cancelled() && hashFiles('coverage/coverage-final.json') != '' }}
+        if: ${{ !cancelled() && hashFiles('coverage/lcov.info') != '' }}
         run: npm run coverage:combine
 
-      # Print a per-file coverage table (Stmts/Miss/Cover + TOTAL) to this step's
+      # Print a per-file coverage table (Lines/Miss/Cover + TOTAL) to this step's
       # log AND the GitHub run summary UI.
       - name: Coverage summary
         if: ${{ !cancelled() && hashFiles('coverage/combined/coverage-summary.json') != '' }}

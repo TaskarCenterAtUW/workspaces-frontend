@@ -3,7 +3,7 @@ import {
   getDashboardSelectionStorageKey,
   readDashboardSelection,
   resolveProjectGroupId,
-  writeDashboardSelection,
+  writeDashboardSelection
 } from '~/util/dashboard-selection';
 
 describe('dashboard selection persistence', () => {
@@ -20,30 +20,30 @@ describe('dashboard selection persistence', () => {
   it('round-trips the selected project group and per-group workspaces', () => {
     writeDashboardSelection(localStorage, userId, {
       projectGroupId: 'pg-2',
-      workspaceByProjectGroup: { 'pg-1': 10, 'pg-2': 20 },
+      workspaceByProjectGroup: { 'pg-1': 10, 'pg-2': 20 }
     });
 
     expect(readDashboardSelection(localStorage, userId)).toEqual({
       projectGroupId: 'pg-2',
-      workspaceByProjectGroup: { 'pg-1': 10, 'pg-2': 20 },
+      workspaceByProjectGroup: { 'pg-1': 10, 'pg-2': 20 }
     });
   });
 
   it('ignores malformed stored values', () => {
     localStorage.setItem(getDashboardSelectionStorageKey(userId), JSON.stringify({
       projectGroupId: '',
-      workspaceByProjectGroup: { 'pg-1': 10, 'pg-2': 'bad', 'pg-3': -5 },
+      workspaceByProjectGroup: { 'pg-1': 10, 'pg-2': 'bad', 'pg-3': -5 }
     }));
 
     expect(readDashboardSelection(localStorage, userId)).toEqual({
       projectGroupId: null,
-      workspaceByProjectGroup: { 'pg-1': 10 },
+      workspaceByProjectGroup: { 'pg-1': 10 }
     });
 
     localStorage.setItem(getDashboardSelectionStorageKey(userId), '{invalid json');
     expect(readDashboardSelection(localStorage, userId)).toEqual({
       projectGroupId: null,
-      workspaceByProjectGroup: {},
+      workspaceByProjectGroup: {}
     });
   });
 
@@ -58,12 +58,12 @@ describe('dashboard selection persistence', () => {
     const throwingGetStorage = {
       getItem: () => {
         throw new Error('Storage access blocked');
-      },
+      }
     } as unknown as Storage;
 
     expect(readDashboardSelection(throwingGetStorage, userId)).toEqual({
       projectGroupId: null,
-      workspaceByProjectGroup: {},
+      workspaceByProjectGroup: {}
     });
   });
 
@@ -71,12 +71,12 @@ describe('dashboard selection persistence', () => {
     const throwingSetStorage = {
       setItem: () => {
         throw new Error('QuotaExceededError');
-      },
+      }
     } as unknown as Storage;
 
     expect(() => writeDashboardSelection(throwingSetStorage, userId, {
       projectGroupId: 'pg-1',
-      workspaceByProjectGroup: { 'pg-1': 1 },
+      workspaceByProjectGroup: { 'pg-1': 1 }
     })).not.toThrow();
   });
 });

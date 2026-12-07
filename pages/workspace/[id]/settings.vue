@@ -60,11 +60,6 @@ provide('workspace', workspace);
 
 <style lang="scss" scoped>
 @import "~/assets/scss/theme.scss";
-.drag-over {
-  border-style: dashed;
-  border-color: var(--bs-primary);
-  background-color: var(--bs-light);
-}
 .workspace-settings-breadcrumbs {
   display: flex;
   flex-wrap: wrap;

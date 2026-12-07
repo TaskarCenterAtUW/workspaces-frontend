@@ -1,3 +1,18 @@
+<!--
+  Test outline → generated in test/unit/components/ProjectGroupPicker.test.ts
+  @test unit: the selected group's name is in the input as soon as it mounts; with no selection, or one not among the options, it selects the first option (emitting update:modelValue) and shows its name: on mount, when the options change, and when the parent sets no group or one that isn't among them (rather than showing that group's saved name or a blank); with an empty options list it selects nothing and the empty input shows "Search project groups..."
+  @test unit: when the parent changes the selection while the list is closed, the input shows the new group's name, or the first option's if the new group isn't among the options; while the list is open, the selection still changes (to the first option for a group not among them), but the typed text stays until the list closes
+  @test unit: focusing the input opens the list and selects the input's text; clicking the input while the list is closed (e.g. after Escape or a pick) reopens it; the list shows every option, the selected one in bold, under "Showing all N project groups" ("1 project group" for one)
+  @test unit: typing opens the list if it was closed and filters the options by name, ignoring case and surrounding spaces, and the header counts the matches; the selected group's own name or an empty input lists them all again; no match shows "No project groups found."
+  @test unit: clicking an option emits update:modelValue with its id, closes the list and shows its name in the input, also when the picker sits inside a <label> (as on the merge page)
+  @test unit: ArrowDown or ArrowUp on the closed input opens the list; while open they move the highlight, stopping at the last/first; hovering an option highlights it and typing clears the highlight; while the list is open, Enter picks the highlighted option without submitting the form, and does nothing when none is highlighted
+  @test unit: reopening the list never brings back an old highlight: Enter right after reopening keeps the selected group, also after a pick from a filtered list or after Escape
+  @test unit: moving the highlight past the visible part of the list scrolls the list just far enough to show it, downward or upward
+  @test unit: Escape, or focus leaving the picker, closes the list without changing the selection and puts the selected group's name back in place of typed text; focus moving within the picker, or pressing on the list, keeps the list open and focus in the input
+  @test unit: disabled disables the input; id goes on the input, so a label pointing at that id names it; required, which the create and export pages pass, makes the input required
+  @test unit: with rememberSelection, whenever the input shows the selected group's name (on mount, after a pick, when the list closes), its id and name are saved in sessionStorage "tdei-selected-project-group"; with an empty options list, the saved name is shown if its id is the selected one, else the input is empty; unreadable or full storage is ignored; without rememberSelection, storage is never touched
+  @test unit: screen readers get combobox semantics: the input has role combobox, aria-expanded and aria-controls pointing at the list, the list is a listbox of options, the selected group is marked aria-selected and the highlighted one is announced through aria-activedescendant
+-->
 <template>
   <div
     ref="pickerRef"
@@ -9,65 +24,60 @@
       v-model="searchText"
       type="text"
       class="form-select"
+      role="combobox"
+      aria-autocomplete="list"
+      :aria-expanded="isOpen"
+      :aria-controls="isOpen ? listboxId : undefined"
+      :aria-activedescendant="activeOptionId"
       :disabled="props.disabled"
+      :required="props.required"
       placeholder="Search project groups..."
       @focus="onFocus"
       @click="onInputClick"
       @input="onInput"
       @keydown="onKeydown"
     >
+    <!-- click.prevent: inside a <label> (the merge page), a click on an option
+         would otherwise be forwarded to the input and reopen the list. -->
     <div
       v-if="isOpen"
       class="pg-dropdown position-absolute w-100 mt-1"
       @mousedown.prevent
+      @click.prevent
     >
       <div class="pg-header">
         <span
           v-if="projectGroups.length > 0"
           class="pg-count"
-        >
-          <template v-if="totalCount !== undefined">
-            Showing first {{ projectGroups.length }} of {{ totalCount }} project groups
-            <span
-              v-if="hasMore && !loading"
-              class="pg-scroll-hint"
-            >&#183; Scroll to continue loading</span>
-          </template>
-          <template v-else-if="!showScrollHint">Showing all {{ projectGroups.length }} project group{{ projectGroups.length !== 1 ? 's' : '' }}</template>
-          <template v-else>
-            Showing first {{ projectGroups.length }} results
-            <span
-              v-if="!loading"
-              class="pg-scroll-hint"
-            >&#183; Scroll to continue loading</span>
-          </template>
-        </span>
-        <span
-          v-if="loading"
-          class="spinner-border spinner-border-sm ms-auto"
-          role="status"
-          aria-hidden="true"
-        />
+        >Showing all {{ projectGroups.length }} project group{{ projectGroups.length !== 1 ? 's' : '' }}</span>
       </div>
       <div
         ref="listRef"
         class="pg-list-wrap"
-        :class="{ 'pg-has-more': showScrollHint && !loading }"
-        @scroll="onScroll"
       >
-        <ul class="list-group list-group-flush">
-          <li
-            v-if="projectGroups.length === 0 && !loading"
-            class="list-group-item text-muted"
-          >
+        <!-- Kept out of the listbox, which may only contain options. -->
+        <div
+          v-if="projectGroups.length === 0"
+          class="list-group list-group-flush"
+        >
+          <div class="list-group-item text-muted">
             No project groups found.
-          </li>
+          </div>
+        </div>
+        <ul
+          :id="listboxId"
+          class="list-group list-group-flush"
+          role="listbox"
+          aria-label="Project groups"
+        >
           <li
             v-for="(pg, index) in projectGroups"
-            :id="'pg-item-' + index"
+            :id="optionId(index)"
             :key="pg.tdei_project_group_id"
             class="list-group-item list-group-item-action cursor-pointer"
             :class="{ 'highlighted': activeIndex === index, 'fw-bold': model === pg.tdei_project_group_id }"
+            role="option"
+            :aria-selected="model === pg.tdei_project_group_id"
             @click="selectGroup(pg.tdei_project_group_id)"
             @mouseenter="activeIndex = index"
           >
@@ -83,8 +93,7 @@
 </script>
 
 <script setup lang="ts">
-import { ref, watch, onMounted, onUnmounted, nextTick } from 'vue'
-import { tdeiUserClient } from '~/services/index'
+import { ref, watch, nextTick, useId } from 'vue'
 import type { TdeiProjectGroupItem } from '~/types/tdei'
 
 const STORAGE_KEY_PROJECT_GROUP = 'tdei-selected-project-group'
@@ -108,26 +117,21 @@ function persistCachedName(id: string, name: string) {
   } catch { /* silently fail */ }
 }
 
-const props = withDefaults(defineProps<{ id?: string; disabled?: boolean; options?: TdeiProjectGroupItem[]; rememberSelection?: boolean }>(), {
+const props = withDefaults(defineProps<{ id?: string; disabled?: boolean; options: TdeiProjectGroupItem[]; rememberSelection?: boolean; required?: boolean }>(), {
   disabled: false,
   rememberSelection: false,
+  required: false
 })
 
 const model = defineModel<string | null | undefined>({ required: true })
 const searchText = ref('')
 const isOpen = ref(false)
-const fetchedGroups = ref<TdeiProjectGroupItem[]>([])
 const selectedGroupName = ref('')
-const loading = ref(false)
-const totalCount = ref<number | undefined>(undefined)
 const pickerRef = ref<HTMLElement | null>(null)
 const listRef = ref<HTMLElement | null>(null)
 const activeIndex = ref(-1)
 
-const allProjectGroups = computed(() => props.options ?? fetchedGroups.value)
 const projectGroups = computed(() => {
-  if (!props.options) return fetchedGroups.value
-
   const query = searchText.value.trim().toLocaleLowerCase()
   const selectedName = selectedGroupName.value.trim().toLocaleLowerCase()
 
@@ -138,89 +142,23 @@ const projectGroups = computed(() => {
     group.name.toLocaleLowerCase().includes(query)
   )
 })
-const showScrollHint = computed(() => !props.options && hasMore.value)
 
-let pageNo = 1
-const hasMore = ref(true)
-let pendingReset = false
-const pageSize = 10
-let hasUnfilteredResults = false
-
-const loadGroups = async (reset = false) => {
-  if (props.options) return
-
-  if (loading.value) {
-    pendingReset = pendingReset || reset
-    return
-  }
-
-  if (reset) {
-    pageNo = 1
-    hasMore.value = true
-    fetchedGroups.value = []
-    activeIndex.value = -1
-    totalCount.value = undefined
-  }
-  if (!hasMore.value) return
-
-  loading.value = true
-  try {
-    let query = searchText.value
-    // If the text is exactly the selected group's name, fetch all options instead of filtering
-    if (query === selectedGroupName.value) {
-      query = ''
-    }
-    if (reset) {
-      hasUnfilteredResults = query === ''
-    }
-
-    const { items: newGroups, total } = await tdeiUserClient.getMyProjectGroups(pageNo, query, pageSize)
-    if (total !== undefined) totalCount.value = total
-    fetchedGroups.value.push(...newGroups)
-    const selected = newGroups.find(g => g.tdei_project_group_id === model.value)
-    if (selected && props.rememberSelection) {
-      persistCachedName(selected.tdei_project_group_id, selected.name)
-    }
-
-    if (newGroups.length < pageSize) {
-      hasMore.value = false
-    } else {
-      pageNo++
-    }
-  } catch (e) {
-    console.error(e)
-  } finally {
-    loading.value = false
-
-    if (pendingReset) {
-      const resetNext = pendingReset
-      pendingReset = false
-      await loadGroups(resetNext)
-    }
-  }
-}
-
-let timeoutId: ReturnType<typeof setTimeout>
+// Focus stays in the input; aria-activedescendant points screen readers at
+// the highlighted option.
+const baseId = useId();
+const listboxId = `${baseId}-listbox`;
+const optionId = (index: number) => `${baseId}-option-${index}`;
+const activeOptionId = computed(() =>
+  isOpen.value && projectGroups.value[activeIndex.value] ? optionId(activeIndex.value) : undefined
+);
 
 const onInputClick = () => {
-  if (!isOpen.value) {
-    isOpen.value = true
-    if (!hasUnfilteredResults || projectGroups.value.length === 0) {
-      loadGroups(true)
-    }
-  }
+  isOpen.value = true
 }
 
 const onInput = () => {
   isOpen.value = true
   activeIndex.value = -1
-
-  if (props.options) return
-
-  clearTimeout(timeoutId)
-  timeoutId = setTimeout(() => {
-    loadGroups(true)
-  }, 300)
 }
 
 function syncDisplayName(): void {
@@ -231,7 +169,7 @@ function syncDisplayName(): void {
     return;
   }
 
-  const pg = allProjectGroups.value.find(p => p.tdei_project_group_id === currentId);
+  const pg = props.options.find(p => p.tdei_project_group_id === currentId);
   if (pg) {
     searchText.value = pg.name;
     selectedGroupName.value = pg.name;
@@ -254,34 +192,13 @@ function syncDisplayName(): void {
   selectedGroupName.value = '';
 }
 
-watch(
-  model,
-  () => {
-    if (!isOpen.value) {
-      syncDisplayName();
-    }
-  },
-  { immediate: true }
-);
-
-const onScroll = (e: Event) => {
-  const target = e.target as HTMLElement
-  if (target.scrollTop + target.clientHeight >= target.scrollHeight * 0.8) {
-    loadGroups()
-  }
-}
-
 const selectGroup = (id: string) => {
   model.value = id
-  isOpen.value = false
-  syncDisplayName()
+  closeDropdown()
 }
 
 const onFocus = (e: Event) => {
   isOpen.value = true
-  if (!hasUnfilteredResults || projectGroups.value.length === 0) {
-    loadGroups(true)
-  }
   const target = e.target as HTMLInputElement
   if (target) {
     target.select()
@@ -291,7 +208,7 @@ const onFocus = (e: Event) => {
 const scrollToActive = () => {
   nextTick(() => {
     if (!listRef.value || activeIndex.value < 0) return
-    const activeEl = listRef.value.querySelector(`#pg-item-${activeIndex.value}`) as HTMLElement
+    const activeEl = listRef.value.querySelector(`[id="${optionId(activeIndex.value)}"]`) as HTMLElement
     if (activeEl) {
       const list = listRef.value
       const top = activeEl.offsetTop
@@ -339,8 +256,11 @@ const onKeydown = (e: KeyboardEvent) => {
   }
 }
 
+// Clearing the highlight means a reopened list can't send Enter to a group
+// highlighted earlier.
 const closeDropdown = () => {
   isOpen.value = false
+  activeIndex.value = -1
   syncDisplayName()
 }
 
@@ -350,57 +270,21 @@ const onFocusOut = (e: FocusEvent) => {
   }
 }
 
+// While there are options, one of them is selected: with none selected, or a
+// group that isn't among them (on mount, when the options change, or when the
+// page sets one), the first. Its name shows once the page takes the update.
 watch(
-  allProjectGroups,
-  (groups) => {
-    if (groups.length > 0) {
-      const pgId = model.value as string | undefined
-      if (!pgId || (props.options && !groups.some(pg => pg.tdei_project_group_id === pgId))) {
-        model.value = groups[0]?.tdei_project_group_id
-      }
-      if (!isOpen.value) {
-        syncDisplayName()
-      }
+  [model, () => props.options],
+  ([pgId, groups]) => {
+    if (groups.length > 0 && !groups.some(pg => pg.tdei_project_group_id === pgId)) {
+      model.value = groups[0]!.tdei_project_group_id;
+    }
+    if (!isOpen.value) {
+      syncDisplayName();
     }
   },
   { immediate: true }
-)
-
-onMounted(async () => {
-  if (!props.options) {
-    await loadGroups(true)
-
-    if (fetchedGroups.value.length > 0) {
-      if (!model.value) {
-        const first = fetchedGroups.value[0]!;
-        model.value = first.tdei_project_group_id;
-      }
-      syncDisplayName()
-
-      if (model.value && !allProjectGroups.value.some(pg => pg.tdei_project_group_id === model.value)) {
-        let attempts = 0;
-        const maxAttempts = 50;
-        while (hasMore.value && attempts < maxAttempts) {
-          attempts++;
-          const prevLength = fetchedGroups.value.length;
-          await loadGroups();
-          if (fetchedGroups.value.length === prevLength) {
-            break;
-          }
-          const found = fetchedGroups.value.find(pg => pg.tdei_project_group_id === model.value);
-          if (found) {
-            syncDisplayName();
-            break;
-          }
-        }
-      }
-    }
-  }
-})
-
-onUnmounted(() => {
-  clearTimeout(timeoutId)
-})
+);
 </script>
 
 <style lang="scss" scoped>
@@ -431,23 +315,10 @@ onUnmounted(() => {
   color: $gray-700;
   flex: 1;
 }
-.pg-scroll-hint {
-  color: $primary;
-}
 .pg-list-wrap {
   position: relative;
   max-height: 220px;
   overflow-y: auto;
-}
-.pg-list-wrap.pg-has-more::after {
-  content: '';
-  display: block;
-  position: sticky;
-  bottom: 0;
-  height: 44px;
-  margin-top: -44px;
-  background: linear-gradient(to bottom, transparent, rgba(255, 255, 255, 0.95));
-  pointer-events: none;
 }
 .list-group-item.highlighted {
   background-color: rgba(13, 110, 253, 0.15);

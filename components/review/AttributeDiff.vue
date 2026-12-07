@@ -1,3 +1,14 @@
+<!--
+  Test outline → generated in test/unit/components/ReviewAttributeDiff.test.ts
+  @test unit: the header reads "<type> #<id> <created|modified|deleted|unchanged> by <user of the new version>", "unchanged" being for a noop action
+  @test unit: element types read Node/Edge/Relation in an OSW workspace and Stop/Pathway/Relation in a pathways one
+  @test unit: the metadata table lists version, timestamp, changeset and username, with a "Previous" column of old values only when there is an old version
+  @test unit: tags from both versions are listed once each, sorted by key
+  @test unit: an added tag is marked "+" on a table-success row with its new value; a removed tag "-" on a table-danger row with its old value
+  @test unit: a changed tag is marked "~" on a table-warning row showing "old → new"; an unchanged tag has no marker, highlight or arrow
+  @test unit: a tag whose value is an empty string counts as absent: emptying a tag shows it removed, and filling an empty one shows it added
+  @test unit: with an imageUrl, a "View photo submission" button emits open-photo; without one there is no button
+-->
 <template>
   <section class="diff-attributes">
     <!--
@@ -120,16 +131,19 @@ const displayTypeMap = {
   },
 };
 
+// A "noop" action is an element the diff includes without changing it.
 const displayActionMap = {
   create: 'created',
   modify: 'modified',
   delete: 'deleted',
+  noop: 'unchanged'
 };
 
 const elementIconMap = {
   create: 'add_circle_outline',
   modify: 'change_circle',
   delete: 'cancel',
+  noop: 'radio_button_unchecked'
 };
 
 interface TagMapItem {

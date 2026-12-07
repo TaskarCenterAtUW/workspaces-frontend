@@ -53,7 +53,7 @@
               alt=""
             >
             <div class="member-details">
-              <div class="member-name">{{ m.first_name }} {{ m.last_name }}</div>
+              <div class="member-name">{{ memberName(m) }}</div>
               <div class="member-email">{{ m.email }}</div>
             </div>
           </div>
@@ -107,7 +107,7 @@
               alt=""
             >
             <div class="member-details">
-              <div class="member-name">{{ m.first_name }} {{ m.last_name }}</div>
+              <div class="member-name">{{ memberName(m) }}</div>
               <div class="member-email">{{ m.email }}</div>
             </div>
           </div>
@@ -184,7 +184,7 @@
               alt=""
             >
             <div class="member-details">
-              <div class="member-name">{{ m.first_name }} {{ m.last_name }}</div>
+              <div class="member-name">{{ memberName(m) }}</div>
               <div class="member-email">{{ m.email }}</div>
             </div>
           </div>
@@ -260,8 +260,8 @@ import infoIcon from '~/assets/img/info-icon.svg';
 
 interface MemberEntry {
   user_id: string;
-  first_name: string;
-  last_name: string;
+  first_name: string | null;
+  last_name: string | null;
   email: string;
   localRole?: WorkspaceRole;
 }
@@ -308,6 +308,10 @@ const members = ref<MemberEntry[]>(
       localRole: localRoleMap.get(u.user_id),
     })),
 );
+
+function memberName(m: MemberEntry): string {
+  return [m.first_name, m.last_name].filter(Boolean).join(' ');
+}
 
 function roleLabel(role?: WorkspaceRole): string {
   return role ? ROLE_LABELS[role] : ROLE_LABELS.contributor;

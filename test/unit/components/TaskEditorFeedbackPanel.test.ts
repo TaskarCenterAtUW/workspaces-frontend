@@ -9,14 +9,14 @@ const feedback: WorkspaceProjectTaskFeedback[] = [{
   notes: 'Complete the missing crossings.',
   createdAt: new Date('2026-08-06T10:45:34.533Z'),
   createdByUserId: '3fa85f64-5717-4562-b3fc-2c963f66afa6',
-  createdByUserName: 'Ada Lovelace',
+  createdByUserName: 'Ada Lovelace'
 }];
 
 describe('TaskEditorFeedbackPanel', () => {
   it('renders feedback details and author context', () => {
     const wrapper = mount(FeedbackPanel, {
       props: { feedback },
-      global: { stubs: { AppIcon: true } },
+      global: { stubs: { AppIcon: true } }
     });
 
     // expect(wrapper.get('h2').text()).toBe('Feedback (1)');
@@ -32,7 +32,7 @@ describe('TaskEditorFeedbackPanel', () => {
   it('renders an empty state when the API returns no feedback', () => {
     const wrapper = mount(FeedbackPanel, {
       props: { feedback: [] },
-      global: { stubs: { AppIcon: true } },
+      global: { stubs: { AppIcon: true } }
     });
 
     expect(wrapper.text()).toContain('No feedback has been submitted for this task.');

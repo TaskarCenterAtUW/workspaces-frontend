@@ -6,7 +6,7 @@ import {
   endOfDateInput,
   listContributors,
   startOfDateInput,
-  toDateInputValue,
+  toDateInputValue
 } from '~/services/review';
 
 import type { ChangesetManager } from '~/services/changesets';
@@ -22,7 +22,7 @@ function changeset(id: number, uid: number, user: string, createdAt: string): Os
     uid,
     user,
     created_at: new Date(createdAt),
-    tags: { comment: `changeset ${id}` },
+    tags: { comment: `changeset ${id}` }
   } as unknown as OsmChangeset;
 }
 
@@ -43,8 +43,8 @@ function note(uid?: number): OsmNote {
       user: uid === undefined ? undefined : `mapper_${uid}`,
       uid,
       text: 'note',
-      html: '<p>note</p>',
-    }],
+      html: '<p>note</p>'
+    }]
   };
 }
 
@@ -52,30 +52,30 @@ const changesets = [
   changeset(1, 7, 'mapper_jane', '2026-06-01T10:00:00'),
   changeset(2, 8, 'mapper_bob', '2026-06-05T10:00:00'),
   changeset(3, 9, 'mapper_cy', '2026-06-10T23:30:00'),
-  changeset(4, 7, 'mapper_jane', '2026-06-15T10:00:00'),
+  changeset(4, 7, 'mapper_jane', '2026-06-15T10:00:00')
 ];
 
 const teams: WorkspaceTeam[] = [
   { id: 1, name: 'North', member_count: 2 },
-  { id: 2, name: 'South', member_count: 2 },
+  { id: 2, name: 'South', member_count: 2 }
 ];
 
 const teamMembers: Record<number, User[]> = {
   1: [member(7, 'Jane D.'), member(8, 'Bob B.')],
-  2: [member(8, 'Bob B.'), member(42, 'No changesets')],
+  2: [member(8, 'Bob B.'), member(42, 'No changesets')]
 };
 
 function makeList(overrides: Partial<Record<'getTeams' | 'getTeamMembers', unknown>> = {}) {
   const osmClient = {
     listChangesets: vi.fn().mockResolvedValue(changesets),
-    getNotes: vi.fn().mockResolvedValue([]),
+    getNotes: vi.fn().mockResolvedValue([])
   } as unknown as OsmApiClient;
   const workspacesClient = {
     getWorkspace: vi.fn().mockResolvedValue({ id: 1, tdeiRecordId: null }),
     getFixmes: vi.fn().mockResolvedValue([]),
     getTeams: vi.fn().mockResolvedValue(teams),
     getTeamMembers: vi.fn((_id: number, teamId: number) => Promise.resolve(teamMembers[teamId] ?? [])),
-    ...overrides,
+    ...overrides
   } as unknown as WorkspacesClient;
 
   const list = new ReviewList(
@@ -83,7 +83,7 @@ function makeList(overrides: Partial<Record<'getTeams' | 'getTeamMembers', unkno
     osmClient,
     {} as TdeiClient,
     workspacesClient,
-    1,
+    1
   );
 
   return { list, osmClient, workspacesClient };
@@ -124,7 +124,7 @@ describe('listContributors', () => {
       { uid: 11, user: 'mapper_11' },
       { uid: 8, user: 'mapper_bob' },
       { uid: 9, user: 'mapper_cy' },
-      { uid: 7, user: 'mapper_jane' },
+      { uid: 7, user: 'mapper_jane' }
     ]);
   });
 });
@@ -186,7 +186,7 @@ describe('ReviewList changeset filters', () => {
     expect(osmClient.listChangesets).toHaveBeenCalledWith(1, {
       from: undefined,
       to: undefined,
-      limit: CHANGESET_LIST_LIMIT,
+      limit: CHANGESET_LIST_LIMIT
     });
   });
 
@@ -200,7 +200,7 @@ describe('ReviewList changeset filters', () => {
     expect(osmClient.listChangesets).toHaveBeenCalledWith(1, {
       from: startOfDateInput('2026-06-05'),
       to: endOfDateInput('2026-06-10'),
-      limit: CHANGESET_LIST_LIMIT,
+      limit: CHANGESET_LIST_LIMIT
     });
   });
 
@@ -218,7 +218,7 @@ describe('ReviewList changeset filters', () => {
     expect(osmClient.listChangesets).toHaveBeenLastCalledWith(1, {
       from: new Date(0),
       to: endOfDateInput('2026-06-04'),
-      limit: CHANGESET_LIST_LIMIT,
+      limit: CHANGESET_LIST_LIMIT
     });
   });
 
@@ -232,7 +232,7 @@ describe('ReviewList changeset filters', () => {
     expect(osmClient.getNotes).toHaveBeenCalledWith(1, false, {
       from: new Date(0),
       to: endOfDateInput('2026-06-04'),
-      user: undefined,
+      user: undefined
     });
   });
 
@@ -246,7 +246,7 @@ describe('ReviewList changeset filters', () => {
       from: undefined,
       to: undefined,
       limit: CHANGESET_LIST_LIMIT,
-      user: 7,
+      user: 7
     });
 
     filter.contributorId = 9;
@@ -312,7 +312,7 @@ describe('ReviewList changeset filters', () => {
     expect(osmClient.getNotes).toHaveBeenCalledWith(1, false, {
       from: undefined,
       to: undefined,
-      user: undefined,
+      user: undefined
     });
   });
 

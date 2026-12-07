@@ -1,5 +1,9 @@
+// Test outline → generated in test/unit/services/export-tdei.test.ts
+// @test unit: when TDEI refuses a request, context.error is the step's prefix ("Failed to collect changesets: ", "Conversion job failed: ", "TDEI rejected the upload: ", else "Unexpected error: ") and the server's reason, read as services/http.ts reads it (a JSON detail or message, or a plain-text body, at most 300 characters), else the error's own message, "TDEI request failed: <status text> (<url>)", when the body gives none, such as a proxy's HTML error page
+
 import parseOsmChangeXml from '@osmcha/osmchange-parser';
 import { BlobWriter, TextReader, ZipWriter } from '@zip.js/zip.js';
+import { resolveHttpErrorMessage } from '~/services/http';
 import type { OsmApiClient } from '~/services/osm';
 import { buildPathwaysCsvArchive, fetchDerivedPathwaysDataset, LevelOutlinesConflictError } from '~/services/pathways';
 import type { TdeiClient } from '~/services/tdei';
@@ -112,7 +116,9 @@ export class TdeiExporter {
         }
 
         if (e instanceof TdeiClientError) {
-          this._context.error += await e.response.text();
+          // The server's reason if it gives one in JSON or plain text, else the
+          // error's own status line, so a proxy's HTML error page doesn't show as markup.
+          this._context.error += await resolveHttpErrorMessage(e, e.message);
         } else if (e instanceof TdeiConversionError) {
           this._context.error += e.job.message;
         } else {

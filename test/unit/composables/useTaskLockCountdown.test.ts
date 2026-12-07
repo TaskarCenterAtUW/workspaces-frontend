@@ -6,13 +6,13 @@ describe('formatTaskLockTimeRemaining', () => {
 
   it('formats the remaining lock duration', () => {
     expect(
-      formatTaskLockTimeRemaining('2026-07-27T11:32:00Z', currentTime),
+      formatTaskLockTimeRemaining('2026-07-27T11:32:00Z', currentTime)
     ).toBe('1 hour, 32 minutes left');
   });
 
   it('reports expired and missing locks', () => {
     expect(
-      formatTaskLockTimeRemaining('2026-07-27T09:59:00Z', currentTime),
+      formatTaskLockTimeRemaining('2026-07-27T09:59:00Z', currentTime)
     ).toBe('Lock expired');
     expect(formatTaskLockTimeRemaining(undefined, currentTime)).toBe('');
   });

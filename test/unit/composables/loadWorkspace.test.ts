@@ -8,8 +8,8 @@ const getWorkspace = vi.hoisted(() => vi.fn());
 
 vi.mock('~/services/index', () => ({
   workspacesClient: {
-    getWorkspace,
-  },
+    getWorkspace
+  }
 }));
 
 const workspace = { id: 7, title: 'Seattle sidewalks' };
@@ -37,21 +37,45 @@ describe('loadWorkspace', () => {
       status: 404,
       statusText: 'Workspace not found',
       message: 'This workspace does not exist or you do not have permission to access it.',
-      fatal: true,
+      fatal: true
     });
   });
 
-  it('passes any other failure through unchanged', async () => {
-    const serverError = apiError(500);
-    getWorkspace.mockRejectedValue(serverError);
+  it.each([500, 403])('turns a %s into a fatal "Failed to load workspace" 500', async (status) => {
+    const failure = apiError(status);
+    getWorkspace.mockRejectedValue(failure);
 
-    await expect(loadWorkspace(7)).rejects.toBe(serverError);
+    await expect(loadWorkspace(7)).rejects.toMatchObject({
+      status: 500,
+      statusText: 'Failed to load workspace',
+      fatal: true,
+      data: failure
+    });
+  });
+
+  it('turns a network failure into a fatal "Failed to load workspace" 500', async () => {
+    const failure = new TypeError('Failed to fetch');
+    getWorkspace.mockRejectedValue(failure);
+
+    await expect(loadWorkspace(7)).rejects.toMatchObject({
+      status: 500,
+      statusText: 'Failed to load workspace',
+      fatal: true,
+      data: failure
+    });
+  });
+
+  it('passes on a request the caller aborted unchanged', async () => {
+    const abort = new DOMException('The operation was aborted.', 'AbortError');
+    getWorkspace.mockRejectedValue(abort);
+
+    await expect(loadWorkspace(7)).rejects.toBe(abort);
   });
 
   it.each([Number.NaN, 0, -1, 1.5])('treats id %s as not found without asking the API', async (id) => {
     await expect(loadWorkspace(id)).rejects.toMatchObject({
       status: 404,
-      statusText: 'Workspace not found',
+      statusText: 'Workspace not found'
     });
     expect(getWorkspace).not.toHaveBeenCalled();
   });

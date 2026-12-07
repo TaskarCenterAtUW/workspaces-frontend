@@ -434,13 +434,13 @@ async function loadInitialData(): Promise<void> {
   projectsLoadError.value = false;
 
   try {
-    const [loadedWorkspace, { items }] = await Promise.all([
+    const [loadedWorkspace, myProjectGroups] = await Promise.all([
       loadWorkspace(workspaceId, workspacesClient.clone(controller.signal)),
       tdeiUserClient.clone(controller.signal).getMyProjectGroups(1, '', 10000),
     ]);
 
     workspace.value = loadedWorkspace;
-    projectGroups.value = items;
+    projectGroups.value = myProjectGroups;
     await loadProjects();
   }
   catch (error: unknown) {
@@ -449,8 +449,10 @@ async function loadInitialData(): Promise<void> {
     }
 
     // "Workspace not found": a retry won't help, so show the error page.
-    // This runs after mount, outside setup, so it needs the app's context.
-    if (isNuxtError(error)) {
+    // Any other failure, loadWorkspace's fatal 500 included, can be tried
+    // again here. This runs after mount, outside setup, so it needs the app's
+    // context.
+    if (isNuxtError(error) && error.status === 404) {
       nuxtApp.runWithContext(() => showError(error));
       return;
     }

@@ -22,21 +22,13 @@
         <h3>Imagery URL</h3>
         <div class="project-wizard-review-status">
           <app-icon
-            v-if="summary.hasImageryUrl"
+            v-if="summary.imageryWorking"
             variant="check_circle"
             size="16"
             no-margin
           />
           <span>{{ summary.imageryStatusLabel }}</span>
         </div>
-      </div>
-
-      <div
-        v-if="summary.numberOfTasksLabel"
-        class="project-wizard-review-item"
-      >
-        <h3>Number of Tasks</h3>
-        <p>{{ summary.numberOfTasksLabel }}</p>
       </div>
 
       <div class="project-wizard-review-item">

@@ -1,0 +1,5 @@
+- heading "Reviewing Workspace" [level=2]
+- button " Settings"
+- heading "Seattle Sidewalks" [level=3]
+- button " Refresh"
+- 'button / Changeset #\d+ \d+ days ago Added sidewalk segments downtown  mapper_jane 1 elements created 0 elements modified 0 elements deleted/'

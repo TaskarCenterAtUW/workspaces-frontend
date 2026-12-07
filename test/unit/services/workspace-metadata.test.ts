@@ -5,8 +5,8 @@ const getWorkspace = vi.hoisted(() => vi.fn());
 
 vi.mock('~/services/index', () => ({
   workspacesClient: {
-    getWorkspace,
-  },
+    getWorkspace
+  }
 }));
 
 describe('loadWorkspaceMetadata', () => {

@@ -1,3 +1,17 @@
+<!--
+  Test outline → generated in test/unit/components/DashboardMap.test.ts and test/e2e/dashboard.spec.ts
+  @test e2e: a workspace with importStatus "in-progress" shows "Workspace setup is in progress." and requests no bbox
+  @test e2e: when the bbox API returns no data (204 or null coordinates), shows "This workspace is empty." and hides the map, even if the metadata names a dataset_area
+  @test unit: when importStatus changes from "in-progress" to done, the bbox is fetched and the area shown
+  @test unit: until the bbox has loaded and the map has finished loading, a spinner shows and the map surface is hidden
+  @test unit: when the bbox request fails, or the map can't be created or fails to load (reports an error before its style has loaded), shows "The map preview could not be loaded."
+  @test unit: an error once the map's style has loaded (e.g. a tile failing) doesn't stop the map loading
+  @test unit: a failed map setup is retried when the next workspace is shown
+  @test unit: with data, outlines the metadata's dataset_area if its bounds are valid, else the bbox rectangle (also when metadata fails to load), and fits the view to it
+  @test unit: after fitting the view, emits centerLoaded with its latitude, longitude and zoom
+  @test unit: when the container resizes, the view is fitted to the area again until the user pans or zooms; after that their view is kept, until another workspace is shown
+  @test unit: switching workspace before the first's area is shown (its bbox or the map still loading) shows only the latest workspace's result
+-->
 <template>
   <div class="map-container">
     <div
@@ -48,6 +62,7 @@ import {
 
 import type { BoundingBox } from '~/types/bbox';
 import type { Workspace, WorkspaceCenter } from '~/types/workspaces';
+import type { MaplibreMapHandle } from '~/util/map-style';
 
 interface Props {
   workspace: Workspace;
@@ -83,6 +98,8 @@ let maplibregl: typeof import('maplibre-gl') | null = null;
 let map: import('maplibre-gl').Map | null = null;
 let mapReadyPromise: Promise<void> | null = null;
 let currentAreaBounds: Bounds | null = null;
+// Set once the user pans or zooms the shown area; a resize then keeps their view.
+let userMovedMap = false;
 let mapRequestId = 0;
 let resizeObserver: ResizeObserver | undefined;
 let resizeFrame: number | undefined;
@@ -100,6 +117,11 @@ function resizeMap() {
     }
 
     map.resize();
+
+    if (userMovedMap) {
+      return;
+    }
+
     const camera = map.cameraForBounds(currentAreaBounds, { padding: AREA_PADDING });
 
     if (!camera?.center || camera.zoom === undefined) {
@@ -122,10 +144,41 @@ function resizeMap() {
 // of racing to create duplicate maplibregl.Map instances.
 function ensureMap(): Promise<void> {
   if (!mapReadyPromise) {
-    mapReadyPromise = initMap();
+    mapReadyPromise = initMap().catch((error: unknown) => {
+      // Forget the failed setup, so the next workspace shown tries again.
+      map?.remove();
+      map = null;
+      mapReadyPromise = null;
+      throw error;
+    });
   }
 
   return mapReadyPromise;
+}
+
+/**
+ * Resolves once the map has loaded. Rejects if it reports an error before its
+ * style has loaded (e.g. the style can't be fetched), as it then never loads;
+ * a later error, such as a tile failing, doesn't stop it loading.
+ */
+function whenLoaded(handle: MaplibreMapHandle): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let styleLoaded = false;
+    const onError = (event: { error: unknown }) => {
+      if (!styleLoaded) {
+        reject(event.error);
+      }
+    };
+
+    handle.map.once('style.load', () => {
+      styleLoaded = true;
+    });
+    handle.map.on('error', onError);
+    void handle.ready.then(() => {
+      handle.map.off('error', onError);
+      resolve();
+    });
+  });
 }
 
 async function initMap(): Promise<void> {
@@ -138,7 +191,14 @@ async function initMap(): Promise<void> {
   maplibregl = handle.maplibregl;
   map = handle.map;
 
-  await handle.ready;
+  // A move from a drag, scroll, key or zoom button has an originalEvent.
+  map.on('movestart', (event) => {
+    if (event.originalEvent) {
+      userMovedMap = true;
+    }
+  });
+
+  await whenLoaded(handle);
 
   map.addSource(AREA_SOURCE_ID, { type: 'geojson', data: emptyCollection as any });
   map.addLayer({
@@ -253,15 +313,8 @@ async function updateMapPreview(workspace: Workspace) {
       return;
     }
 
-    mapState.value = 'ready';
-
-    // Wait until v-show makes the map surface visible.
-    await nextTick();
-
-    if (requestId !== mapRequestId) {
-      return;
-    }
-
+    // The spinner shows until the map has loaded. It loads while its surface
+    // is hidden; resizeMap() fits it to the surface once that is shown.
     await ensureMap();
 
     if (requestId !== mapRequestId) {
@@ -276,6 +329,9 @@ async function updateMapPreview(workspace: Workspace) {
     const source = map.getSource(AREA_SOURCE_ID) as import('maplibre-gl').GeoJSONSource | undefined;
     source?.setData(area.geojson as any);
     currentAreaBounds = area.bounds;
+    // A new area is fitted, and fitted again on resize until the user moves the map.
+    userMovedMap = false;
+    mapState.value = 'ready';
     resizeMap();
   }
   catch (error: unknown) {

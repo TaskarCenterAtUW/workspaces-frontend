@@ -1,0 +1,23 @@
+- table:
+  - rowgroup:
+    - row "Key A B Resolved":
+      - columnheader "Key"
+      - columnheader "A"
+      - columnheader "B"
+      - columnheader "Resolved"
+  - rowgroup:
+    - row / Location \d+\.\d+, -\d+\.\d+ \d+\.\d+, -\d+\.\d+/:
+      - columnheader " Location"
+      - cell /\d+\.\d+, -\d+\.\d+/
+      - cell /\d+\.\d+, -\d+\.\d+/
+      - cell
+    - row " crossing marked unmarked marked":
+      - columnheader " crossing"
+      - cell "marked"
+      - cell "unmarked"
+      - cell "marked":
+        - textbox "Custom value" [invalid]: marked
+    - row " highway crossing":
+      - columnheader " highway"
+      - cell "crossing"
+      - cell

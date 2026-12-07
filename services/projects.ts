@@ -1,5 +1,18 @@
+// Test outline → generated in test/unit/services/projects.test.ts
+// @test unit: every request sends a Bearer token; a non-2xx response rejects with WorkspaceProjectsClientError carrying the Response
+// @test unit: getSortQuery maps latest (and unknown) → created_at DESC, oldest → created_at ASC, name_asc → name ASC, name_desc → name DESC; getPageSize is 10
+// @test unit: getWorkspaceProjects GETs tasking/projects with page, page_size, order_by, order_by_type, adding status and text_search only when set
+// @test unit: getWorkspaceProjects normalizes status (open → in_progress, done → completed, draft/unknown → draft, warning about an unknown one), null description → undefined, null created_by_name → '', dates to Date, page_size → pageSize
+// @test unit: getWorkspaceProjectDetail and activateWorkspaceProject (POST …/activate) return the normalized detail, defaulting instructions to '', custom_imagery to null, percent_completed to 0
+// @test unit: updateWorkspaceProject PATCHes the snake_case fields given (omitting undefined ones) and resolves with the re-fetched detail; close/reset POST …/close and …/reset; delete DELETEs the project
+// @test unit: getWorkspaceProjectAoi returns a Feature with the response geometry and properties defaulting to {}
+// @test unit: getWorkspaceProjectTasks requests page 1 at page_size 1000, then the remaining pages at most 4 at a time, concatenated in page order
+// @test unit: tasks normalize to a string id, label "Task #N", status (to_validate/to_review → ready_for_validation, more_mapping_needed/to_remap → needs_more_mapping, done/completed → completed, to_map → ready_for_mapping; any other status → ready_for_mapping with a warning), locked = lock present, mapperName = last mapper (even while another user holds the lock) or 'Unassigned', updatedAt as a locale date (raw string if unparsable) and updatedAtIso as the API sent it, which the Tasks tab sorts by
+// @test unit: getWorkspaceProjectTaskDetail adds areaSquareKilometers, createdAt, lastMapperName (null if none) and normalized feedback ([] when absent)
+// @test unit: getWorkspaceProjectRoles maps results to { id, name, role, updatedAt }; getWorkspaceProjectUserRole resolves the role, null on 404, rethrows other errors; add POSTs { user_id, role }, update PUTs { role }, delete DELETEs roles/{userId}
+// @test unit: lock POSTs tasks/{n}/lock and returns the normalized task; unlock DELETEs tasks/{n}/lock?force=false (true when forced); submit POSTs { done, feedback: { notes, reason_category } } (feedback omitted when absent); submit-changeset POSTs { osm_changeset_id }
+
 import { BaseHttpClient, BaseHttpClientError, withBearerToken, type FetchConfig, type HttpBody } from '~/services/http';
-import { getMockWorkspaceProjectsResponse } from '~/services/mock-workspace-projects';
 
 import type { ICancelableClient } from '~/services/loading';
 import type { TdeiAuthStore, TdeiClient } from '~/services/tdei';
@@ -32,7 +45,6 @@ import type { WorkspaceId } from '~/types/workspaces';
 const PAGE_SIZE_DEFAULT = 10;
 const TASK_PAGE_SIZE_MAXIMUM = 1000;
 const TASK_PAGE_REQUEST_CONCURRENCY = 4;
-const USE_MOCK_WORKSPACE_PROJECTS = import.meta.env.VITE_USE_MOCK_WORKSPACE_PROJECTS === 'true';
 
 function normalizeStatus(status: WorkspaceProjectApiItem['status']): WorkspaceProject['status'] {
   switch (status) {
@@ -61,7 +73,9 @@ function normalizeTaskStatus(status: WorkspaceProjectTaskApiItem['status']): Wor
     case 'completed':
       return 'completed';
     case 'to_map':
+      return 'ready_for_mapping';
     default:
+      console.warn(`Unknown task status "${status}" normalized to "ready_for_mapping"`);
       return 'ready_for_mapping';
   }
 }
@@ -147,10 +161,10 @@ function normalizeProjectTask(task: WorkspaceProjectTaskApiItem): WorkspaceProje
     status: normalizeTaskStatus(task.status),
     geometry: task.geometry,
     taskNumber: task.task_number,
-    // While a task is actively locked, the UI should show the current lock owner instead of a
-    // historical mapper so the list matches the real live task ownership state.
+    // The last user to map the task, even while it is locked: the lock owner is in `lock`.
     mapperName: task.last_mapper?.user_name ?? 'Unassigned',
     updatedAt: formatProjectTaskDate(task.updated_at),
+    updatedAtIso: task.updated_at,
     lock: task.lock,
     locked: task.lock !== null,
     lastMapperId: task.last_mapper?.user_id ?? null,
@@ -165,7 +179,6 @@ function normalizeProjectTaskDetail(task: WorkspaceProjectTaskApiItem): Workspac
     createdAt: new Date(task.created_at),
     feedback: (task.feedback ?? []).map(normalizeProjectTaskFeedback),
     lastMapperName: task.last_mapper?.user_name ?? null,
-    updatedAtIso: task.updated_at,
   };
 }
 
@@ -243,10 +256,6 @@ export class WorkspaceProjectsClient extends BaseHttpClient implements ICancelab
     workspaceId: WorkspaceId,
     query: WorkspaceProjectsQuery,
   ): Promise<WorkspaceProjectsResult> {
-    if (USE_MOCK_WORKSPACE_PROJECTS) {
-      return normalizeProjectsResponse(workspaceId, getMockWorkspaceProjectsResponse(query));
-    }
-
     const response = await this._get(this.#buildProjectsPath(workspaceId, query));
     const body = await response.json() as WorkspaceProjectsApiResponse;
 

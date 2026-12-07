@@ -28,16 +28,39 @@ an **OpenAPI contract validator**. Config: [vitest.config.ts](vitest.config.ts),
 ### Run
 
 ```bash
-./run-tests.sh            # eslint (test/ only) + unit + e2e
+./run-tests.sh            # eslint + unit + e2e
 ./run-tests.sh unit       # vitest only
 ./run-tests.sh e2e        # playwright only
 ./run-tests.sh --update-snapshots   # extra args pass through to playwright
 ```
 
+CI's coverage table is **line** coverage of the unit and e2e runs combined.
+`npm run coverage:combine` merges them by line
+([scripts/merge-coverage.mjs](scripts/merge-coverage.mjs)): Vitest (V8) and the
+e2e build (istanbul) number statements differently, so merging statements drops
+or double-counts hits. Unit coverage counts `services/`, `util/`, `composables/`,
+`components/` and `app/`. The e2e build counts those plus `pages/`,
+`middleware/`, `plugins/`, `layouts/`, `app.vue` and `error.vue` (the `include`
+list in [nuxt.config.ts](nuxt.config.ts)). A file in neither list isn't counted
+at all, so add any new source folder or top-level file to nuxt.config.ts's list.
+CI fails if total line coverage drops below `FLOOR` in
+[scripts/coverage-report.mjs](scripts/coverage-report.mjs); raise it when a
+change raises coverage, leaving about two points of headroom. The total varies
+between runs of the same code, mostly with whether headless Chrome manages to
+render the WebGL maps.
+
+For `.vue` files, [nuxt.config.ts](nuxt.config.ts) hands vite-plugin-istanbul
+each component's compiled code under an id it doesn't take for Vue's, so it maps
+hits through Vite's real source map. Its own Vue handling maps compiled line N
+to line N of the `.vue` file
+([upstream issue](https://github.com/iFaxity/vite-plugin-istanbul/issues/435)),
+which put e2e hits on the wrong lines. The two runs then agree on a component's
+script lines; template lines differ a little, since V8 and istanbul count
+template expressions differently.
+
 The e2e suite is written **to the `@test` outline comments (the spec), not the
 current code**, so a new e2e failure flags a real app/spec divergence. It
-currently passes aside from intentionally-skipped (`test.fixme`) flows. Unit is
-always green.
+currently passes, with no skipped tests. Unit is always green.
 
 ### Layout
 
@@ -78,10 +101,12 @@ test/
   screenshots — they're text-based and cross-platform stable. Don't snapshot
   volatile content (blob URLs, transient toasts). Regenerate with
   `--update-snapshots`.
-- **Lint:** the stylistic config requires **semicolons** and **no trailing
-  commas** (set in `nuxt.config.ts` `eslint.config.stylistic`). New code must
-  comply. App source has a large pre-existing backlog of other lint errors, so
-  `run-tests.sh` lints `test/` only.
+- **Lint:** the project's style is **semicolons** and **no trailing commas**
+  (`nuxt.config.ts` `eslint.config.stylistic`). New code must comply.
+  [eslint.config.mjs](eslint.config.mjs) enforces both in `test/` only: app
+  source still has about 1,000 older cases, so the two rules are off there and
+  new app code has to keep to them by hand. `npm run lint` (CI) and
+  `run-tests.sh` lint the whole codebase with that config.
 
 ### The `@test` comment workflow
 
@@ -126,16 +151,28 @@ chooses its background, in this order. Keep to it when changing imagery selectio
   `exact: true`. "Delete this workspace" also matches "...want to delete this
   workspace" — anchor or use `exact: true`.
 - **`selectOption` needs a string/value/index**, not a regex object.
-- **maplibre-gl needs WebGL**, unreliable headless. Pages with a map: stub the
-  bbox/data endpoints empty so the map shows its empty state instead of
-  initializing; assert DOM, not the GL canvas. The dashboard auto-selects a
-  workspace when a project group has workspaces (→ mounts the map), so the
-  empty-state tests use empty `workspaces/mine`.
+- **maplibre-gl renders headless.** Chromium draws WebGL2 in software
+  (SwiftShader; `playwright.config.ts` pins the flag, and `webgl.spec.ts` checks
+  it), the same on macOS and Linux CI, so map tests are deterministic. The
+  `test` fixture serves a blank style and grey tiles in place of OpenFreeMap and
+  Bing (`stubMapNetwork`), because maplibre fires `load` only after every style
+  and tile request settles. Assert through the DOM and URL where you can (lock
+  markers, the editor's `#map=` hash, panels). Where only the canvas shows a
+  result, count pixels of a colour with a generous threshold (`findColours` in
+  [test/e2e/map-pixels.ts](test/e2e/map-pixels.ts)); never use pixel
+  screenshots. Camera eases have no DOM signal, so wait them out. The dashboard
+  auto-selects a workspace when a project group has workspaces (→ mounts the
+  map).
 - **Nuxt dev server compiles routes lazily**, so cold parallel hits can be slow;
   `playwright.config.ts` sets a 10s `expect` timeout to absorb it. Run e2e
   against a production build if you want pre-compiled routes.
 - **Playwright route precedence is most-recently-registered-first** — register
   per-test override routes AFTER (or in a way that wins over) shared stub helpers.
+- **Fix the clock before seeding the session.** `seedAuthenticatedSession` sets
+  the token to expire a day after the page's `Date.now()`. Called before
+  `page.clock.setFixedTime(<past date>)`, it reads the real time, so the refresh
+  delay overflows `setTimeout` and the token refresh loops. Call
+  `setFixedTime` first.
 
 ## Permission Structure
 
@@ -176,8 +213,9 @@ too**). There is no `isContributor`/`isPoc` helper at the workspace-role layer.
 
 Project Lead
 * Edit Metadata — ✅ enforced (`isLead`, [General.vue](components/settings/panel/General.vue))
-* Edit Longform Quests — ⚠️ enforced but also requires the workspace be
-  published for external apps: `appControlsDisabled = !isLead || !externalAppAccess`
+* Edit Longform Quests — ⚠️ enforced but also requires Publish to be on (the
+  workspace published for external apps), and is locked while a save runs:
+  `appControlsDisabled = !isLead || !isPublished || isSaving`
   ([Apps.vue](components/settings/panel/Apps.vue))
 * Toggle App-Enabled Flag — ✅ enforced (`isLead`, [Apps.vue](components/settings/panel/Apps.vue))
 * Delete Workspace — ✅ enforced (`isLead`, [Delete.vue](components/settings/panel/Delete.vue))
@@ -225,9 +263,8 @@ would have to be enforced by the backend / changeset-validation flow.
 
 ## Test status
 
-The e2e suite currently passes aside from **7 intentionally-skipped tests**: 6
-`test.fixme` dashboard flows blocked by maplibre/external-editor rendering, and
-the merge conflicts map-and-tag-table flow, which needs WebGL. Some
-heavy authed pages (e.g. `settings/members`) can flake under high parallelism
+The e2e suite currently passes with **no skipped tests**: the six dashboard
+flows and the merge conflicts map-and-tag-table flow that were `test.fixme`
+while maps could not render headless now run. Some heavy authed pages (e.g. `settings/members`) can flake under high parallelism
 (the lazy-compile issue above) — run serially (`--workers=1`) for deterministic
 results.
