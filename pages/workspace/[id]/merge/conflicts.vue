@@ -69,9 +69,7 @@ the toast text)
     >
       The merge finished and created workspace {{ mergedWorkspaceId }}, but opening its
       editor failed.
-      <b-link :to="editorRoute(mergedWorkspaceId, workspace.type)">
-        Open the merged workspace
-      </b-link>
+      <b-link :to="editorRoute(mergedWorkspaceId, workspace.type)">Open the merged workspace</b-link>
       or <b-link to="/dashboard">return to the dashboard</b-link>.
     </b-alert>
   </section>
