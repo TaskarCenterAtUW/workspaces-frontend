@@ -40,7 +40,7 @@
     "bootstrap": "^5.3.3",
     "bootstrap-vue-next": "^0.43.1",
     "dayjs": "^1.11.19",
-    "dompurify": "^3.4.18",
+    "dompurify": "^3.5.0",
     "maplibre-gl": "^6.16.0",
     "nuxt": "^4.6.4",
     "papaparse": "^5.5.1",
