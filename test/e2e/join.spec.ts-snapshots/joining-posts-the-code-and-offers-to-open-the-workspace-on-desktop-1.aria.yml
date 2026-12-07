@@ -1,0 +1,15 @@
+- text: 
+- heading "You've joined the team" [level=1]
+- term: Team
+- definition: Team A
+- term: Workspace
+- definition: Seattle Sidewalks
+- term: Project group
+- definition: City of Seattle
+- link " Open workspace":
+  - /url: /dashboard?workspace=123
+- paragraph:
+  - text: Signed in as
+  - strong: tester@example.com
+  - text: .
+  - button "Not you? Switch account"

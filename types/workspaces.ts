@@ -111,10 +111,39 @@ export interface QuestSettings extends QuestSettingsPatch {
   modified_by_name: string;
 }
 
+// The campaign linked to a team. Its code goes into the team's invite QR.
+export interface WorkspaceTeamCampaign {
+  id: string;
+  code: string;
+}
+
 export interface WorkspaceTeam {
   id: number;
   name: string;
   member_count: number;
+  // Only leads get this. It's null for everyone else, and for teams without
+  // a campaign. Optional because older backends don't send it.
+  campaign?: WorkspaceTeamCampaign | null;
+}
+
+// What the invite page loads. Anyone with the team's campaign code can read it,
+// even people outside the project group.
+export interface TeamInvite {
+  workspaceId: number;
+  workspaceTitle: string;
+  teamId: number;
+  teamName: string;
+  projectGroupId: string;
+  // Null if TDEI couldn't give us the group's name.
+  projectGroupName: string | null;
+  // False if the code has expired or been turned off.
+  campaignActive: boolean;
+  campaignName: string | null;
+  campaignValidFrom: string | null;
+  campaignValidTo: string | null;
+  // Whether the user is already in the project group, and already on the team.
+  alreadyInProjectGroup: boolean;
+  alreadyOnTeam: boolean;
 }
 
 export interface User {
