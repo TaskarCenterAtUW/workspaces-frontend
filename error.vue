@@ -1,6 +1,6 @@
 // Test outline
 // @test e2e: Opening a page of a workspace the API answers 404 to (settings, review, export, export to TDEI, merge, projects,
-//            a project, creating a project) shows "Workspace not found" and "This workspace does not exist or you do not have
+//            a project, creating a project, the editor) shows "Workspace not found" and "This workspace does not exist or you do not have
 //            permission to access it." with the app's navbar, not a 500 error (ARIA snapshot this state)
 // @test e2e: A workspace id that is not a number (e.g. /workspace/abc/settings) also shows "Workspace not found"
 // @test e2e: A workspace page opened from within the app (e.g. Review or Settings from the dashboard's workspace menu) whose workspace

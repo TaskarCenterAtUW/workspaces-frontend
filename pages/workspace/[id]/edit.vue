@@ -11,6 +11,7 @@
 // @test e2e: if the editor fails to start, the page says so in place of the spinner; when the editor's script can't load, it also says so, naming the editor ("The Rapid script failed to load. Reload the page to try again." for Rapid 2 and Rapid 3, "The Pathways editor script failed to load. Reload the page to try again." for the Pathways editor), and says it again on coming back, without adding the script again; when the browser can't run Rapid 3, it says why
 // @test e2e: when the editor's script loads but doesn't define the editor, the page says so in place of the spinner ("Rapid script was not loaded." for Rapid 2 and Rapid 3, "Pathways editor script was not loaded." for the Pathways editor); when the editor can't be set up from its script, it says that ("Rapid couldn't be set up. Reload the page to try again." for Rapid 2 and Rapid 3, "The Pathways editor couldn't be set up. Reload the page to try again." for the Pathways editor), and the error the setup threw is left uncaught on the page, as thrown, for Sentry to report
 // @test e2e: opening this page with no map location in the URL starts the editor at the extent of the workspace's data; a location in the URL is kept, and an empty workspace keeps the editor's default
+// @test e2e: opening this page for a workspace the API answers 404 to (it doesn't exist, or it's in a project group the user isn't in) shows "Workspace not found" in place of the editor, without loading the editor's script
 // @test e2e: following a link to this page whose hash holds the editor's parameters (#map=…, #id=…), whether loading the page or within the app, logs no Vue Router warning: the hash isn't read as a page anchor
 // @test e2e: validate that all the API calls used on this page match the Swagger spec (https://api.workspaces-stage.sidewalks.washington.edu/openapi.json)
 
@@ -150,9 +151,16 @@ onMounted(async () => {
     return;
   }
 
-  await startAtDataExtent();
+  // Checks the user can see this workspace while finding where to start. The
+  // API answers 404 for one that is gone or outside the user's project groups,
+  // and loadWorkspace turns that into "Workspace not found" rather than an
+  // editor that can't load the workspace's data.
+  const [workspaceLoad] = await Promise.allSettled([loadWorkspace(workspaceId), startAtDataExtent()]);
   if (!editorContainer.value) {
     return; // left the page meanwhile
+  }
+  if (workspaceLoad.status === 'rejected') {
+    throw workspaceLoad.reason;
   }
 
   if (!manager.loaded.value) {
