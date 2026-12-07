@@ -134,7 +134,9 @@ test('joining posts the code and offers to open the workspace on desktop', async
     refreshed = true;
     const b64 = (o: object) => Buffer.from(JSON.stringify(o)).toString('base64url');
     return route.fulfill({ json: {
-      access_token: `${b64({ alg: 'none' })}.${b64({ sub: 'tester-uid', email: 'tester@example.com', name: 'Tester' })}.sig`,
+      // Same user as the seeded session: a different sub would count as an
+      // account switch, and the page would reload instead of showing success.
+      access_token: `${b64({ alg: 'none' })}.${b64({ sub: TEST_USER.subject, email: 'tester@example.com', name: 'Tester' })}.sig`,
       refresh_token: 'new-refresh-token',
       expires_in: 3600,
       refresh_expires_in: 7200
@@ -403,9 +405,12 @@ test.describe('signed out', () => {
         refreshExpiresAt: new Date(Date.now() + 7_200_000).toISOString()
       });
       localStorage.setItem('tdei-auth', value);
+      // A real cross-tab event says which storage changed; the app ignores
+      // events that aren't for localStorage.
       window.dispatchEvent(new StorageEvent('storage', {
         key: 'tdei-auth',
-        newValue: value
+        newValue: value,
+        storageArea: localStorage
       }));
     }, TEST_USER);
 
