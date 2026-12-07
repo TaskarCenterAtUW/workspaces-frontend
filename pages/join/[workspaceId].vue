@@ -13,6 +13,8 @@
 // @test e2e: a project-group member sees a confirmation that mentions only the team
 // @test e2e: clicking Join Team posts the campaign code, then shows the success actions; on desktop the primary action opens /dashboard?workspace={id} (playwright snapshot this)
 // @test e2e: on a phone, success offers Open in AVIV ScoutRoute when a deep link is configured, with the browser as a fallback
+// @test e2e: on a phone, the signed-out and Join Team screens offer the AVIV ScoutRoute app (Open on Android, the Open banner on iPhone, Install on both) above the browser join; desktop shows no app card
+// @test e2e: the site serves /.well-known/apple-app-site-association as JSON claiming /join/* for AVIV ScoutRoute, so iPhones can open invite links in the app
 // @test e2e: a user already on the team sees "You're already on this team" with the success actions and no Join Team button
 // @test e2e: an inactive campaign (campaignActive false) for a user outside the project group shows "This invite has expired" and no Join Team button; a project-group member can still join
 // @test e2e: the invite endpoint's 404 shows "We couldn't find this invite", and its 502 shows "Couldn't load this invite" with Try again
@@ -85,6 +87,8 @@
             this code.
           </div>
         </div>
+
+        <join-aviv-card :invite="params!" />
 
         <div class="d-flex flex-column gap-2 mb-3">
           <b-button
@@ -174,6 +178,8 @@
         </b-card>
 
         <template v-if="state === 'confirm'">
+          <join-aviv-card :invite="params!" />
+
           <p
             v-if="!invite.alreadyInProjectGroup"
             class="small text-body-secondary"
