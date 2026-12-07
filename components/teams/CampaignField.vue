@@ -1,9 +1,8 @@
 <!--
-The TDEI campaign field of the team create/edit dialog.
+The campaign dropdown in the team create/edit dialog.
 
-Only a POC of the workspace's project group can pick a campaign: TDEI lists a
-group's campaigns to its POCs only, and the backend checks the same. Anyone
-else sees the linked campaign (if any) read-only.
+Only a POC of the project group can pick a campaign, since TDEI only shows
+campaigns to POCs. Everyone else just sees the current campaign, if any.
 
 v-model is the team's campaign, or null for none. Call load() each time the
 dialog opens.
@@ -88,7 +87,7 @@ interface Props {
   disabled?: boolean;
 }
 
-// The "no campaign" option. b-form-select needs a non-null value.
+// Value for "no campaign" (the dropdown can't use null).
 const NONE = '';
 
 const props = defineProps<Props>();
@@ -111,7 +110,7 @@ const options = computed(() => {
     ...campaigns.value.map(c => ({ value: c.id, text: campaignOptionLabel(c), disabled: !c.usable }))
   ];
 
-  // A linked campaign TDEI no longer lists (deleted) still shows as selected.
+  // If the linked campaign was deleted in TDEI, still show it as selected.
   if (campaign.value && !campaigns.value.some(c => c.id === campaign.value!.id)) {
     list.push({ value: campaign.value.id, text: `${campaign.value.code} (no longer in TDEI)`, disabled: true });
   }

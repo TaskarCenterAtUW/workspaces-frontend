@@ -304,8 +304,8 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     return await response.json();
   }
 
-  // campaign: link a TDEI campaign (POC of the project group only). Left out,
-  // the team has none.
+  // campaign: the TDEI campaign to link (only a POC can do this). Leave it out
+  // for no campaign.
   async createTeam(id: WorkspaceId, name: string, campaign?: WorkspaceTeamCampaign): Promise<number> {
     const response = await this._post(`workspaces/${id}/teams`, {
       name,
@@ -315,8 +315,8 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     return Number(await response.text());
   }
 
-  // campaign: undefined keeps the team's campaign, null unlinks it (any lead),
-  // and a value links it (POC of the project group only).
+  // campaign: leave it out to keep the current one, null to remove it,
+  // or a campaign to link it (only a POC can link one).
   async updateTeam(
     id: WorkspaceId,
     teamId: number,
@@ -337,9 +337,9 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
       .sort(compareStringAsc<User>(u => u.display_name));
   }
 
-  // campaignCode comes from a team invite QR. With it, a user outside the
-  // project group is added to the group (through TDEI) and then the team.
-  // Without it, only project-group members may join. Safe to repeat.
+  // campaignCode comes from the invite QR. With it, someone outside the
+  // project group gets added to the group first, then the team.
+  // Without it, only project group members can join. Safe to call twice.
   async joinTeam(id: WorkspaceId, teamId: number, campaignCode?: string): Promise<User> {
     const response = await this._post(
       `workspaces/${id}/teams/${teamId}/members`,
@@ -349,8 +349,8 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     return await response.json();
   }
 
-  // Read-only: loading an invite never changes membership; only joinTeam does,
-  // after the user confirms. Authorized by the code, not by membership.
+  // Only reads the invite; it never adds anyone. joinTeam does that once the
+  // user confirms. Anyone with the campaign code can read it.
   async getTeamInvite(id: WorkspaceId, teamId: number, campaignCode: string): Promise<TeamInvite> {
     const query = new URLSearchParams({ code: campaignCode });
     const response = await this._get(`workspaces/${id}/teams/${teamId}/invite?${query}`);
@@ -432,8 +432,8 @@ function isCompleteBbox(bbox: BoundingBox): boolean {
     .every(Number.isFinite);
 }
 
-// The campaign fields of a team create/update body. Both are sent together,
-// both null to unlink, or neither to leave the team's campaign as it is.
+// The campaign part of a create/update request. We send both fields, both
+// as null to remove the campaign, or neither to leave it unchanged.
 function teamCampaignFields(campaign: WorkspaceTeamCampaign | null | undefined) {
   if (campaign === undefined) {
     return {};

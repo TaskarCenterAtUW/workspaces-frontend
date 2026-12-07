@@ -30,10 +30,10 @@ function safeReturnTo(returnTo: string): string {
   }
 }
 
-// The return route is kept in localStorage, not sessionStorage, so it survives
-// TDEI sign-up flows that finish in a new tab (e.g. an email-verification
-// link), which would otherwise land on /dashboard and drop a /join invite.
-// It expires so a stale value can't redirect a much later, unrelated login.
+// Remembers which page to come back to after signing in.
+// We use localStorage (not sessionStorage) because sign-up can finish in a
+// new tab, for example from an email link, and we still want to land back on
+// the /join invite. It expires so an old value can't affect a later login.
 //
 // Test outline → generated in test/unit/services/sso.test.ts
 // @test unit: prepareTdeiSsoLogin stores the return route so a different tab (fresh sessionStorage) still reads it
@@ -60,10 +60,10 @@ function readStoredReturnTo(): string | null {
     }
   }
   catch {
-    // Storage unavailable or malformed value; fall through.
+    // Nothing usable saved; carry on.
   }
 
-  // A login started before this change saved a bare path in sessionStorage.
+  // Older logins saved just the path in sessionStorage.
   try {
     return sessionStorage.getItem(SSO_RETURN_TO_KEY);
   }
@@ -79,12 +79,12 @@ function writeStoredReturnTo(path: string): void {
     localStorage.setItem(SSO_RETURN_TO_KEY, JSON.stringify(value));
   }
   catch {
-    // localStorage blocked; keep the same-tab behavior.
+    // localStorage is blocked; this tab still works.
     try {
       sessionStorage.setItem(SSO_RETURN_TO_KEY, path);
     }
     catch {
-      // Nowhere to store it; the callback falls back to /dashboard.
+      // Can't save it anywhere, so we'll land on /dashboard after login.
     }
   }
 }
@@ -134,9 +134,9 @@ export function startTdeiSsoLogin(returnTo: string = '/dashboard'): void {
   window.location.assign(redirectUrl);
 }
 
-// returnTo is for "Switch account": the next sign-in (from /signin) comes back
-// to that page. A plain logout clears any leftover route so the next sign-in
-// doesn't jump to a page from an abandoned earlier attempt.
+// returnTo is used by "Switch account", so the next sign-in comes back to the
+// same page. A normal logout clears any saved page, so the next sign-in
+// doesn't jump somewhere from an old attempt.
 // @test unit: startTdeiSsoLogout with a returnTo keeps it for the next sign-in; without one it clears any stored route
 export function startTdeiSsoLogout(returnTo?: string): void {
   if (returnTo) {

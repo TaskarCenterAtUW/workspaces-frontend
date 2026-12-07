@@ -45,8 +45,7 @@ import { teamQrLink } from '~/util/team-invite';
 interface Props {
   workspaceId: number;
   teamId: number;
-  // The team's campaign code. With one, the QR is the invite link that also
-  // admits people outside the project group.
+  // The team's campaign code. If set, the QR is the invite link anyone can use.
   campaignCode?: string | null;
 }
 

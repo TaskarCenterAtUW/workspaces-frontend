@@ -139,8 +139,7 @@ function handleSsoLogin() {
   error.value = ''
   ssoPending.value = true
 
-  // After "Switch account" the page reloads, so window.rememberRoute is gone;
-  // the route kept by startTdeiSsoLogout(returnTo) takes its place.
+  // "Switch account" reloads the page, so use the page we saved before logging out.
   const rememberedRoute = window.rememberRoute
   const returnTo = typeof rememberedRoute?.fullPath === 'string'
     ? rememberedRoute.fullPath

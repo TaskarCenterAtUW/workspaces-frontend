@@ -2,15 +2,13 @@ import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
 import { TEST_API_BASE } from '../mocks/fixtures';
 
-// Generated from the @test outline in pages/join/[workspaceId].vue (the
-// workspace invite QR landing page).
+// Generated from the @test outline in pages/join/[workspaceId].vue, the page
+// a team invite QR opens.
 //
-// The page calls two Workspaces endpoints (workspaces-backend
-// feature-4680-reduce-qr-codes; both are in test/contract/openapi.json):
-//   - getTeamInvite -> GET  workspaces/{id}/teams/{teamId}/invite?code=…  (WorkspaceTeamInvite)
-//   - joinTeam      -> POST workspaces/{id}/teams/{teamId}/members  { campaignCode }
-// and, after a join that added the user to the project group, TDEI
-// refresh-token.
+// The page calls:
+//   - GET  workspaces/{id}/teams/{teamId}/invite?code=…  to load the invite
+//   - POST workspaces/{id}/teams/{teamId}/members  { campaignCode }  to join
+//   - TDEI refresh-token, after a join that added the user to the project group
 
 type Page = import('@playwright/test').Page;
 
@@ -21,7 +19,7 @@ const joinPath = `/join/${WORKSPACE_ID}?team=${TEAM_ID}&code=${CODE}`;
 const inviteUrl = `${TEST_API_BASE}workspaces/${WORKSPACE_ID}/teams/${TEAM_ID}/invite**`;
 const membersUrl = `${TEST_API_BASE}workspaces/${WORKSPACE_ID}/teams/${TEAM_ID}/members`;
 
-// A WorkspaceTeamInvite. An inactive campaign comes back as a 200 with
+// A sample invite. An expired campaign still comes back as a 200, just with
 // campaignActive false and no campaign details.
 function anInvite(overrides: { inProjectGroup?: boolean; onTeam?: boolean; active?: boolean; projectGroupName?: string | null } = {}) {
   const active = overrides.active ?? true;
@@ -146,7 +144,7 @@ test('joining posts the code and offers to open the workspace on desktop', async
   expect(contract.violations()).toEqual([]);
 });
 
-// The backend leaves projectGroupName null when TDEI can't name the group.
+// projectGroupName is null when TDEI can't give us the group's name.
 test('an unnamed project group is described without a name', async ({ page }) => {
   await seedAuthenticatedSession(page);
   await stubInvite(page, anInvite({ inProjectGroup: false, projectGroupName: null }));
@@ -159,15 +157,13 @@ test('an unnamed project group is described without a name', async ({ page }) =>
 
 // @test e2e: on a phone, success offers Open in AVIV ScoutRoute (iPhone: this site's /app-link/ page, like the portal's; Android: avivscr://; no team details, since the user has already joined), with Install and the browser as fallbacks
 // @test e2e: with AVIV sign-in on, Open in AVIV ScoutRoute signs the app in: the tap adds this session's refresh token (code) and SSO client (client) to the link, then takes the token back out of the page
-// (playwright.config.ts: env test, sign-in on, client tdei-workspaces, and
-// install.test install links.)
+// The AVIV settings for these tests are in playwright.config.ts.
 test.describe('on a phone', () => {
   const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   const openInAviv = (page: Page) => page.getByRole('link', { name: /open in aviv scoutroute/i });
   const signedIn = 'code=fake-refresh-token&client=tdei-workspaces';
 
-  // Follows the tap without leaving the page: a listener that runs after the
-  // button's own handler records where the tap went and stops the navigation.
+  // Clicks the button and returns the link it went to, without leaving the page.
   async function tapOpenInAviv(page: Page): Promise<string> {
     await page.evaluate(() => {
       document.addEventListener('click', (e) => {
@@ -326,10 +322,10 @@ test('a failed join can be retried', async ({ page }) => {
 test('Switch account signs out and keeps this page for the next sign-in', async ({ page }) => {
   await seedAuthenticatedSession(page);
   await stubInvite(page, anInvite());
-  // Abort the SSO logout navigation so the page (and its storage) stays put.
+  // Stop the logout redirect so we stay on the page.
   await page.route('**/tdei/sso-logout**', route => route.abort());
 
-  // Signing out navigates away, so capture the return route as it's written.
+  // Signing out leaves the page, so grab the saved return page as it's written.
   let storedPath: string | null = null;
   await page.exposeFunction('__captureReturnTo', (v: string) => {
     storedPath = JSON.parse(v).path;
@@ -362,7 +358,7 @@ test.describe('signed out', () => {
     code: CODE, instructions_url: null, description: 'Map the sidewalks near you', redirect_url: null
   };
 
-  // Records every Workspaces API call: signed out, the page must make none.
+  // Collects Workspaces API calls; signed out, there should be none.
   function recordWorkspacesCalls(page: Page) {
     const calls: string[] = [];
     page.on('request', (r) => {
@@ -397,7 +393,7 @@ test.describe('signed out', () => {
     await page.route(lookupUrl, route => route.fulfill({ json: campaign }));
     await page.route('**/tdei/sso-redirect**', route => route.abort());
 
-    // Signing in navigates away, so capture the return route as it's written.
+    // Signing in leaves the page, so grab the saved return page as it's written.
     let storedPath: string | null = null;
     await page.exposeFunction('__captureReturnTo', (v: string) => {
       storedPath = JSON.parse(v).path;

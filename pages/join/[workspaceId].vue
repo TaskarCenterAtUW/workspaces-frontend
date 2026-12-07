@@ -1,11 +1,11 @@
-// Workspace invite QR landing page: /join/{workspaceId}?team={teamId}&code={campaignCode}
-// Signed out, the page shows the campaign (TDEI's public lookup) with Sign in
-// and Create an account, instead of going straight to SSO: a brand-new user
-// signs up on the TDEI portal with the campaign code (referral registration: no
-// email verification, joins the project group), and the portal sends them
-// straight back here (returnTo) to sign in and join the team. Sign-in returns here with the query intact. Loading this
-// page never changes membership; only the Join Team click does (the "user
-// confirmation" requirement).
+// The page a team invite QR opens: /join/{workspaceId}?team={teamId}&code={campaignCode}
+//
+// If the user isn't signed in, we show the campaign with "Sign in" and
+// "Create an account" instead of jumping straight to the login page.
+// New users sign up on the TDEI portal with the campaign code, then come
+// straight back here to sign in and join.
+//
+// Opening this page never adds anyone to the team. Only clicking Join Team does.
 //
 // Test outline → generated in test/e2e/join.spec.ts
 // @test e2e: a link with a missing or malformed team or code shows "This invite link isn't valid" and makes no API calls
@@ -321,8 +321,8 @@ const invite = ref<TeamInvite | null>(null);
 const alreadyOnTeam = ref(false);
 const joining = ref(false);
 const joinError = ref('');
-// Signed out: the campaign from TDEI's public lookup; campaignGone when TDEI
-// calls the code invalid or expired.
+// Used when signed out: the campaign details from TDEI.
+// campaignGone is true when TDEI says the code is invalid or expired.
 const campaign = ref<TdeiReferralCodeDetails | null>(null);
 const campaignGone = ref(false);
 
@@ -375,8 +375,7 @@ async function load() {
     state.value = 'success';
   }
   else if (!invite.value.campaignActive && !invite.value.alreadyInProjectGroup) {
-    // Project-group members don't need the campaign: the backend skips TDEI
-    // for them, so their join still works.
+    // Project group members can still join without an active campaign.
     showProblem('expired');
   }
   else {
@@ -390,7 +389,7 @@ async function loadSignedOut() {
     campaignGone.value = campaign.value === null;
   }
   catch (e: unknown) {
-    // The banner still shows the code; sign-in and sign-up still work.
+    // Not fatal: we still show the code and the sign-in buttons.
     console.warn('Could not look up the campaign', e);
   }
 
@@ -427,8 +426,8 @@ async function join() {
   }
 
   if (!invite.value.alreadyInProjectGroup) {
-    // The backend drops its cached copy of the user's project groups; refresh
-    // the TDEI session too so this app sees the new membership.
+    // The user was just added to the project group. Refresh the login so
+    // this app knows about it too.
     try {
       await tdeiClient.refreshToken();
     }
@@ -440,12 +439,11 @@ async function join() {
   state.value = 'success';
 }
 
-// Signs AVIV in with this session, like the portal's hand-off: the tap points
-// the link at the sign-in link with the refresh token added. On iPhone that is
-// a full load of /app-link/, so Safari offers its Open banner. It is set on the
-// tap itself and removed straight after, so the token is current and doesn't
-// sit in the page, and the navigation is still the user's tap (iOS opens app
-// links only from a tap). With no sign-in link or session, the plain link opens.
+// When sign-in is on, adds the user's login to the link at the moment they tap,
+// so the AVIV app signs them in (like the portal does).
+// We add it on the tap, not before, so the token isn't left in the page.
+// It also has to stay a real tap, because iOS only opens apps from a tap.
+// If there's nothing to add, the link just opens the app.
 function openAviv(event: MouseEvent) {
   const link = avivLink.value;
   if (!link?.signInLink || tdeiAuth.refreshTokenExpired) {
@@ -454,7 +452,7 @@ function openAviv(event: MouseEvent) {
 
   const anchor = event.currentTarget as HTMLAnchorElement;
   anchor.href = avivSignInUrl(link.signInLink, tdeiAuth.refreshToken, import.meta.env.VITE_KEYCLOAK_CLIENT_ID);
-  // The navigation has its URL by now; take the token back out of the page.
+  // The browser has already used the link, so remove the token again.
   setTimeout(() => {
     anchor.href = link.openUrl;
   });

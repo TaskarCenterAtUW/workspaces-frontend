@@ -1,8 +1,7 @@
 import { test, expect } from './fixtures';
 
-// Generated from the @test outline in pages/app-link.vue (the AVIV ScoutRoute
-// hand-off page, like the TDEI portal's /app-link). Install links come from
-// playwright.config.ts.
+// Generated from the @test outline in pages/app-link.vue, the page that sends
+// users to the AVIV app. Install links come from playwright.config.ts.
 
 type Page = import('@playwright/test').Page;
 
@@ -14,7 +13,7 @@ const appLinkPath = '/app-link/?env=dev&code=tok%2Ben&client=tdei-workspaces';
 const card = (page: Page) => page.locator('.app-link-card');
 const openAndroid = (page: Page) => page.getByRole('link', { name: /open android app/i });
 
-// Records every call to the test API hosts: the page must make none.
+// Collects any API calls, so we can check the page makes none.
 function recordApiCalls(page: Page) {
   const calls: string[] = [];
   page.on('request', (r) => {
@@ -67,7 +66,7 @@ test('needs no sign-in, calls no API, and links back to Workspaces', async ({ pa
   expect(calls).toEqual([]);
 });
 
-// The iOS half of the hand-off: AVIV claims /app-link on this site.
+// The file that tells iOS the AVIV app can open /app-link.
 test('serves the iOS app-link file claiming /app-link for AVIV ScoutRoute', async ({ request }) => {
   const response = await request.get('/.well-known/apple-app-site-association');
 

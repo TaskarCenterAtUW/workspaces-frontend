@@ -885,9 +885,9 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
   }
 
   /**
-   * A project group's campaigns (TDEI referral codes), for linking one to a
-   * team. TDEI answers this only for the group's POCs. Unusable campaigns are
-   * kept, flagged, so the picker can show them disabled.
+   * The project group's campaigns, for picking one for a team.
+   * Only POCs can get this list. Expired ones are kept but marked,
+   * so the dropdown can show them greyed out.
    */
   async getProjectGroupCampaigns(projectGroupId: string, now: Date = new Date()): Promise<TdeiCampaign[]> {
     const params = new URLSearchParams({ page_no: '1', page_size: '100' });
@@ -908,9 +908,8 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
   }
 
   /**
-   * TDEI's public lookup of one campaign, for the invite banner shown before
-   * sign-in. Sent without a token. Null when TDEI says the code is invalid or
-   * expired (410, or 404).
+   * Looks up one campaign for the invite banner, before the user signs in,
+   * so no token is sent. Returns null if the code is invalid or expired.
    */
   async getReferralCodeDetails(code: string): Promise<TdeiReferralCodeDetails | null> {
     const response = await fetch(this.url(`referral-codes/${encodeURIComponent(code)}`), {

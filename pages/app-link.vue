@@ -1,12 +1,12 @@
 <!--
-AVIV ScoutRoute hand-off page, like the TDEI portal's /app-link page.
+Sends the user to the AVIV ScoutRoute app. Works like the TDEI portal's /app-link page.
 
-The invite page (/join) opens /app-link/?env=…&code=…&client=… on iPhone after
-a team join. AVIV claims /app-link here (public/.well-known/apple-app-site-
-association), so Safari shows an Open banner at the top; it opens the app with
-this link, and AVIV signs in with code (a refresh token) and client (its SSO
-client). On Android, Open Android App follows avivscr:// with the same values.
-The page needs no sign-in and calls no API.
+On iPhone, Safari shows an "Open" banner at the top of this page (the app is
+linked to it through public/.well-known/apple-app-site-association). Tapping it
+opens the app with this page's link, and the app signs in with code and client.
+On Android, the "Open Android App" button does the same.
+
+No login or API calls are needed here.
 
 Test outline -> generated in test/e2e/app-link.spec.ts
 @test e2e: on iPhone, the page says to tap Open in the banner at the top and offers Install iOS App, with no Android button

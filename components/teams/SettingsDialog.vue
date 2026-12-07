@@ -1,6 +1,5 @@
 <!--
-Create or edit a team: its name and, for a POC of the project group, the TDEI
-campaign its invite QR uses.
+Create or edit a team: its name and, for POCs, the campaign its invite QR uses.
 
 Test outline -> generated in test/e2e/settings-teams.spec.ts
 @test e2e: a POC lead creates a team with a campaign (POST with name, campaignId and campaignCode); expired campaigns are disabled
@@ -108,8 +107,8 @@ async function save() {
 
   try {
     if (props.team) {
-      // Send the campaign only when it changed: left out, the backend keeps
-      // it, so a lead who isn't a POC can still rename a linked team.
+      // Only send the campaign if it changed. That way a lead who isn't a POC
+      // can still rename a team that has a campaign.
       await workspacesClient.updateTeam(
         workspace.id,
         props.team.id,

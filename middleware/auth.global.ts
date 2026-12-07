@@ -51,7 +51,7 @@ export default defineNuxtRouteMiddleware(async (to, _from) => {
   }
 
   if (allowsSignedOut(to.path)) {
-    // The page shows its own signed-out view with Sign in and Sign up.
+    // This page has its own Sign in and Sign up buttons.
     return;
   }
 
