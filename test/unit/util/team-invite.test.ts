@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  avivHandoff,
-  buildScoutRouteLink,
+  avivAppLink,
   buildTeamInviteUrl,
   campaignOptionLabel,
   campaignPortalUrl,
@@ -113,59 +112,35 @@ describe('isIosDevice', () => {
   });
 });
 
-describe('avivHandoff', () => {
-  const invite = { workspaceId: 1726, teamId: 111, code: 'AB C&1' };
-  const config = {
-    joinLink: 'avivscr://join?workspace={workspaceId}&team={teamId}&code={code}&env=dev',
-    iosInstallUrl: 'https://testflight.example/aviv',
-    androidInstallUrl: 'https://firebase.example/aviv',
-    iosAppLinks: 'true'
-  };
+describe('avivAppLink', () => {
+  const config = { portalUrl: 'https://portal-dev.tdei.us', env: 'dev', androidInstallUrl: 'https://install.example/android' };
 
-  it('returns null on desktop', () => {
-    expect(avivHandoff(phones.mac, 0, config, invite)).toBeNull();
+  it('returns null on desktop, or when no app env is configured', () => {
+    expect(avivAppLink(phones.mac, 0, config)).toBeNull();
+    expect(avivAppLink(phones.iphone, 5, { ...config, env: '' })).toBeNull();
+    expect(avivAppLink(phones.android, 5, { ...config, env: undefined })).toBeNull();
   });
 
-  it('returns null on a phone with nothing to offer', () => {
-    expect(avivHandoff(phones.android, 5, {}, invite)).toBeNull();
-    expect(avivHandoff(phones.iphone, 5, { joinLink: config.joinLink, iosAppLinks: 'false' }, invite)).toBeNull();
-  });
-
-  it('on Android fills the invite into the open link and offers the Android install link', () => {
-    expect(avivHandoff(phones.android, 5, config, invite)).toEqual({
-      platform: 'android',
-      openUrl: 'avivscr://join?workspace=1726&team=111&code=AB%20C%261&env=dev',
-      banner: false,
-      installUrl: 'https://firebase.example/aviv'
+  it('on iPhone opens the portal /app-link page, with no install link', () => {
+    expect(avivAppLink(phones.iphone, 5, config)).toEqual({
+      openUrl: 'https://portal-dev.tdei.us/app-link/?env=dev',
+      installUrl: null
     });
+    expect(avivAppLink(phones.mac, 5, { ...config, portalUrl: 'https://portal-dev.tdei.us/some/path' })?.openUrl)
+      .toBe('https://portal-dev.tdei.us/app-link/?env=dev');
   });
 
-  it('on iPhone shows the banner only when iosAppLinks is "true", never the open link, and the iOS install link', () => {
-    expect(avivHandoff(phones.iphone, 5, config, invite)).toEqual({
-      platform: 'ios',
-      openUrl: null,
-      banner: true,
-      installUrl: 'https://testflight.example/aviv'
+  it('on iPhone returns null without a valid portal URL', () => {
+    expect(avivAppLink(phones.iphone, 5, { ...config, portalUrl: undefined })).toBeNull();
+    expect(avivAppLink(phones.iphone, 5, { ...config, portalUrl: 'not a url' })).toBeNull();
+  });
+
+  it('on Android opens avivscr:// and offers the install link when configured', () => {
+    expect(avivAppLink(phones.android, 5, config)).toEqual({
+      openUrl: 'avivscr://?env=dev',
+      installUrl: 'https://install.example/android'
     });
-    expect(avivHandoff(phones.iphone, 5, { ...config, iosAppLinks: '' }, invite)).toEqual({
-      platform: 'ios',
-      openUrl: null,
-      banner: false,
-      installUrl: 'https://testflight.example/aviv'
-    });
-  });
-});
-
-describe('buildScoutRouteLink', () => {
-  it('fills {workspaceId} into the configured template', () => {
-    expect(buildScoutRouteLink('scoutroute://workspace/{workspaceId}?from=invite', 123))
-      .toBe('scoutroute://workspace/123?from=invite');
-  });
-
-  it('returns null when no template is configured', () => {
-    expect(buildScoutRouteLink(undefined, 1)).toBeNull();
-    expect(buildScoutRouteLink('', 1)).toBeNull();
-    expect(buildScoutRouteLink('   ', 1)).toBeNull();
+    expect(avivAppLink(phones.android, 5, { ...config, androidInstallUrl: ' ' })?.installUrl).toBeNull();
   });
 });
 

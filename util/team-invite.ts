@@ -60,18 +60,6 @@ export function isMobileDevice(userAgent: string, maxTouchPoints: number = 0): b
   return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
 }
 
-// The AVIV ScoutRoute deep link, e.g. "scoutroute://workspace/{workspaceId}".
-// The format is still to be agreed with the app team, so it comes from config;
-// empty means "not configured" and the page offers the browser instead.
-// @test unit: buildScoutRouteLink fills {workspaceId} into the configured template, and returns null when no template is configured
-export function buildScoutRouteLink(template: string | undefined, workspaceId: number): string | null {
-  if (!template?.trim()) {
-    return null;
-  }
-
-  return template.trim().replaceAll('{workspaceId}', encodeURIComponent(String(workspaceId)));
-}
-
 // @test unit: isIosDevice is true for iPhone/iPad/iPod and iPadOS (Macintosh with touch), and false for Android and desktop
 export function isIosDevice(userAgent: string, maxTouchPoints: number = 0): boolean {
   if (/iPhone|iPad|iPod/i.test(userAgent)) {
@@ -81,58 +69,51 @@ export function isIosDevice(userAgent: string, maxTouchPoints: number = 0): bool
   return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
 }
 
-// How the /join page hands a phone over to the AVIV ScoutRoute app, like the
-// TDEI portal's /app-link page. On iPhone, iOS itself shows an "Open" banner
-// on /join once the app handles this domain's /join links (iosAppLinks; see
-// docs/aviv-app-links.md); on Android the page links to the app's scheme.
-// Both offer the install link.
-export interface AvivConfig {
-  // Android open link, e.g. "avivscr://join?workspace={workspaceId}&team={teamId}&code={code}&env=dev".
-  joinLink?: string;
-  iosInstallUrl?: string;
+// After joining, a phone opens AVIV ScoutRoute the way the TDEI portal does
+// after a referral sign-up:
+// - iPhone: the portal's /app-link/?env=… page. AVIV claims that path on the
+//   portal's domain (the portal's apple-app-site-association), so iOS opens
+//   the app straight away; without the app, that page offers the install link.
+// - Android: the app's own avivscr://?env=… link, plus the install link.
+// The link carries no team details: the user has already joined, so the app
+// only has to open. env is the portal's REACT_APP_ENV (e.g. dev); without it
+// the page offers the browser only.
+export interface AvivAppConfig {
+  portalUrl?: string;
+  env?: string;
   androidInstallUrl?: string;
-  // "true" once the AVIV iOS app handles this site's /join links.
-  iosAppLinks?: string;
 }
 
-export interface AvivHandoff {
-  platform: 'ios' | 'android';
-  // Android only: the app link with this invite filled in.
-  openUrl: string | null;
-  // iPhone only: iOS shows its "Open" banner at the top of the page.
-  banner: boolean;
+export interface AvivAppLink {
+  openUrl: string;
+  // Android only; on iPhone the portal's page offers the install link.
   installUrl: string | null;
 }
 
-// @test unit: avivHandoff returns null on desktop, and null on a phone with nothing to offer
-// @test unit: avivHandoff on Android fills {workspaceId}, {teamId} and {code} (URL-encoded) into the open link and offers the Android install link
-// @test unit: avivHandoff on iPhone never offers the Android open link, shows the banner only when iosAppLinks is "true", and offers the iOS install link
-export function avivHandoff(
-  userAgent: string,
-  maxTouchPoints: number,
-  config: AvivConfig,
-  invite: TeamInviteParams
-): AvivHandoff | null {
-  if (!isMobileDevice(userAgent, maxTouchPoints)) {
+// @test unit: avivAppLink returns null on desktop, or when no app env is configured
+// @test unit: avivAppLink on iPhone opens the portal's /app-link/?env=… page, with no install link, and returns null without a valid portal URL
+// @test unit: avivAppLink on Android opens avivscr://?env=… and offers the Android install link when configured
+export function avivAppLink(userAgent: string, maxTouchPoints: number, config: AvivAppConfig): AvivAppLink | null {
+  const env = config.env?.trim();
+  if (!env || !isMobileDevice(userAgent, maxTouchPoints)) {
     return null;
   }
 
-  const ios = isIosDevice(userAgent, maxTouchPoints);
-  const installUrl = (ios ? config.iosInstallUrl : config.androidInstallUrl)?.trim() || null;
-  const banner = ios && config.iosAppLinks?.trim().toLowerCase() === 'true';
-  const template = config.joinLink?.trim();
-  const openUrl = !ios && template
-    ? template
-        .replaceAll('{workspaceId}', encodeURIComponent(String(invite.workspaceId)))
-        .replaceAll('{teamId}', encodeURIComponent(String(invite.teamId)))
-        .replaceAll('{code}', encodeURIComponent(invite.code))
-    : null;
-
-  if (!openUrl && !installUrl && !banner) {
-    return null;
+  if (isIosDevice(userAgent, maxTouchPoints)) {
+    try {
+      const url = new URL('/app-link/', config.portalUrl);
+      url.searchParams.set('env', env);
+      return { openUrl: url.toString(), installUrl: null };
+    }
+    catch {
+      return null;
+    }
   }
 
-  return { platform: ios ? 'ios' : 'android', openUrl, banner, installUrl };
+  return {
+    openUrl: `avivscr://?${new URLSearchParams({ env })}`,
+    installUrl: config.androidInstallUrl?.trim() || null
+  };
 }
 
 export type InviteProblem = 'invalid' | 'expired' | 'not-found' | 'unavailable';
