@@ -265,6 +265,21 @@ describe('SettingsPanelApps', () => {
         ['example', EXAMPLE_URL, '_blank']
       ]);
     });
+
+    // text() trims, so this reads textContent: a space inside a link is drawn
+    // as part of it, underlined ("example .").
+    it.each([
+      ['JSON', 'Paste the JSON content directly or drag and drop a JSON file. See the JSON Schema for the required format and an example.'],
+      ['URL', 'Enter the address of a quest definition JSON document. See the JSON Schema for the required format and an example.']
+    ] as const)('read as a sentence under the %s field, with no space inside either link', async (questType, help) => {
+      serveApi({ type: questType, definition: VALID_DEFINITION, url: 'https://example.com/quests.json' });
+      const wrapper = await mountPanel();
+
+      const links = wrapper.findAll('a').map(link => link.element);
+
+      expect(links.map(link => link.textContent)).toEqual(['JSON Schema', 'example']);
+      expect(links[0]!.parentElement!.textContent!.trim()).toBe(help);
+    });
   });
 
   describe('Publish switch', () => {

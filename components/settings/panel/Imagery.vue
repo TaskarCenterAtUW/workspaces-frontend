@@ -44,16 +44,12 @@
           <a
             :href="imagerySchemaUrl"
             target="_blank"
-          >
-            JSON Schema
-          </a>
+          >JSON Schema</a>
           for the required format and an
           <a
             :href="imageryExampleUrl"
             target="_blank"
-          >
-            example
-          </a>.
+          >example</a>.
         </div>
         <div
           v-if="imageryError"

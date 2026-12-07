@@ -2,6 +2,7 @@
   Test outline → generated in test/unit/components/SettingsPanelApps.test.ts and test/e2e/settings.spec.ts
   @test unit: on load, shows the saved long-form quest settings: type JSON selects "Define quests in Workspaces" with the definition in "JSON Quest Definition", type URL selects "Load quest definitions from an external URL" with the URL in "Quest Definition URL", type NONE selects neither and shows no field; "Override" is selected when overrideConflicts is true, otherwise "Resolve"
   @test unit: under either quest field, the "JSON Schema" and "example" links open VITE_LONG_FORM_QUEST_SCHEMA and VITE_LONG_FORM_QUEST_EXAMPLE_URL in a new tab
+  @test unit: the help under "JSON Quest Definition" reads "Paste the JSON content directly or drag and drop a JSON file. See the JSON Schema for the required format and an example." and under "Quest Definition URL" "Enter the address of a quest definition JSON document. See the JSON Schema for the required format and an example.", with no space inside either link (it would be underlined with the link)
   @test unit: the "Publish this workspace for external apps" switch is on when externalAppAccess is 1 (Public) or 2 (Project Group Only) and off when it is 0; Save sends the stored value if the switch was left alone, 1 after turning it on, 0 after turning it off
   @test unit: a non-lead (validator or contributor) sees "Only workspace owners can change external app settings." and the switch, every radio, the quest field and Save are disabled; a lead (project-group POCs included) sees no notice
   @test unit: for a lead, while the switch is off the Resolve/Override radios, the quest-type radios and the quest field are disabled but Save is enabled; turning the switch on enables them
@@ -183,16 +184,12 @@
           <a
             :href="longFormQuestSchemaUrl"
             target="_blank"
-          >
-            JSON Schema
-          </a>
+          >JSON Schema</a>
           for the required format and an
           <a
             :href="longFormQuestExampleUrl"
             target="_blank"
-          >
-            example
-          </a>.
+          >example</a>.
         </div>
       </template>
 
@@ -211,21 +208,17 @@
           id="imagery-help"
           class="form-text"
         >
-          Enter the address of a quest definition JSON document
+          Enter the address of a quest definition JSON document.
           See the
           <a
             :href="longFormQuestSchemaUrl"
             target="_blank"
-          >
-            JSON Schema
-          </a>
+          >JSON Schema</a>
           for the required format and an
           <a
             :href="longFormQuestExampleUrl"
             target="_blank"
-          >
-            example
-          </a>.
+          >example</a>.
         </div>
       </template>
 
