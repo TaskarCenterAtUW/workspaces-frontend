@@ -69,51 +69,120 @@ export function isIosDevice(userAgent: string, maxTouchPoints: number = 0): bool
   return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
 }
 
-// After joining, a phone opens AVIV ScoutRoute the way the TDEI portal does
-// after a referral sign-up:
-// - iPhone: the portal's /app-link/?env=… page. AVIV claims that path on the
-//   portal's domain (the portal's apple-app-site-association), so iOS opens
-//   the app straight away; without the app, that page offers the install link.
-// - Android: the app's own avivscr://?env=… link, plus the install link.
-// The link carries no team details: the user has already joined, so the app
-// only has to open. env is the portal's REACT_APP_ENV (e.g. dev); without it
-// the page offers the browser only.
+// After joining, a phone opens AVIV ScoutRoute from this site, the way the TDEI
+// portal does after a referral sign-up, with the same links:
+// - iPhone: this site's /app-link/ page (pages/app-link.vue). AVIV claims that
+//   path here (public/.well-known/apple-app-site-association), so Safari shows
+//   an Open banner that opens the app with the page's link.
+// - Android: the app's avivscr://?env=… link.
+// The link carries no team details: the user has already joined.
+//
+// With signIn ("true"), the tap also adds this session's refresh token (code)
+// and SSO client (client), and AVIV signs in with them. Turn it on only with
+// an AVIV that reads client (TDEI refreshes a Workspaces token only with its
+// own client id) and, on iOS, lists this site's domain for app links. Until
+// then iOS opens AVIV with its own goinfogame:// link (iosLink), unsigned.
+export const AVIV_APP_LINK_PATH = '/app-link/';
+export const AVIV_ANDROID_SCHEME = 'avivscr://';
+
 export interface AvivAppConfig {
-  portalUrl?: string;
+  // The AVIV environment: dev, stage or prod (the portal's REACT_APP_ENV).
   env?: string;
+  signIn?: string;
+  iosLink?: string;
+  iosInstallUrl?: string;
   androidInstallUrl?: string;
 }
 
 export interface AvivAppLink {
+  platform: 'ios' | 'android';
+  // Opens the app without signing in; also the fallback with no usable session.
   openUrl: string;
-  // Android only; on iPhone the portal's page offers the install link.
+  // With signIn: the link the tap adds the session to (avivSignInUrl).
+  signInLink: string | null;
   installUrl: string | null;
 }
 
-// @test unit: avivAppLink returns null on desktop, or when no app env is configured
-// @test unit: avivAppLink on iPhone opens the portal's /app-link/?env=… page, with no install link, and returns null without a valid portal URL
-// @test unit: avivAppLink on Android opens avivscr://?env=… and offers the Android install link when configured
+// @test unit: avivAppLink returns null on desktop, on Android without an env, and on iPhone with neither sign-in nor an iOS link
+// @test unit: avivAppLink with signIn uses /app-link/?env=… on iPhone and avivscr://?env=… on Android, as both the open and sign-in link
+// @test unit: avivAppLink without signIn opens the iOS link on iPhone and avivscr://?env=… on Android, with no sign-in link
+// @test unit: avivAppLink offers each platform's install URL, and leaves out a blank one
 export function avivAppLink(userAgent: string, maxTouchPoints: number, config: AvivAppConfig): AvivAppLink | null {
-  const env = config.env?.trim();
-  if (!env || !isMobileDevice(userAgent, maxTouchPoints)) {
+  if (!isMobileDevice(userAgent, maxTouchPoints)) {
     return null;
   }
 
+  const env = config.env?.trim() ?? '';
+  const signIn = !!env && config.signIn?.trim().toLowerCase() === 'true';
+  const envQuery = new URLSearchParams({ env }).toString();
+
   if (isIosDevice(userAgent, maxTouchPoints)) {
-    try {
-      const url = new URL('/app-link/', config.portalUrl);
-      url.searchParams.set('env', env);
-      return { openUrl: url.toString(), installUrl: null };
-    }
-    catch {
+    const appLinkPage = `${AVIV_APP_LINK_PATH}?${envQuery}`;
+    const openUrl = signIn ? appLinkPage : config.iosLink?.trim();
+    if (!openUrl) {
       return null;
+    }
+
+    return {
+      platform: 'ios',
+      openUrl,
+      signInLink: signIn ? appLinkPage : null,
+      installUrl: config.iosInstallUrl?.trim() || null
+    };
+  }
+
+  if (!env) {
+    return null;
+  }
+
+  const androidLink = `${AVIV_ANDROID_SCHEME}?${envQuery}`;
+  return {
+    platform: 'android',
+    openUrl: androidLink,
+    signInLink: signIn ? androidLink : null,
+    installUrl: config.androidInstallUrl?.trim() || null
+  };
+}
+
+// The sign-in link with the session added: code (the refresh token) and, when
+// set, client (the SSO client that issued it). Keeps the link's own query.
+// @test unit: avivSignInUrl adds code and client to the link's query, URL-encoded, for page and app-scheme links
+// @test unit: avivSignInUrl leaves out client when no client id is set
+export function avivSignInUrl(signInLink: string, refreshToken: string, clientId?: string): string {
+  const query = new URLSearchParams({ code: refreshToken });
+  if (clientId?.trim()) {
+    query.set('client', clientId.trim());
+  }
+
+  const [base, hash] = signInLink.split('#', 2);
+  const separator = !base!.includes('?') ? '?' : (/[?&]$/.test(base!) ? '' : '&');
+  return `${base}${separator}${query}${hash === undefined ? '' : `#${hash}`}`;
+}
+
+// The /app-link page's Android button: avivscr:// with the page's env, code and
+// client, as the portal's /app-link page builds it.
+// @test unit: avivAndroidLink carries env, code and client into avivscr://, leaving out missing or repeated values
+export function avivAndroidLink(query: Record<string, unknown>): string {
+  const params = new URLSearchParams();
+  for (const key of ['env', 'code', 'client']) {
+    const value = query[key];
+    if (typeof value === 'string' && value.trim()) {
+      params.set(key, value.trim());
     }
   }
 
-  return {
-    openUrl: `avivscr://?${new URLSearchParams({ env })}`,
-    installUrl: config.androidInstallUrl?.trim() || null
-  };
+  return `${AVIV_ANDROID_SCHEME}?${params}`;
+}
+
+// The /app-link page's address carries a sign-in token (code); error reports
+// must not. Other URLs are left alone (on /join, code is the campaign code).
+// @test unit: redactAppLinkCode hides code on /app-link URLs (absolute or relative) and leaves other URLs and parameters alone
+export function redactAppLinkCode(url: string): string {
+  if (!/\/app-link(?:\/|\?|$)/.test(url)) {
+    return url;
+  }
+
+  return url.replace(/([?&]code=)[^&#]*/g, '$1[redacted]');
 }
 
 export type InviteProblem = 'invalid' | 'expired' | 'not-found' | 'unavailable';

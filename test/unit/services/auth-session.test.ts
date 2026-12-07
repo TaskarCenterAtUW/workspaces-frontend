@@ -21,3 +21,12 @@ describe('allowsSignedOut', () => {
     expect(isAnonymousRoute('/join/1726')).toBe(false);
   });
 });
+
+describe('isAnonymousRoute', () => {
+  // @test unit: isAnonymousRoute is true for the AVIV hand-off page /app-link, with or without a trailing slash
+  it('needs no session for the AVIV hand-off page', () => {
+    expect(isAnonymousRoute('/app-link')).toBe(true);
+    expect(isAnonymousRoute('/app-link/')).toBe(true);
+    expect(isAnonymousRoute('/app-link/x')).toBe(false);
+  });
+});

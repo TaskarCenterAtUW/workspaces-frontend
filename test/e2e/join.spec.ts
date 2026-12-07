@@ -157,12 +157,28 @@ test('an unnamed project group is described without a name', async ({ page }) =>
   await expect(card(page).getByText('Project group', { exact: true })).toHaveCount(0);
 });
 
-// @test e2e: on a phone, success offers Open in AVIV ScoutRoute (no team details in the link: the user has already joined) with the browser as a fallback: on iPhone the portal's /app-link page, which iOS opens in the app; on Android avivscr:// plus Install
-// (playwright.config.ts sets VITE_AVIV_APP_ENV=test, the portal https://portal.test
-// and an install.test Android install link.)
+// @test e2e: on a phone, success offers Open in AVIV ScoutRoute (iPhone: this site's /app-link/ page, like the portal's; Android: avivscr://; no team details, since the user has already joined), with Install and the browser as fallbacks
+// @test e2e: with AVIV sign-in on, Open in AVIV ScoutRoute signs the app in: the tap adds this session's refresh token (code) and SSO client (client) to the link, then takes the token back out of the page
+// (playwright.config.ts: env test, sign-in on, client tdei-workspaces, and
+// install.test install links.)
 test.describe('on a phone', () => {
   const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   const openInAviv = (page: Page) => page.getByRole('link', { name: /open in aviv scoutroute/i });
+  const signedIn = 'code=fake-refresh-token&client=tdei-workspaces';
+
+  // Follows the tap without leaving the page: a listener that runs after the
+  // button's own handler records where the tap went and stops the navigation.
+  async function tapOpenInAviv(page: Page): Promise<string> {
+    await page.evaluate(() => {
+      document.addEventListener('click', (e) => {
+        const a = (e.target as Element).closest('a');
+        (window as unknown as { __tapped: string }).__tapped = a?.href ?? '';
+        e.preventDefault();
+      }, { once: true });
+    });
+    await openInAviv(page).click();
+    return page.evaluate(() => (window as unknown as { __tapped: string }).__tapped);
+  }
 
   async function joinOnPhone(page: Page) {
     await seedAuthenticatedSession(page);
@@ -177,26 +193,42 @@ test.describe('on a phone', () => {
   test.describe('iPhone', () => {
     test.use({ ...phone, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
 
-    test('success opens AVIV through the portal app link, with a browser fallback', async ({ page }) => {
+    test('success opens this site\'s /app-link/ page, with Install and a browser fallback', async ({ page }) => {
       await joinOnPhone(page);
 
-      await expect(openInAviv(page)).toHaveAttribute('href', 'https://portal.test/app-link/?env=test');
-      await expect(page.getByRole('link', { name: /install aviv/i })).toHaveCount(0);
+      await expect(openInAviv(page)).toHaveAttribute('href', '/app-link/?env=test');
+      await expect(page.getByRole('link', { name: /install aviv scoutroute/i }))
+        .toHaveAttribute('href', 'https://install.test/ios');
       await expect(page.getByRole('link', { name: /open in browser instead/i }))
         .toHaveAttribute('href', `/dashboard?workspace=${WORKSPACE_ID}`);
+    });
+
+    test('tapping Open signs AVIV in through /app-link/, then takes the token back out of the page', async ({ page, baseURL }) => {
+      await joinOnPhone(page);
+
+      expect(await tapOpenInAviv(page)).toBe(`${baseURL}/app-link/?env=test&${signedIn}`);
+      await expect(openInAviv(page)).toHaveAttribute('href', '/app-link/?env=test');
+      expect(await page.content()).not.toContain('fake-refresh-token');
     });
   });
 
   test.describe('Android', () => {
     test.use({ ...phone, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36' });
 
-    test('success opens AVIV through avivscr://, with Install and a browser fallback', async ({ page }) => {
+    test('success opens AVIV with avivscr://, with Install and a browser fallback', async ({ page }) => {
       await joinOnPhone(page);
 
       await expect(openInAviv(page)).toHaveAttribute('href', 'avivscr://?env=test');
       await expect(page.getByRole('link', { name: /install aviv scoutroute/i }))
         .toHaveAttribute('href', 'https://install.test/android');
       await expect(page.getByRole('link', { name: /open in browser instead/i })).toBeVisible();
+    });
+
+    test('tapping Open signs AVIV in straight through avivscr://', async ({ page }) => {
+      await joinOnPhone(page);
+
+      expect(await tapOpenInAviv(page)).toBe(`avivscr://?env=test&${signedIn}`);
+      await expect(openInAviv(page)).toHaveAttribute('href', 'avivscr://?env=test');
     });
   });
 });
