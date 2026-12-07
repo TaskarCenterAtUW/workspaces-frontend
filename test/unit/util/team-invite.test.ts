@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   avivAppLink,
+  avivSignInUrl,
   buildTeamInviteUrl,
   campaignOptionLabel,
   campaignPortalUrl,
@@ -115,29 +116,61 @@ describe('isIosDevice', () => {
 describe('avivAppLink', () => {
   const config = {
     iosLink: 'goinfogame://',
+    iosSignInLink: 'https://portal.example/app-link/?env=dev',
     iosInstallUrl: 'https://apps.example/ios',
     androidLink: 'avivscr://?env=dev',
+    androidSignInLink: 'avivscr://?env=dev',
     androidInstallUrl: 'https://install.example/android'
   };
 
   it('returns null on desktop, or when the platform has no app link', () => {
     expect(avivAppLink(phones.mac, 0, config)).toBeNull();
-    expect(avivAppLink(phones.iphone, 5, { ...config, iosLink: ' ' })).toBeNull();
-    expect(avivAppLink(phones.android, 5, { ...config, androidLink: undefined })).toBeNull();
+    expect(avivAppLink(phones.iphone, 5, { ...config, iosLink: ' ', iosSignInLink: '' })).toBeNull();
+    expect(avivAppLink(phones.android, 5, { ...config, androidLink: undefined, androidSignInLink: undefined })).toBeNull();
   });
 
-  it('uses the iOS link on iPhone and iPadOS, and the Android link on Android', () => {
-    const ios = { openUrl: 'goinfogame://', installUrl: 'https://apps.example/ios' };
+  it('uses the iOS links on iPhone and iPadOS, and the Android links on Android', () => {
+    const ios = {
+      openUrl: 'goinfogame://',
+      signInLink: 'https://portal.example/app-link/?env=dev',
+      installUrl: 'https://apps.example/ios'
+    };
     expect(avivAppLink(phones.iphone, 5, config)).toEqual(ios);
     expect(avivAppLink(phones.mac, 5, config)).toEqual(ios);
     expect(avivAppLink(phones.android, 5, config)).toEqual({
       openUrl: 'avivscr://?env=dev',
+      signInLink: 'avivscr://?env=dev',
       installUrl: 'https://install.example/android'
     });
   });
 
-  it('leaves out a blank install URL', () => {
-    expect(avivAppLink(phones.iphone, 5, { ...config, iosInstallUrl: '' })?.installUrl).toBeNull();
+  it('leaves out a blank install URL or sign-in link', () => {
+    const link = avivAppLink(phones.iphone, 5, { ...config, iosInstallUrl: '', iosSignInLink: ' ' });
+    expect(link?.installUrl).toBeNull();
+    expect(link?.signInLink).toBeNull();
+  });
+
+  it('opens with the sign-in link when there is no plain link', () => {
+    expect(avivAppLink(phones.iphone, 5, { ...config, iosLink: '' })?.openUrl)
+      .toBe('https://portal.example/app-link/?env=dev');
+  });
+});
+
+describe('avivSignInUrl', () => {
+  it('adds code and client to the link query, URL-encoded', () => {
+    expect(avivSignInUrl('https://portal.example/app-link/?env=dev', 'a.b+c/=', 'tdei-workspaces'))
+      .toBe('https://portal.example/app-link/?env=dev&code=a.b%2Bc%2F%3D&client=tdei-workspaces');
+    expect(avivSignInUrl('avivscr://?env=dev', 'tok', 'tdei-workspaces'))
+      .toBe('avivscr://?env=dev&code=tok&client=tdei-workspaces');
+    expect(avivSignInUrl('goinfogame://signin', 'tok', 'c')).toBe('goinfogame://signin?code=tok&client=c');
+    expect(avivSignInUrl('avivscr://?', 'tok', 'c')).toBe('avivscr://?code=tok&client=c');
+    expect(avivSignInUrl('https://p.example/app-link/?env=dev#x', 'tok', 'c'))
+      .toBe('https://p.example/app-link/?env=dev&code=tok&client=c#x');
+  });
+
+  it('leaves out client when no client id is set', () => {
+    expect(avivSignInUrl('avivscr://?env=dev', 'tok')).toBe('avivscr://?env=dev&code=tok');
+    expect(avivSignInUrl('avivscr://?env=dev', 'tok', ' ')).toBe('avivscr://?env=dev&code=tok');
   });
 });
 

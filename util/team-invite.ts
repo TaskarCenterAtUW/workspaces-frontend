@@ -69,42 +69,70 @@ export function isIosDevice(userAgent: string, maxTouchPoints: number = 0): bool
   return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
 }
 
-// After joining, a phone opens AVIV ScoutRoute straight from this page, with
-// no stop at the TDEI portal: each platform's own app link from config (iOS:
-// goinfogame://, the scheme the app registers; Android: avivscr://?env=…).
-// The link carries no team details: the user has already joined, so the app
-// only has to open. The install link sits beside it, because a phone without
-// the app can't follow the link.
+// After joining, a phone opens AVIV ScoutRoute straight from this page: each
+// platform's own app link from config (iOS: goinfogame://, the scheme the app
+// registers; Android: avivscr://?env=…). The link carries no team details: the
+// user has already joined, so the app only has to open. The install link sits
+// beside it, because a phone without the app can't follow the link.
+//
+// With a sign-in link configured, the app is also signed in, as the TDEI portal
+// does after a referral sign-up: the tap adds this session's refresh token
+// (code) and its SSO client (client) to that link, and AVIV refreshes the token
+// with that client id. Configure it only once AVIV reads client; an older AVIV
+// refreshes with the default client, which rejects a Workspaces token.
+// iOS: the portal's /app-link/?env=…, the one link AVIV signs in from (iOS
+// opens it straight in the app); Android: avivscr://?env=….
 export interface AvivAppConfig {
   iosLink?: string;
+  iosSignInLink?: string;
   iosInstallUrl?: string;
   androidLink?: string;
+  androidSignInLink?: string;
   androidInstallUrl?: string;
 }
 
 export interface AvivAppLink {
+  // Opens the app without signing in; also the fallback with no usable session.
   openUrl: string;
+  signInLink: string | null;
   installUrl: string | null;
 }
 
 // @test unit: avivAppLink returns null on desktop, or when the phone's platform has no app link configured
-// @test unit: avivAppLink on iPhone (and iPadOS) uses the iOS link and install URL; on Android the Android ones
-// @test unit: avivAppLink leaves out a blank install URL
+// @test unit: avivAppLink on iPhone (and iPadOS) uses the iOS links and install URL; on Android the Android ones
+// @test unit: avivAppLink leaves out a blank install URL or sign-in link, and opens with the sign-in link when there is no plain link
 export function avivAppLink(userAgent: string, maxTouchPoints: number, config: AvivAppConfig): AvivAppLink | null {
   if (!isMobileDevice(userAgent, maxTouchPoints)) {
     return null;
   }
 
   const ios = isIosDevice(userAgent, maxTouchPoints);
-  const openUrl = (ios ? config.iosLink : config.androidLink)?.trim();
+  const signInLink = (ios ? config.iosSignInLink : config.androidSignInLink)?.trim() || null;
+  const openUrl = (ios ? config.iosLink : config.androidLink)?.trim() || signInLink;
   if (!openUrl) {
     return null;
   }
 
   return {
     openUrl,
+    signInLink,
     installUrl: (ios ? config.iosInstallUrl : config.androidInstallUrl)?.trim() || null
   };
+}
+
+// The sign-in link with the session added: code (the refresh token) and, when
+// set, client (the SSO client that issued it). Keeps the link's own query.
+// @test unit: avivSignInUrl adds code and client to the link's query, URL-encoded, for https and app-scheme links
+// @test unit: avivSignInUrl leaves out client when no client id is set
+export function avivSignInUrl(signInLink: string, refreshToken: string, clientId?: string): string {
+  const query = new URLSearchParams({ code: refreshToken });
+  if (clientId?.trim()) {
+    query.set('client', clientId.trim());
+  }
+
+  const [base, hash] = signInLink.split('#', 2);
+  const separator = !base!.includes('?') ? '?' : (/[?&]$/.test(base!) ? '' : '&');
+  return `${base}${separator}${query}${hash === undefined ? '' : `#${hash}`}`;
 }
 
 export type InviteProblem = 'invalid' | 'expired' | 'not-found' | 'unavailable';

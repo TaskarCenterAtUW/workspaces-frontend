@@ -158,10 +158,26 @@ test('an unnamed project group is described without a name', async ({ page }) =>
 });
 
 // @test e2e: on a phone, success offers Open in AVIV ScoutRoute, which opens the app straight from this page (iPhone: goinfogame://, Android: avivscr://; no team details, since the user has already joined), with Install and the browser as fallbacks
-// (App links and install.test install links come from playwright.config.ts.)
+// @test e2e: on a phone with a sign-in link configured, Open in AVIV ScoutRoute signs the app in: the tap adds this session's refresh token (code) and SSO client (client) to the sign-in link; the page never shows the token
+// (App links and install.test install links come from playwright.config.ts: an
+// iOS sign-in link and client tdei-workspaces; Android has no sign-in link.)
 test.describe('on a phone', () => {
   const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   const openInAviv = (page: Page) => page.getByRole('link', { name: /open in aviv scoutroute/i });
+
+  // Follows the tap without leaving the page: a listener that runs after the
+  // button's own handler records where the tap went and stops the navigation.
+  async function tapOpenInAviv(page: Page): Promise<string> {
+    await page.evaluate(() => {
+      document.addEventListener('click', (e) => {
+        const a = (e.target as Element).closest('a');
+        (window as unknown as { __tapped: string }).__tapped = a?.href ?? '';
+        e.preventDefault();
+      }, { once: true });
+    });
+    await openInAviv(page).click();
+    return page.evaluate(() => (window as unknown as { __tapped: string }).__tapped);
+  }
 
   async function joinOnPhone(page: Page) {
     await seedAuthenticatedSession(page);
@@ -182,8 +198,17 @@ test.describe('on a phone', () => {
       await expect(openInAviv(page)).toHaveAttribute('href', 'goinfogame://');
       await expect(page.getByRole('link', { name: /install aviv scoutroute/i }))
         .toHaveAttribute('href', 'https://install.test/ios');
+      await expect(page.locator('body')).not.toContainText('fake-refresh-token');
       await expect(page.getByRole('link', { name: /open in browser instead/i }))
         .toHaveAttribute('href', `/dashboard?workspace=${WORKSPACE_ID}`);
+    });
+
+    test('tapping Open signs AVIV in with this session, then takes the token back out of the page', async ({ page }) => {
+      await joinOnPhone(page);
+
+      expect(await tapOpenInAviv(page))
+        .toBe('https://portal.test/app-link/?env=test&code=fake-refresh-token&client=tdei-workspaces');
+      await expect(openInAviv(page)).toHaveAttribute('href', 'goinfogame://');
     });
   });
 
@@ -197,6 +222,12 @@ test.describe('on a phone', () => {
       await expect(page.getByRole('link', { name: /install aviv scoutroute/i }))
         .toHaveAttribute('href', 'https://install.test/android');
       await expect(page.getByRole('link', { name: /open in browser instead/i })).toBeVisible();
+    });
+
+    test('without a sign-in link, tapping Open only opens the app', async ({ page }) => {
+      await joinOnPhone(page);
+
+      expect(await tapOpenInAviv(page)).toBe('avivscr://?env=test');
     });
   });
 });
