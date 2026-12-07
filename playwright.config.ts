@@ -20,11 +20,8 @@ const E2E_ENV = {
   VITE_IMAGERY_EXAMPLE_URL: 'http://api.test/imagery-example',
   VITE_LONG_FORM_QUEST_SCHEMA: 'http://api.test/quest-schema.json',
   VITE_LONG_FORM_QUEST_EXAMPLE_URL: 'http://api.test/quest-example',
-  VITE_SCOUTROUTE_WORKSPACE_LINK: 'scoutroute://workspace/{workspaceId}',
-  VITE_AVIV_JOIN_LINK: 'avivscr://join?workspace={workspaceId}&team={teamId}&code={code}&env=test',
-  VITE_AVIV_IOS_INSTALL_URL: 'https://install.test/ios',
-  VITE_AVIV_ANDROID_INSTALL_URL: 'https://install.test/android',
-  VITE_AVIV_IOS_APP_LINKS: 'true'
+  VITE_AVIV_APP_ENV: 'test',
+  VITE_AVIV_ANDROID_INSTALL_URL: 'https://install.test/android'
 };
 
 // Serve a production build (pre-compiled routes) for coverage and CI runs so the

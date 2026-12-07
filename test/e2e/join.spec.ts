@@ -157,27 +157,47 @@ test('an unnamed project group is described without a name', async ({ page }) =>
   await expect(card(page).getByText('Project group', { exact: true })).toHaveCount(0);
 });
 
-// @test e2e: on a phone, success offers Open in AVIV ScoutRoute when a deep link is configured, with the browser as a fallback
+// @test e2e: on a phone, success offers Open in AVIV ScoutRoute (no team details in the link: the user has already joined) with the browser as a fallback: on iPhone the portal's /app-link page, which iOS opens in the app; on Android avivscr:// plus Install
+// (playwright.config.ts sets VITE_AVIV_APP_ENV=test, the portal https://portal.test
+// and an install.test Android install link.)
 test.describe('on a phone', () => {
-  test.use({
-    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1',
-    viewport: { width: 390, height: 844 },
-    hasTouch: true,
-    isMobile: true
-  });
+  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
+  const openInAviv = (page: Page) => page.getByRole('link', { name: /open in aviv scoutroute/i });
 
-  test('success offers Open in AVIV ScoutRoute with a browser fallback', async ({ page }) => {
+  async function joinOnPhone(page: Page) {
     await seedAuthenticatedSession(page);
     await stubInvite(page, anInvite({ inProjectGroup: true }));
     await stubJoin(page);
 
     await page.goto(joinPath);
+    await expect(openInAviv(page)).toHaveCount(0);
     await joinButton(page).click();
+  }
 
-    await expect(page.getByRole('link', { name: /open in aviv scoutroute/i }))
-      .toHaveAttribute('href', `scoutroute://workspace/${WORKSPACE_ID}`);
-    await expect(page.getByRole('link', { name: /open in browser instead/i }))
-      .toHaveAttribute('href', `/dashboard?workspace=${WORKSPACE_ID}`);
+  test.describe('iPhone', () => {
+    test.use({ ...phone, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
+
+    test('success opens AVIV through the portal app link, with a browser fallback', async ({ page }) => {
+      await joinOnPhone(page);
+
+      await expect(openInAviv(page)).toHaveAttribute('href', 'https://portal.test/app-link/?env=test');
+      await expect(page.getByRole('link', { name: /install aviv/i })).toHaveCount(0);
+      await expect(page.getByRole('link', { name: /open in browser instead/i }))
+        .toHaveAttribute('href', `/dashboard?workspace=${WORKSPACE_ID}`);
+    });
+  });
+
+  test.describe('Android', () => {
+    test.use({ ...phone, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36' });
+
+    test('success opens AVIV through avivscr://, with Install and a browser fallback', async ({ page }) => {
+      await joinOnPhone(page);
+
+      await expect(openInAviv(page)).toHaveAttribute('href', 'avivscr://?env=test');
+      await expect(page.getByRole('link', { name: /install aviv scoutroute/i }))
+        .toHaveAttribute('href', 'https://install.test/android');
+      await expect(page.getByRole('link', { name: /open in browser instead/i })).toBeVisible();
+    });
   });
 });
 
@@ -392,94 +412,4 @@ test.describe('signed out', () => {
     await expect(page.getByRole('button', { name: /sign in to join/i })).toBeVisible();
     await expect(page.getByRole('link', { name: /create an account/i })).toHaveCount(0);
   });
-});
-
-// @test e2e: on a phone, the signed-out and Join Team screens offer the AVIV ScoutRoute app (Open on Android, the Open banner on iPhone, Install on both) above the browser join; desktop shows no app card
-// (AVIV settings come from playwright.config.ts: an avivscr:// join link,
-// install.test install links, and iOS app links on.)
-test.describe('AVIV ScoutRoute app card', () => {
-  const ANDROID_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36';
-  const IPHONE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
-  const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
-  const appCard = (page: Page) => page.locator('.aviv-card');
-  const openAndroid = (page: Page) => page.getByRole('link', { name: /open android app/i });
-
-  async function stubLookup(page: Page) {
-    await page.route(`**/tdei-user/referral-codes/${CODE}`, route => route.fulfill({
-      json: { name: 'June Campaign Fest', type: 1, valid_from: '2026-06-07T18:30:00.000Z', valid_to: null, code: CODE, instructions_url: null, description: null, redirect_url: null }
-    }));
-  }
-
-  // The card must come before the browser action it is an alternative to.
-  async function expectAbove(page: Page, below: ReturnType<Page['getByRole']>) {
-    const cardBox = await appCard(page).boundingBox();
-    const belowBox = await below.boundingBox();
-    expect(cardBox!.y + cardBox!.height).toBeLessThanOrEqual(belowBox!.y);
-  }
-
-  test.describe('on Android', () => {
-    test.use({ ...phone, userAgent: ANDROID_UA });
-
-    test('signed out: Open Android App carries the invite, with Install, above Sign in', async ({ page }) => {
-      await stubLookup(page);
-
-      await page.goto(joinPath);
-
-      await expect(appCard(page).getByRole('heading', { name: /continue in aviv scoutroute/i })).toBeVisible();
-      await expect(openAndroid(page)).toHaveAttribute(
-        'href',
-        `avivscr://join?workspace=${WORKSPACE_ID}&team=${TEAM_ID}&code=${CODE}&env=test`
-      );
-      await expect(appCard(page).getByRole('link', { name: /install android app/i }))
-        .toHaveAttribute('href', 'https://install.test/android');
-      await expect(appCard(page).getByText(/or join here in your browser/i)).toBeVisible();
-      await expectAbove(page, page.getByRole('button', { name: /sign in to join/i }));
-    });
-
-    test('signed in: the Join Team screen offers the app above Join Team', async ({ page }) => {
-      await seedAuthenticatedSession(page);
-      await stubInvite(page, anInvite({ inProjectGroup: true }));
-
-      await page.goto(joinPath);
-
-      await expect(openAndroid(page)).toBeVisible();
-      await expectAbove(page, joinButton(page));
-    });
-  });
-
-  test.describe('on iPhone', () => {
-    test.use({ ...phone, userAgent: IPHONE_UA });
-
-    test('points to the Open banner and offers Install, with no Android open button', async ({ page }) => {
-      await stubLookup(page);
-
-      await page.goto(joinPath);
-
-      await expect(appCard(page).getByText(/tap open in the banner at the top/i)).toBeVisible();
-      await expect(appCard(page).getByRole('link', { name: /install ios app/i }))
-        .toHaveAttribute('href', 'https://install.test/ios');
-      await expect(openAndroid(page)).toHaveCount(0);
-    });
-  });
-
-  test('on desktop there is no app card', async ({ page }) => {
-    await seedAuthenticatedSession(page);
-    await stubInvite(page, anInvite({ inProjectGroup: true }));
-
-    await page.goto(joinPath);
-
-    await expect(joinButton(page)).toBeVisible();
-    await expect(appCard(page)).toHaveCount(0);
-  });
-});
-
-// @test e2e: the site serves /.well-known/apple-app-site-association as JSON claiming /join/* for AVIV ScoutRoute, so iPhones can open invite links in the app
-test('serves the iOS app-link file for /join', async ({ request }) => {
-  const response = await request.get('/.well-known/apple-app-site-association');
-
-  expect(response.ok()).toBe(true);
-  const body = await response.json();
-  expect(body.applinks.details).toEqual([
-    { appID: 'G8MQVE5WWW.tech.opentoall.aviv.scoutroute', paths: ['/join/*'] }
-  ]);
 });

@@ -12,9 +12,7 @@
 // @test e2e: a user outside the project group sees the team, workspace and project group, is told joining also adds them to the project group, and nothing is joined until they click Join Team (playwright snapshot this)
 // @test e2e: a project-group member sees a confirmation that mentions only the team
 // @test e2e: clicking Join Team posts the campaign code, then shows the success actions; on desktop the primary action opens /dashboard?workspace={id} (playwright snapshot this)
-// @test e2e: on a phone, success offers Open in AVIV ScoutRoute when a deep link is configured, with the browser as a fallback
-// @test e2e: on a phone, the signed-out and Join Team screens offer the AVIV ScoutRoute app (Open on Android, the Open banner on iPhone, Install on both) above the browser join; desktop shows no app card
-// @test e2e: the site serves /.well-known/apple-app-site-association as JSON claiming /join/* for AVIV ScoutRoute, so iPhones can open invite links in the app
+// @test e2e: on a phone, success offers Open in AVIV ScoutRoute (no team details in the link: the user has already joined) with the browser as a fallback: on iPhone the portal's /app-link page, which iOS opens in the app; on Android avivscr:// plus Install
 // @test e2e: a user already on the team sees "You're already on this team" with the success actions and no Join Team button
 // @test e2e: an inactive campaign (campaignActive false) for a user outside the project group shows "This invite has expired" and no Join Team button; a project-group member can still join
 // @test e2e: the invite endpoint's 404 shows "We couldn't find this invite", and its 502 shows "Couldn't load this invite" with Try again
@@ -87,8 +85,6 @@
             this code.
           </div>
         </div>
-
-        <join-aviv-card :invite="params!" />
 
         <div class="d-flex flex-column gap-2 mb-3">
           <b-button
@@ -178,8 +174,6 @@
         </b-card>
 
         <template v-if="state === 'confirm'">
-          <join-aviv-card :invite="params!" />
-
           <p
             v-if="!invite.alreadyInProjectGroup"
             class="small text-body-secondary"
@@ -225,12 +219,21 @@
           v-else-if="state === 'success'"
           class="d-flex flex-column gap-2 mb-3"
         >
-          <template v-if="scoutRouteLink">
+          <template v-if="avivLink">
             <a
               class="btn btn-primary btn-lg"
-              :href="scoutRouteLink"
+              :href="avivLink.openUrl"
             >
               <app-icon variant="open_in_new" /> Open in AVIV ScoutRoute
+            </a>
+            <a
+              v-if="avivLink.installUrl"
+              class="btn btn-outline-secondary"
+              :href="avivLink.installUrl"
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              <app-icon variant="download" /> Install AVIV ScoutRoute
             </a>
             <nuxt-link
               class="btn btn-link"
@@ -271,9 +274,8 @@
 import { tdeiAuth, tdeiClient, tdeiUserClient, workspacesClient } from '~/services/index';
 import { startTdeiSsoLogin, startTdeiSsoLogout } from '~/services/sso';
 import {
-  buildScoutRouteLink,
+  avivAppLink,
   inviteProblemForStatus,
-  isMobileDevice,
   parseTeamInviteParams,
   portalSignUpUrl,
   type InviteProblem
@@ -324,13 +326,11 @@ const campaignGone = ref(false);
 const problemCopy = computed(() => PROBLEM_COPY[problem.value]);
 const signedInAs = computed(() => tdeiAuth.email || tdeiAuth.displayName || tdeiAuth.username);
 const workspaceRoute = computed(() => `/dashboard?workspace=${params?.workspaceId}`);
-const scoutRouteLink = computed(() => {
-  if (!params || !isMobileDevice(navigator.userAgent, navigator.maxTouchPoints)) {
-    return null;
-  }
-
-  return buildScoutRouteLink(import.meta.env.VITE_SCOUTROUTE_WORKSPACE_LINK, params.workspaceId);
-});
+const avivLink = computed(() => avivAppLink(navigator.userAgent, navigator.maxTouchPoints, {
+  portalUrl: import.meta.env.VITE_TDEI_PORTAL_URL,
+  env: import.meta.env.VITE_AVIV_APP_ENV,
+  androidInstallUrl: import.meta.env.VITE_AVIV_ANDROID_INSTALL_URL
+}));
 
 const signUpUrl = computed(() => portalSignUpUrl(import.meta.env.VITE_TDEI_PORTAL_URL, params?.code ?? '', window.location.href));
 
