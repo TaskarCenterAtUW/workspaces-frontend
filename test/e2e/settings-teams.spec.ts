@@ -15,9 +15,9 @@ import { aWorkspace, PROJECT_GROUP_ID } from '../mocks/fixtures';
 //   - MembersDialog: getTeamMembers -> GET workspaces/1/teams/{teamId}/members
 //   - SettingsDialog create -> POST workspaces/1/teams ; update -> PUT .../teams/{teamId}
 //   - delete flow -> DELETE workspaces/1/teams/{teamId}
-//   - SettingsDialog also checks TDEI project-group-roles for POC and, for a
-//     POC, lists TDEI project-group/{pg}/referral-codes; a picked campaign goes
-//     in the POST/PUT as campaignId + campaignCode
+//   - SettingsDialog also checks if the user is a POC in TDEI and, if so, loads
+//     the project group's campaigns; the chosen one is sent as campaignId +
+//     campaignCode
 //   - JoinDialog (invite QR) makes no API calls
 // Every endpoint a flow reaches must be stubbed or the page 500s.
 //
@@ -317,7 +317,7 @@ test.describe('workspace settings — teams', () => {
       }));
     }
 
-    // Records PUT bodies to /teams/10 and answers with `status`.
+    // Saves what gets sent to /teams/10 and replies with `status`.
     async function stubTeamPut(page: Page, status = 204) {
       const bodies: unknown[] = [];
       await page.route('**/workspaces/1/teams/10', (route) => {
@@ -392,7 +392,7 @@ test.describe('workspace settings — teams', () => {
 
       const dialog = await openSettings(page);
       await expect(teamRow(page, 'Field Surveyors').getByText(/campaign:/i)).toHaveCount(0);
-      // The list reloads after saving; serve the linked team from then on.
+      // The list reloads after saving, so return the updated team from now on.
       await stubTeamsPage(page, leadWorkspace, linkedTeams);
       await dialog.getByLabel('Campaign').selectOption(SPRING.id);
       await dialog.getByRole('button', { name: 'Update' }).click();

@@ -111,8 +111,7 @@ export interface QuestSettings extends QuestSettingsPatch {
   modified_by_name: string;
 }
 
-// The TDEI campaign (referral code) linked to a team. Its code goes in the
-// team's invite QR. Schema: WorkspaceTeamCampaign.
+// The campaign linked to a team. Its code goes into the team's invite QR.
 export interface WorkspaceTeamCampaign {
   id: string;
   code: string;
@@ -122,28 +121,27 @@ export interface WorkspaceTeam {
   id: number;
   name: string;
   member_count: number;
-  // Filled in for workspace leads only; null for everyone else and for teams
-  // with no campaign. Optional until every backend serves it.
+  // Only leads get this. It's null for everyone else, and for teams without
+  // a campaign. Optional because older backends don't send it.
   campaign?: WorkspaceTeamCampaign | null;
 }
 
-// GET workspaces/{id}/teams/{teamId}/invite?code=… (WorkspaceTeamInvite). Read
-// only; answered to anyone holding the team's campaign code, even outside the
-// project group.
+// What the invite page loads. Anyone with the team's campaign code can read it,
+// even people outside the project group.
 export interface TeamInvite {
   workspaceId: number;
   workspaceTitle: string;
   teamId: number;
   teamName: string;
   projectGroupId: string;
-  // Null when TDEI couldn't name the group.
+  // Null if TDEI couldn't give us the group's name.
   projectGroupName: string | null;
-  // False when TDEI no longer accepts the code (expired, inactive or deleted).
+  // False if the code has expired or been turned off.
   campaignActive: boolean;
   campaignName: string | null;
   campaignValidFrom: string | null;
   campaignValidTo: string | null;
-  // Whether the signed-in user is already in the project group / on the team.
+  // Whether the user is already in the project group, and already on the team.
   alreadyInProjectGroup: boolean;
   alreadyOnTeam: boolean;
 }

@@ -7,8 +7,7 @@ import { TEST_API_BASE } from '../../mocks/fixtures';
 import type { OsmApiClient } from '~/services/osm';
 import type { TdeiClient } from '~/services/tdei';
 
-// Team routes as the team invite QR flow uses them (workspaces-backend
-// feature-4680-reduce-qr-codes).
+// The team API calls used by the team invite QR feature.
 const tdeiClient = {
   sendProtectedRequest: async (
     request: (accessToken: string) => Promise<Response>

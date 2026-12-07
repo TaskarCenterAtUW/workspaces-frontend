@@ -124,7 +124,7 @@ function openMembersDialog(team: WorkspaceTeam) {
 
 async function openJoinDialog(team: WorkspaceTeam) {
   selectedTeam.value = team;
-  // Let the dialog receive the team before it reads it.
+  // Wait for the dialog to get the team before opening it.
   await nextTick();
   joinTeamDialog.value!.show();
 }

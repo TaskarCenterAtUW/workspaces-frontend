@@ -24,7 +24,7 @@ Sentry.init({
     if (error instanceof TypeError && NETWORK_FAILURE.test(error.message)) {
       return null;
     }
-    // /app-link carries a sign-in token for AVIV ScoutRoute.
+    // Hide the login token in /app-link URLs.
     if (event.request?.url) {
       event.request.url = redactAppLinkCode(event.request.url);
     }

@@ -1,11 +1,10 @@
 <!--
-Team invite dialog: the QR a lead downloads or prints for an event.
+The team invite dialog: the QR code a lead downloads or prints.
 
-With a TDEI campaign linked to the team, the QR is the invite link
-/join/{workspaceId}?team={teamId}&code={campaignCode}, which also admits
-people outside the project group, and the dialog shows the campaign and team
-codes. Without one it is the team page, which only project-group members can
-use. The campaign is picked in Team Settings, not here.
+If the team has a campaign, the QR is the invite link that anyone can use,
+and we show the campaign code and team code under it. If not, the QR is the
+team page, which only project group members can use.
+The campaign itself is chosen in Team Settings.
 
 Test outline -> generated in test/e2e/settings-teams.spec.ts
 @test e2e: a team with a campaign shows the /join invite QR with its campaign code and team code

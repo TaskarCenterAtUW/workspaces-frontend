@@ -56,7 +56,7 @@ test('starts SSO recovery and preserves the protected return route', async ({ pa
   await page.goto('/dashboard');
   await expect(page.getByRole('dialog')).toBeVisible();
 
-  // Tap into localStorage writes to capture the return-to path as it's set.
+  // Watch localStorage so we can see the return page when it's saved.
   await page.evaluate(() => {
     const orig = localStorage.setItem.bind(localStorage);
     localStorage.setItem = (key: string, value: string) => {

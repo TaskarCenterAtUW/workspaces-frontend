@@ -1,9 +1,8 @@
 <!--
-The TDEI campaign field of the team create/edit dialog.
+The campaign dropdown in the team create/edit dialog.
 
-Only a POC of the workspace's project group can pick a campaign: TDEI lists a
-group's campaigns to its POCs only, and the backend checks the same. Anyone
-else sees the linked campaign (if any) read-only.
+Only a POC of the project group can pick a campaign, since TDEI only shows
+campaigns to POCs. Everyone else just sees the current campaign, if any.
 
 v-model is the team's campaign, or null for none. Call load() each time the
 dialog opens.
@@ -93,7 +92,7 @@ interface Props {
   disabled?: boolean;
 }
 
-// The "no campaign" option. The picker uses a non-null model value.
+// Value for "no campaign" (the dropdown can't use null).
 const NONE = '';
 const CAMPAIGNS_PAGE_SIZE = 50;
 

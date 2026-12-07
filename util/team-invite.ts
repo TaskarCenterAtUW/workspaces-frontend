@@ -1,4 +1,4 @@
-// Workspace invite QR links: /join/{workspaceId}?team={teamId}&code={campaignCode}
+// Helpers for team invite links: /join/{workspaceId}?team={teamId}&code={campaignCode}
 //
 // Test outline → generated in test/unit/util/team-invite.test.ts
 // @test unit: buildTeamInviteUrl produces /join/{workspaceId}?team={teamId}&code={code} on the given origin and URL-encodes the code
@@ -20,9 +20,9 @@ export function buildTeamInviteUrl(origin: string, params: TeamInviteParams): st
   return url.toString();
 }
 
-// The link a team's QR encodes. With a linked campaign it is the invite link,
-// which also admits people outside the project group; without one it is the
-// team page, where only project-group members can join.
+// The link inside a team's QR code.
+// If the team has a campaign, it's the invite link, so anyone can join.
+// If not, it's the team page, which only project group members can use.
 // @test unit: teamQrLink uses the /join invite link when the team has a campaign code, and the team page otherwise
 export function teamQrLink(origin: string, workspaceId: number, teamId: number, campaignCode?: string | null): string {
   if (campaignCode) {
@@ -32,8 +32,8 @@ export function teamQrLink(origin: string, workspaceId: number, teamId: number, 
   return new URL(`/workspace/${workspaceId}/teams/${teamId}`, origin).toString();
 }
 
-// Accepts raw Vue Router values (route.params.workspaceId, route.query.team,
-// route.query.code), which may be strings, arrays or missing.
+// Reads the invite from the page URL. Values can be missing or repeated,
+// so anything that doesn't look right gives null.
 export function parseTeamInviteParams(
   workspaceId: unknown,
   team: unknown,
@@ -56,7 +56,7 @@ export function isMobileDevice(userAgent: string, maxTouchPoints: number = 0): b
     return true;
   }
 
-  // iPadOS Safari reports a desktop Mac user agent; touch support gives it away.
+  // iPads say they're a Mac, but a Mac has no touch screen.
   return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
 }
 
@@ -69,24 +69,21 @@ export function isIosDevice(userAgent: string, maxTouchPoints: number = 0): bool
   return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
 }
 
-// After joining, a phone opens AVIV ScoutRoute from this site, the way the TDEI
-// portal does after a referral sign-up, with the same links:
-// - iPhone: this site's /app-link/ page (pages/app-link.vue). AVIV claims that
-//   path here (public/.well-known/apple-app-site-association), so Safari shows
-//   an Open banner that opens the app with the page's link.
-// - Android: the app's avivscr://?env=… link.
-// The link carries no team details: the user has already joined.
+// The "Open in AVIV ScoutRoute" link shown on phones after joining a team.
+// It works like the TDEI portal's hand-off to the app:
+// - iPhone: our /app-link/ page. Safari shows an "Open" banner there.
+// - Android: the app's own avivscr:// link.
+// No team details are sent, because the user has already joined.
 //
-// With signIn ("true"), the tap also adds this session's refresh token (code)
-// and SSO client (client), and AVIV signs in with them. Turn it on only with
-// an AVIV that reads client (TDEI refreshes a Workspaces token only with its
-// own client id) and, on iOS, lists this site's domain for app links. Until
-// then iOS opens AVIV with its own goinfogame:// link (iosLink), unsigned.
+// When signIn is "true", the tap also sends the user's login so the app signs
+// them in. Only turn it on once the AVIV app supports it (see
+// docs/aviv-app-handoff.md). Until then, iPhones use goinfogame:// to just
+// open the app.
 export const AVIV_APP_LINK_PATH = '/app-link/';
 export const AVIV_ANDROID_SCHEME = 'avivscr://';
 
 export interface AvivAppConfig {
-  // The AVIV environment: dev, stage or prod (the portal's REACT_APP_ENV).
+  // dev, stage or prod (same as the portal's REACT_APP_ENV).
   env?: string;
   signIn?: string;
   iosLink?: string;
@@ -96,9 +93,9 @@ export interface AvivAppConfig {
 
 export interface AvivAppLink {
   platform: 'ios' | 'android';
-  // Opens the app without signing in; also the fallback with no usable session.
+  // Just opens the app. Also used when there's no login to send.
   openUrl: string;
-  // With signIn: the link the tap adds the session to (avivSignInUrl).
+  // The link we add the login to when signIn is on.
   signInLink: string | null;
   installUrl: string | null;
 }
@@ -144,8 +141,8 @@ export function avivAppLink(userAgent: string, maxTouchPoints: number, config: A
   };
 }
 
-// The sign-in link with the session added: code (the refresh token) and, when
-// set, client (the SSO client that issued it). Keeps the link's own query.
+// Adds the user's login to the app link: code is the refresh token, and
+// client tells TDEI which app the token belongs to.
 // @test unit: avivSignInUrl adds code and client to the link's query, URL-encoded, for page and app-scheme links
 // @test unit: avivSignInUrl leaves out client when no client id is set
 export function avivSignInUrl(signInLink: string, refreshToken: string, clientId?: string): string {
@@ -159,8 +156,8 @@ export function avivSignInUrl(signInLink: string, refreshToken: string, clientId
   return `${base}${separator}${query}${hash === undefined ? '' : `#${hash}`}`;
 }
 
-// The /app-link page's Android button: avivscr:// with the page's env, code and
-// client, as the portal's /app-link page builds it.
+// The Android button on the /app-link page. Passes env, code and client on
+// to the app, like the portal does.
 // @test unit: avivAndroidLink carries env, code and client into avivscr://, leaving out missing or repeated values
 export function avivAndroidLink(query: Record<string, unknown>): string {
   const params = new URLSearchParams();
@@ -174,8 +171,8 @@ export function avivAndroidLink(query: Record<string, unknown>): string {
   return `${AVIV_ANDROID_SCHEME}?${params}`;
 }
 
-// The /app-link page's address carries a sign-in token (code); error reports
-// must not. Other URLs are left alone (on /join, code is the campaign code).
+// The /app-link URL contains a login token, so hide it in error reports.
+// Other URLs are left as they are (on /join, code is just the campaign code).
 // @test unit: redactAppLinkCode hides code on /app-link URLs (absolute or relative) and leaves other URLs and parameters alone
 export function redactAppLinkCode(url: string): string {
   if (!/\/app-link(?:\/|\?|$)/.test(url)) {
@@ -187,17 +184,17 @@ export function redactAppLinkCode(url: string): string {
 
 export type InviteProblem = 'invalid' | 'expired' | 'not-found' | 'unavailable';
 
-// Which call failed: reading the invite (GET …/invite) or joining (POST …/members).
+// Which request failed: loading the invite or joining the team.
 export type InviteStep = 'invite' | 'join';
 
-// Maps an invite/join HTTP status to what the participant is told, per the
-// backend's team routes:
-// - 404: wrong code, team gone or in another workspace, or no campaign. The
-//   backend answers all of these alike so nobody can probe which it was.
-// - 403 on join: TDEI refused the code (expired or inactive).
-// - 400/422: the request itself was malformed.
-// - 502 and anything else: TDEI or the backend is unreachable; worth a retry.
-// (An expired code on the invite read is a 200 with campaignActive false.)
+// Turns an error status into the message we show:
+// - 404: the invite doesn't exist (wrong code, deleted team, and so on).
+//   The backend doesn't say which, on purpose.
+// - 403 when joining: TDEI says the code has expired or is turned off.
+// - 400/422: the link itself is broken.
+// - Anything else: something is down, so offer Try again.
+// An expired code when loading the invite comes back as a normal 200
+// with campaignActive false.
 // @test unit: inviteProblemForStatus maps 404 to not-found, 403 on join to expired, 400/422 to invalid, and anything else (including 403 on the invite read, 502 and no status) to unavailable
 export function inviteProblemForStatus(status: number | undefined, step: InviteStep): InviteProblem {
   switch (status) {
@@ -213,8 +210,8 @@ export function inviteProblemForStatus(status: number | undefined, step: InviteS
   }
 }
 
-// "Spring drive · Nov 11, 2026 – no end date", for the campaign picker. Dates
-// are shown in UTC, as TDEI stores them.
+// Text for the campaign dropdown, like "Spring drive · Nov 11, 2026 – no end date".
+// Dates are in UTC because that's how TDEI stores them.
 // @test unit: campaignOptionLabel shows the campaign name with its validity dates, "no end date" when open-ended, and marks unusable campaigns
 export function campaignOptionLabel(campaign: {
   name: string;
@@ -230,8 +227,8 @@ export function campaignOptionLabel(campaign: {
   return campaign.usable ? label : `${label} (expired or inactive)`;
 }
 
-// Where a POC creates a campaign: the project group's referral codes page in
-// the TDEI portal. Null when the portal URL isn't configured.
+// The portal page where a POC creates campaigns for this project group.
+// Null if the portal URL isn't set.
 // @test unit: campaignPortalUrl points at {portal}/{projectGroupId}/referralCodes/new, and is null without a valid portal URL
 export function campaignPortalUrl(portalUrl: string | undefined, projectGroupId: string): string | null {
   try {
@@ -242,12 +239,11 @@ export function campaignPortalUrl(portalUrl: string | undefined, projectGroupId:
   }
 }
 
-// TDEI portal sign-up for someone who scanned an invite QR without an account.
-// ?code= makes it the portal's referral registration: no email verification,
-// and the new account joins the campaign's project group. returnTo (this /join
-// link) tells the portal to skip its usual instructions/redirect and send the
-// user straight back here to sign in and join the team.
-// Null when the portal URL isn't configured.
+// The portal sign-up link for someone with no TDEI account.
+// code makes it a referral sign-up: no email check, and they're added to
+// the project group. returnTo brings them straight back here afterwards
+// to sign in and join the team.
+// Null if the portal URL isn't set.
 // @test unit: portalSignUpUrl is {portal}/register?code={campaign code}&returnTo={invite link}, and is null without a valid portal URL
 export function portalSignUpUrl(portalUrl: string | undefined, campaignCode: string, returnTo: string): string | null {
   try {
