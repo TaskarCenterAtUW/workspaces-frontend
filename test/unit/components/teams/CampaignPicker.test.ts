@@ -64,4 +64,36 @@ describe('CampaignPicker', () => {
     await options[1]?.trigger('click');
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['campaign-1']);
   });
+
+  it('exposes the highlighted option through aria-activedescendant', async () => {
+    const wrapper = mount(CampaignPicker, {
+      props: {
+        campaigns,
+        id: 'campaign',
+        modelValue: ''
+      }
+    });
+
+    const toggle = wrapper.get('.campaign-picker-toggle');
+    await toggle.trigger('click');
+
+    expect(toggle.attributes('aria-controls')).toBe('campaign-listbox');
+    expect(toggle.attributes('aria-activedescendant')).toBe('campaign-listbox-option-0');
+
+    await toggle.trigger('keydown', { key: 'ArrowDown' });
+    expect(toggle.attributes('aria-activedescendant')).toBe('campaign-listbox-option-1');
+  });
+
+  it('describes a linked campaign missing from the loaded page neutrally', () => {
+    const wrapper = mount(CampaignPicker, {
+      props: {
+        campaigns: [],
+        linkedCampaign: { id: 'linked-id', code: 'LINKED-CODE' },
+        modelValue: 'linked-id'
+      }
+    });
+
+    expect(wrapper.get('.campaign-picker-toggle').text()).toBe('LINKED-CODE (linked campaign)');
+    expect(wrapper.text()).not.toContain('no longer in TDEI');
+  });
 });

@@ -41,7 +41,7 @@ dialog opens.
         from its QR code, and join the project group through the campaign.
       </div>
       <p
-        v-if="!campaignsLoading && !hasUsableCampaign"
+        v-if="!campaignsLoading && !hasMoreCampaigns && !loadError && !hasUsableCampaign"
         class="small mt-2 mb-0"
       >
         This project group has no active campaigns.
@@ -108,6 +108,8 @@ const isPoc = ref(false);
 const rolesLoading = ref(false);
 const campaignsLoading = ref(false);
 const loadError = ref('');
+let loadGeneration = 0;
+let campaignRequestGeneration: number | null = null;
 
 const portalUrl = computed(() => campaignPortalUrl(import.meta.env.VITE_TDEI_PORTAL_URL, workspace.tdeiProjectGroupId));
 const selectedId = computed(() => campaign.value?.id ?? NONE);
@@ -116,44 +118,53 @@ const hasUsableCampaign = computed(() => campaigns.value.some(c => c.usable));
 defineExpose({ load });
 
 async function load() {
+  const generation = ++loadGeneration;
   isPoc.value = false;
   campaigns.value = [];
   campaignsTotal.value = undefined;
   hasMoreCampaigns.value = false;
   nextCampaignPage.value = 1;
+  campaignRequestGeneration = null;
+  campaignsLoading.value = false;
   loadError.value = '';
   rolesLoading.value = true;
 
   try {
     const roles = await tdeiUserClient.getMyRolesForProjectGroupById(workspace.tdeiProjectGroupId);
+    if (generation !== loadGeneration) return;
     isPoc.value = roles.includes('poc');
   }
   catch (e: unknown) {
+    if (generation !== loadGeneration) return;
     console.warn('Could not load project-group roles', e);
   }
   finally {
-    rolesLoading.value = false;
+    if (generation === loadGeneration) {
+      rolesLoading.value = false;
+    }
   }
 
-  if (!isPoc.value) {
+  if (generation !== loadGeneration || !isPoc.value) {
     return;
   }
 
-  await loadCampaignPage(false);
+  await loadCampaignPage(false, generation);
 }
 
-async function loadCampaignPage(append: boolean) {
-  if (campaignsLoading.value) {
+async function loadCampaignPage(append: boolean, generation: number = loadGeneration) {
+  if (generation !== loadGeneration || campaignRequestGeneration === generation) {
     return;
   }
 
   const pageNo = append ? nextCampaignPage.value : 1;
+  campaignRequestGeneration = generation;
   campaignsLoading.value = true;
   try {
     const result = await tdeiUserClient.getProjectGroupCampaigns(workspace.tdeiProjectGroupId, {
       pageNo,
       pageSize: CAMPAIGNS_PAGE_SIZE
     });
+    if (generation !== loadGeneration) return;
     campaigns.value = append ? [...campaigns.value, ...result.items] : result.items;
     campaignsTotal.value = result.total;
     nextCampaignPage.value = pageNo + 1;
@@ -162,11 +173,15 @@ async function loadCampaignPage(append: boolean) {
       : campaigns.value.length < result.total;
   }
   catch (e: unknown) {
+    if (generation !== loadGeneration) return;
     console.warn('Could not load campaigns', e);
     loadError.value = 'Couldn\'t load the project group\'s campaigns from TDEI.';
   }
   finally {
-    campaignsLoading.value = false;
+    if (generation === loadGeneration && campaignRequestGeneration === generation) {
+      campaignRequestGeneration = null;
+      campaignsLoading.value = false;
+    }
   }
 }
 

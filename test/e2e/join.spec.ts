@@ -1,4 +1,4 @@
-import { test, expect, seedAuthenticatedSession } from './fixtures';
+import { gate, test, expect, seedAuthenticatedSession, TEST_USER } from './fixtures';
 import { recordContract } from './contract';
 import { TEST_API_BASE } from '../mocks/fixtures';
 
@@ -18,6 +18,13 @@ const CODE = 'ABC123';
 const joinPath = `/join/${WORKSPACE_ID}?team=${TEAM_ID}&code=${CODE}`;
 const inviteUrl = `${TEST_API_BASE}workspaces/${WORKSPACE_ID}/teams/${TEAM_ID}/invite**`;
 const membersUrl = `${TEST_API_BASE}workspaces/${WORKSPACE_ID}/teams/${TEAM_ID}/members`;
+
+test.beforeEach(async ({ page }) => {
+  await page.route(
+    `${TEST_API_BASE}tdei-user/project-group-roles/${TEST_USER.subject}?page_size=10000&page_no=1&sort_by=name`,
+    route => route.fulfill({ json: [] })
+  );
+});
 
 // A sample invite. An expired campaign still comes back as a 200, just with
 // campaignActive false and no campaign details.
@@ -342,7 +349,7 @@ test('Switch account signs out and keeps this page for the next sign-in', async 
     const orig = localStorage.setItem.bind(localStorage);
     localStorage.setItem = (key: string, value: string) => {
       orig(key, value);
-      if (key === 'tdei-sso-return-to') {
+      if (key === 'tdei-sso-return-to-fallback') {
         (window as unknown as Record<string, (v: string) => void>).__captureReturnTo!(value);
       }
     };
@@ -374,6 +381,41 @@ test.describe('signed out', () => {
     return calls;
   }
 
+  test('reloads for a new session and ignores the older signed-out lookup', async ({ page }) => {
+    const oldLookup = gate();
+    await page.route(lookupUrl, async (route) => {
+      await oldLookup.pass();
+      return route.fulfill({ json: campaign });
+    });
+    await stubInvite(page, anInvite({ inProjectGroup: true }));
+
+    await page.goto(joinPath);
+    await oldLookup.reached;
+    await page.evaluate((user) => {
+      const value = JSON.stringify({
+        username: 'tester',
+        subject: user.subject,
+        email: 'tester@example.com',
+        displayName: user.displayName,
+        accessToken: 'new-access-token',
+        refreshToken: 'new-refresh-token',
+        expiresAt: new Date(Date.now() + 3_600_000).toISOString(),
+        refreshExpiresAt: new Date(Date.now() + 7_200_000).toISOString()
+      });
+      localStorage.setItem('tdei-auth', value);
+      window.dispatchEvent(new StorageEvent('storage', {
+        key: 'tdei-auth',
+        newValue: value
+      }));
+    }, TEST_USER);
+
+    await expect(joinButton(page)).toBeVisible();
+    oldLookup.open();
+
+    await expect(joinButton(page)).toBeVisible();
+    await expect(page.getByRole('button', { name: /sign in to join/i })).toHaveCount(0);
+  });
+
   // @test e2e: signed out, the page shows the campaign code, name and description, makes no Workspaces API calls, and offers Sign in and Create an account (playwright snapshot this)
   test('shows the campaign and offers sign-in and sign-up', async ({ page }) => {
     await page.route(lookupUrl, route => route.fulfill({ json: campaign }));
@@ -392,6 +434,22 @@ test.describe('signed out', () => {
     expect(calls).toEqual([]);
   });
 
+  test('a failed campaign lookup can be retried', async ({ page }) => {
+    let attempts = 0;
+    await page.route(lookupUrl, route => (++attempts === 1
+      ? route.fulfill({ status: 502, json: { detail: 'Unavailable' } })
+      : route.fulfill({ json: campaign })));
+
+    await page.goto(joinPath);
+
+    await expect(card(page).getByText(/couldn't load the campaign details/i)).toBeVisible();
+    await expect(page.locator('.signed-in-as')).toHaveCount(0);
+    await card(page).getByRole('button', { name: /try again/i }).click();
+
+    await expect(card(page).getByText('June Campaign Fest')).toBeVisible();
+    expect(attempts).toBe(2);
+  });
+
   // @test e2e: signed out, Sign in goes to SSO and keeps this page for after sign-in
   test('Sign in goes to SSO and comes back to this invite', async ({ page }) => {
     await page.route(lookupUrl, route => route.fulfill({ json: campaign }));
@@ -408,7 +466,7 @@ test.describe('signed out', () => {
       const orig = localStorage.setItem.bind(localStorage);
       localStorage.setItem = (key: string, value: string) => {
         orig(key, value);
-        if (key === 'tdei-sso-return-to') {
+        if (key === 'tdei-sso-return-to-fallback') {
           (window as unknown as Record<string, (v: string) => void>).__captureReturnTo!(value);
         }
       };

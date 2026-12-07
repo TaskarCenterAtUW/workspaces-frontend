@@ -61,7 +61,7 @@ test('starts SSO recovery and preserves the protected return route', async ({ pa
     const orig = localStorage.setItem.bind(localStorage);
     localStorage.setItem = (key: string, value: string) => {
       orig(key, value);
-      if (key === 'tdei-sso-return-to') {
+      if (key === 'tdei-sso-return-to-fallback') {
         (window as unknown as Record<string, (v: string) => void>).__captureReturnTo!(JSON.parse(value).path);
       }
     };
@@ -71,8 +71,10 @@ test('starts SSO recovery and preserves the protected return route', async ({ pa
   await page.getByRole('button', { name: 'TDEI Login' }).click({ noWaitAfter: true });
 
   const requestUrl = new URL((await ssoRequest).url());
-  expect(requestUrl.searchParams.get('redirect_uri'))
+  const callbackUrl = new URL(requestUrl.searchParams.get('redirect_uri')!);
+  expect(callbackUrl.origin + callbackUrl.pathname)
     .toBe(new URL('/auth/callback', page.url()).href);
+  expect(callbackUrl.searchParams.get('returnAttempt')).toBeTruthy();
   expect(capturedReturnTo).toBe('/dashboard');
 });
 

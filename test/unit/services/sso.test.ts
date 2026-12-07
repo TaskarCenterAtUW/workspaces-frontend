@@ -3,12 +3,18 @@ import {
   consumeSsoReturnTo,
   getStoredSsoReturnTo,
   prepareTdeiSsoLogin,
+  SSO_ATTEMPT_QUERY,
   SSO_RETURN_TO_TTL_MS,
   startTdeiSsoLogout
 } from '~/services/sso';
 
 // Generated from the @test outlines in services/sso.ts.
 const KEY = 'tdei-sso-return-to';
+
+function attemptFrom(redirect: string): string {
+  const callback = new URL(new URL(redirect).searchParams.get('redirect_uri')!);
+  return callback.searchParams.get(SSO_ATTEMPT_QUERY)!;
+}
 
 describe('SSO return route', () => {
   beforeEach(() => {
@@ -45,6 +51,22 @@ describe('SSO return route', () => {
 
     expect(consumeSsoReturnTo()).toBe('/workspace/1/settings');
     expect(consumeSsoReturnTo()).toBe('/dashboard');
+  });
+
+  it('keeps concurrent sign-in attempts isolated', () => {
+    const firstAttempt = attemptFrom(prepareTdeiSsoLogin('/workspace/1'));
+    const secondAttempt = attemptFrom(prepareTdeiSsoLogin('/workspace/2'));
+
+    expect(consumeSsoReturnTo(firstAttempt)).toBe('/workspace/1');
+    expect(consumeSsoReturnTo(secondAttempt)).toBe('/workspace/2');
+  });
+
+  it('does not clear another tab\'s shared fallback when consuming an attempt', () => {
+    const attempt = attemptFrom(prepareTdeiSsoLogin('/workspace/1'));
+    prepareTdeiSsoLogin('/join/2?team=3&code=C');
+
+    expect(consumeSsoReturnTo(attempt)).toBe('/workspace/1');
+    expect(getStoredSsoReturnTo()).toBe('/join/2?team=3&code=C');
   });
 
   it('replaces off-origin routes with /dashboard', () => {

@@ -9,8 +9,10 @@ test.describe('app smoke', () => {
     await page.goto('/dashboard').catch(() => undefined);
 
     const requestUrl = new URL((await ssoRequest).url());
-    expect(requestUrl.searchParams.get('redirect_uri'))
+    const callbackUrl = new URL(requestUrl.searchParams.get('redirect_uri')!);
+    expect(callbackUrl.origin + callbackUrl.pathname)
       .toBe(new URL('/auth/callback', baseURL).href);
+    expect(callbackUrl.searchParams.get('returnAttempt')).toBeTruthy();
   });
 
   // Proves the shared-fixture stubbing is wired through page.route: the browser

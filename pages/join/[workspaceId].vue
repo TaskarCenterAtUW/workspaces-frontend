@@ -87,6 +87,23 @@
           </div>
         </div>
 
+        <b-alert
+          :model-value="signedOutLookupFailed"
+          variant="warning"
+          class="mb-3"
+        >
+          Couldn't load the campaign details. You can try again or continue to sign in.
+          <div class="mt-2">
+            <b-button
+              variant="outline-secondary"
+              size="sm"
+              @click="retrySignedOutLookup"
+            >
+              <app-icon variant="refresh" /> Try again
+            </b-button>
+          </div>
+        </b-alert>
+
         <div class="d-flex flex-column gap-2 mb-3">
           <b-button
             variant="primary"
@@ -130,7 +147,7 @@
           <b-button
             v-if="problem === 'unavailable'"
             variant="primary"
-            @click="load"
+            @click="reload"
           >
             <app-icon variant="refresh" /> Try again
           </b-button>
@@ -255,7 +272,7 @@
       </template>
 
       <p
-        v-if="state !== 'loading' && state !== 'signed-out'"
+        v-if="tdeiAuth.ok && state !== 'loading' && state !== 'signed-out'"
         class="text-center small text-body-secondary mt-4 mb-0 signed-in-as"
       >
         Signed in as <strong>{{ signedInAs }}</strong>.
@@ -325,6 +342,8 @@ const joinError = ref('');
 // campaignGone is true when TDEI says the code is invalid or expired.
 const campaign = ref<TdeiReferralCodeDetails | null>(null);
 const campaignGone = ref(false);
+const signedOutLookupFailed = ref(false);
+let loadGeneration = 0;
 
 const problemCopy = computed(() => PROBLEM_COPY[problem.value]);
 const signedInAs = computed(() => tdeiAuth.email || tdeiAuth.displayName || tdeiAuth.username);
@@ -349,23 +368,45 @@ function showProblem(p: InviteProblem) {
   state.value = 'problem';
 }
 
-async function load() {
+function resetInviteState() {
+  state.value = 'loading';
+  problem.value = 'invalid';
+  invite.value = null;
+  alreadyOnTeam.value = false;
+  joining.value = false;
+  joinError.value = '';
+  campaign.value = null;
+  campaignGone.value = false;
+  signedOutLookupFailed.value = false;
+}
+
+function reload() {
+  const generation = ++loadGeneration;
+  resetInviteState();
+  void load(generation);
+}
+
+async function load(generation: number) {
   if (!params) {
+    if (generation !== loadGeneration) return;
     showProblem('invalid');
     return;
   }
 
   if (!tdeiClient.auth.ok) {
-    await loadSignedOut();
+    await loadSignedOut(generation);
     return;
   }
 
   state.value = 'loading';
 
   try {
-    invite.value = await workspacesClient.getTeamInvite(params.workspaceId, params.teamId, params.code);
+    const loadedInvite = await workspacesClient.getTeamInvite(params.workspaceId, params.teamId, params.code);
+    if (generation !== loadGeneration) return;
+    invite.value = loadedInvite;
   }
   catch (e: unknown) {
+    if (generation !== loadGeneration) return;
     showProblem(inviteProblemForStatus(statusOf(e), 'invite'));
     return;
   }
@@ -383,17 +424,27 @@ async function load() {
   }
 }
 
-async function loadSignedOut() {
+async function loadSignedOut(generation: number) {
+  state.value = 'loading';
+  signedOutLookupFailed.value = false;
   try {
-    campaign.value = await tdeiUserClient.getReferralCodeDetails(params!.code);
-    campaignGone.value = campaign.value === null;
+    const loadedCampaign = await tdeiUserClient.getReferralCodeDetails(params!.code);
+    if (generation !== loadGeneration) return;
+    campaign.value = loadedCampaign;
+    campaignGone.value = loadedCampaign === null;
   }
   catch (e: unknown) {
-    // Not fatal: we still show the code and the sign-in buttons.
+    if (generation !== loadGeneration) return;
     console.warn('Could not look up the campaign', e);
+    signedOutLookupFailed.value = true;
   }
 
+  if (generation !== loadGeneration) return;
   state.value = 'signed-out';
+}
+
+function retrySignedOutLookup() {
+  void loadSignedOut(loadGeneration);
 }
 
 function signIn() {
@@ -407,11 +458,14 @@ async function join() {
 
   joining.value = true;
   joinError.value = '';
+  const generation = loadGeneration;
 
   try {
     await workspacesClient.joinTeam(params.workspaceId, params.teamId, params.code);
+    if (generation !== loadGeneration) return;
   }
   catch (e: unknown) {
+    if (generation !== loadGeneration) return;
     const p = inviteProblemForStatus(statusOf(e), 'join');
     if (p === 'unavailable') {
       joinError.value = 'Couldn\'t join right now. Please try again.';
@@ -422,7 +476,9 @@ async function join() {
     return;
   }
   finally {
-    joining.value = false;
+    if (generation === loadGeneration) {
+      joining.value = false;
+    }
   }
 
   if (!invite.value.alreadyInProjectGroup) {
@@ -430,6 +486,7 @@ async function join() {
     // this app knows about it too.
     try {
       await tdeiClient.refreshToken();
+      if (generation !== loadGeneration) return;
     }
     catch (e: unknown) {
       console.warn('Joined, but could not refresh the TDEI session.', e);
@@ -463,7 +520,11 @@ function switchAccount() {
   startTdeiSsoLogout(route.fullPath);
 }
 
-onMounted(load);
+watch(
+  [() => tdeiAuth.ok, () => tdeiAuth.subject],
+  reload,
+  { immediate: true }
+);
 </script>
 
 <style lang="scss" scoped>

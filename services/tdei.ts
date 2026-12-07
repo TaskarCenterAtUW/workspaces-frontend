@@ -882,7 +882,7 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
     const {
       pageNo = 1,
       pageSize = 50,
-      now = new Date()
+      now
     } = options;
     const params = new URLSearchParams({
       page_no: String(pageNo),
@@ -890,6 +890,7 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
     });
     const response = await this._get(`project-group/${projectGroupId}/referral-codes?${params}`);
     const body = await response.json() as { data?: TdeiReferralCodeApiResponse[]; total_items?: number };
+    const currentTime = now ?? new Date();
 
     const items = (body.data ?? []).map((row) => {
       const validTo = row.valid_to ?? null;
@@ -897,7 +898,7 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
         id: row.id,
         code: row.code,
         name: row.name || row.code,
-        usable: row.is_active === true && (validTo === null || new Date(validTo) >= now),
+        usable: row.is_active === true && (validTo === null || new Date(validTo) >= currentTime),
         validFrom: row.valid_from ?? null,
         validTo
       };

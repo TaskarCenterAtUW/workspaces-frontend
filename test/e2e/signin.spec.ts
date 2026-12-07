@@ -79,8 +79,10 @@ test.describe('signin form', () => {
 
     const requestUrl = new URL((await ssoRequest).url());
     expect(requestUrl.pathname).toBe('/tdei/sso-redirect');
-    expect(requestUrl.searchParams.get('redirect_uri'))
+    const callbackUrl = new URL(requestUrl.searchParams.get('redirect_uri')!);
+    expect(callbackUrl.origin + callbackUrl.pathname)
       .toBe(new URL('/auth/callback', baseURL).href);
+    expect(callbackUrl.searchParams.get('returnAttempt')).toBeTruthy();
   });
 
   // @test e2e: registration and password recovery link back to the configured TDEI Portal pages

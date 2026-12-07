@@ -10,6 +10,8 @@
       type="button"
       :disabled="disabled"
       :aria-expanded="isOpen"
+      :aria-controls="listboxId"
+      :aria-activedescendant="activeDescendant"
       aria-haspopup="listbox"
       @click="toggleOpen"
       @keydown="onKeydown"
@@ -44,7 +46,7 @@
       </div>
 
       <div
-        ref="listRef"
+        :id="listboxId"
         class="campaign-list-wrap"
         :class="{ 'campaign-has-more': hasMore && !loading }"
         role="listbox"
@@ -53,7 +55,7 @@
         <ul class="list-group list-group-flush">
           <li
             v-for="(option, index) in options"
-            :id="`campaign-option-${index}`"
+            :id="optionId(index)"
             :key="option.value"
             class="campaign-option list-group-item list-group-item-action"
             :class="{
@@ -84,7 +86,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, ref, useId, watch } from 'vue';
 
 import { campaignOptionLabel } from '~/util/team-invite';
 
@@ -115,9 +117,13 @@ const emit = defineEmits<{ loadMore: [] }>();
 const model = defineModel<string>({ required: true });
 
 const pickerRef = ref<HTMLElement | null>(null);
-const listRef = ref<HTMLElement | null>(null);
 const isOpen = ref(false);
 const activeIndex = ref(-1);
+const generatedId = useId();
+const listboxId = computed(() => `${props.id || generatedId}-listbox`);
+const activeDescendant = computed(() =>
+  isOpen.value && activeIndex.value >= 0 ? optionId(activeIndex.value) : undefined
+);
 
 const options = computed(() => {
   const campaignOptions = [
@@ -132,7 +138,7 @@ const options = computed(() => {
   if (props.linkedCampaign && !props.campaigns.some(item => item.id === props.linkedCampaign!.id)) {
     campaignOptions.push({
       value: props.linkedCampaign.id,
-      text: `${props.linkedCampaign.code} (no longer in TDEI)`,
+      text: `${props.linkedCampaign.code} (linked campaign)`,
       disabled: true
     });
   }
@@ -198,9 +204,13 @@ function nextEnabledIndex(direction: 1 | -1): number {
 
 function scrollToActive(): void {
   void nextTick(() => {
-    const active = listRef.value?.querySelector(`#campaign-option-${activeIndex.value}`);
+    const active = document.getElementById(optionId(activeIndex.value));
     active?.scrollIntoView({ block: 'nearest' });
   });
+}
+
+function optionId(index: number): string {
+  return `${listboxId.value}-option-${index}`;
 }
 
 function onKeydown(event: KeyboardEvent): void {

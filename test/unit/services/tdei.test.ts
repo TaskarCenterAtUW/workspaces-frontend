@@ -378,6 +378,34 @@ describe('TdeiUserClient.getProjectGroupCampaigns', () => {
     ]);
     tdeiClient.logout();
   });
+
+  it('checks expiry after the campaign response arrives', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-02T00:00:00Z'));
+    const tdeiClient = new TdeiClient(TDEI_API_URL, authenticatedStore());
+    const client = new TdeiUserClient(TDEI_USER_API_URL, tdeiClient);
+    server.use(
+      http.get(`${TDEI_USER_API_URL}project-group/:pg/referral-codes`, () => {
+        vi.setSystemTime(new Date('2026-12-02T00:00:02Z'));
+        return HttpResponse.json({
+          total_items: 1,
+          data: [{
+            id: 'c1',
+            code: 'JUST-EXPIRED',
+            name: 'Just expired',
+            is_active: true,
+            valid_to: '2026-12-02T00:00:01Z'
+          }]
+        });
+      })
+    );
+
+    const result = await client.getProjectGroupCampaigns('pg-1');
+
+    expect(result.items[0]?.usable).toBe(false);
+    tdeiClient.logout();
+    vi.useRealTimers();
+  });
 });
 
 // @test unit: getReferralCodeDetails looks a campaign up without a token, and gives null when TDEI calls the code invalid or expired

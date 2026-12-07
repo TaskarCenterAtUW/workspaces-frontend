@@ -47,10 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { LoadingContext } from '~/services/loading'
-import { tdeiClient, osmClient } from '~/services/index'
 import { getStoredSsoReturnTo, startTdeiSsoLogin } from '~/services/sso'
-
 
 const ssoPending = ref(false)
 const tdeiPortalUrl = import.meta.env.VITE_TDEI_PORTAL_URL
