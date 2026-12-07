@@ -113,34 +113,31 @@ describe('isIosDevice', () => {
 });
 
 describe('avivAppLink', () => {
-  const config = { portalUrl: 'https://portal-dev.tdei.us', env: 'dev', androidInstallUrl: 'https://install.example/android' };
+  const config = {
+    iosLink: 'goinfogame://',
+    iosInstallUrl: 'https://apps.example/ios',
+    androidLink: 'avivscr://?env=dev',
+    androidInstallUrl: 'https://install.example/android'
+  };
 
-  it('returns null on desktop, or when no app env is configured', () => {
+  it('returns null on desktop, or when the platform has no app link', () => {
     expect(avivAppLink(phones.mac, 0, config)).toBeNull();
-    expect(avivAppLink(phones.iphone, 5, { ...config, env: '' })).toBeNull();
-    expect(avivAppLink(phones.android, 5, { ...config, env: undefined })).toBeNull();
+    expect(avivAppLink(phones.iphone, 5, { ...config, iosLink: ' ' })).toBeNull();
+    expect(avivAppLink(phones.android, 5, { ...config, androidLink: undefined })).toBeNull();
   });
 
-  it('on iPhone opens the portal /app-link page, with no install link', () => {
-    expect(avivAppLink(phones.iphone, 5, config)).toEqual({
-      openUrl: 'https://portal-dev.tdei.us/app-link/?env=dev',
-      installUrl: null
-    });
-    expect(avivAppLink(phones.mac, 5, { ...config, portalUrl: 'https://portal-dev.tdei.us/some/path' })?.openUrl)
-      .toBe('https://portal-dev.tdei.us/app-link/?env=dev');
-  });
-
-  it('on iPhone returns null without a valid portal URL', () => {
-    expect(avivAppLink(phones.iphone, 5, { ...config, portalUrl: undefined })).toBeNull();
-    expect(avivAppLink(phones.iphone, 5, { ...config, portalUrl: 'not a url' })).toBeNull();
-  });
-
-  it('on Android opens avivscr:// and offers the install link when configured', () => {
+  it('uses the iOS link on iPhone and iPadOS, and the Android link on Android', () => {
+    const ios = { openUrl: 'goinfogame://', installUrl: 'https://apps.example/ios' };
+    expect(avivAppLink(phones.iphone, 5, config)).toEqual(ios);
+    expect(avivAppLink(phones.mac, 5, config)).toEqual(ios);
     expect(avivAppLink(phones.android, 5, config)).toEqual({
       openUrl: 'avivscr://?env=dev',
       installUrl: 'https://install.example/android'
     });
-    expect(avivAppLink(phones.android, 5, { ...config, androidInstallUrl: ' ' })?.installUrl).toBeNull();
+  });
+
+  it('leaves out a blank install URL', () => {
+    expect(avivAppLink(phones.iphone, 5, { ...config, iosInstallUrl: '' })?.installUrl).toBeNull();
   });
 });
 

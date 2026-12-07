@@ -69,50 +69,41 @@ export function isIosDevice(userAgent: string, maxTouchPoints: number = 0): bool
   return /Macintosh/.test(userAgent) && maxTouchPoints > 1;
 }
 
-// After joining, a phone opens AVIV ScoutRoute the way the TDEI portal does
-// after a referral sign-up:
-// - iPhone: the portal's /app-link/?env=… page. AVIV claims that path on the
-//   portal's domain (the portal's apple-app-site-association), so iOS opens
-//   the app straight away; without the app, that page offers the install link.
-// - Android: the app's own avivscr://?env=… link, plus the install link.
+// After joining, a phone opens AVIV ScoutRoute straight from this page, with
+// no stop at the TDEI portal: each platform's own app link from config (iOS:
+// goinfogame://, the scheme the app registers; Android: avivscr://?env=…).
 // The link carries no team details: the user has already joined, so the app
-// only has to open. env is the portal's REACT_APP_ENV (e.g. dev); without it
-// the page offers the browser only.
+// only has to open. The install link sits beside it, because a phone without
+// the app can't follow the link.
 export interface AvivAppConfig {
-  portalUrl?: string;
-  env?: string;
+  iosLink?: string;
+  iosInstallUrl?: string;
+  androidLink?: string;
   androidInstallUrl?: string;
 }
 
 export interface AvivAppLink {
   openUrl: string;
-  // Android only; on iPhone the portal's page offers the install link.
   installUrl: string | null;
 }
 
-// @test unit: avivAppLink returns null on desktop, or when no app env is configured
-// @test unit: avivAppLink on iPhone opens the portal's /app-link/?env=… page, with no install link, and returns null without a valid portal URL
-// @test unit: avivAppLink on Android opens avivscr://?env=… and offers the Android install link when configured
+// @test unit: avivAppLink returns null on desktop, or when the phone's platform has no app link configured
+// @test unit: avivAppLink on iPhone (and iPadOS) uses the iOS link and install URL; on Android the Android ones
+// @test unit: avivAppLink leaves out a blank install URL
 export function avivAppLink(userAgent: string, maxTouchPoints: number, config: AvivAppConfig): AvivAppLink | null {
-  const env = config.env?.trim();
-  if (!env || !isMobileDevice(userAgent, maxTouchPoints)) {
+  if (!isMobileDevice(userAgent, maxTouchPoints)) {
     return null;
   }
 
-  if (isIosDevice(userAgent, maxTouchPoints)) {
-    try {
-      const url = new URL('/app-link/', config.portalUrl);
-      url.searchParams.set('env', env);
-      return { openUrl: url.toString(), installUrl: null };
-    }
-    catch {
-      return null;
-    }
+  const ios = isIosDevice(userAgent, maxTouchPoints);
+  const openUrl = (ios ? config.iosLink : config.androidLink)?.trim();
+  if (!openUrl) {
+    return null;
   }
 
   return {
-    openUrl: `avivscr://?${new URLSearchParams({ env })}`,
-    installUrl: config.androidInstallUrl?.trim() || null
+    openUrl,
+    installUrl: (ios ? config.iosInstallUrl : config.androidInstallUrl)?.trim() || null
   };
 }
 

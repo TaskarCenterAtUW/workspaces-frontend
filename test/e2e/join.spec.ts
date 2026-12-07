@@ -157,9 +157,8 @@ test('an unnamed project group is described without a name', async ({ page }) =>
   await expect(card(page).getByText('Project group', { exact: true })).toHaveCount(0);
 });
 
-// @test e2e: on a phone, success offers Open in AVIV ScoutRoute (no team details in the link: the user has already joined) with the browser as a fallback: on iPhone the portal's /app-link page, which iOS opens in the app; on Android avivscr:// plus Install
-// (playwright.config.ts sets VITE_AVIV_APP_ENV=test, the portal https://portal.test
-// and an install.test Android install link.)
+// @test e2e: on a phone, success offers Open in AVIV ScoutRoute, which opens the app straight from this page (iPhone: goinfogame://, Android: avivscr://; no team details, since the user has already joined), with Install and the browser as fallbacks
+// (App links and install.test install links come from playwright.config.ts.)
 test.describe('on a phone', () => {
   const phone = { viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true };
   const openInAviv = (page: Page) => page.getByRole('link', { name: /open in aviv scoutroute/i });
@@ -177,11 +176,12 @@ test.describe('on a phone', () => {
   test.describe('iPhone', () => {
     test.use({ ...phone, userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1' });
 
-    test('success opens AVIV through the portal app link, with a browser fallback', async ({ page }) => {
+    test('success opens AVIV with its iOS link, with Install and a browser fallback', async ({ page }) => {
       await joinOnPhone(page);
 
-      await expect(openInAviv(page)).toHaveAttribute('href', 'https://portal.test/app-link/?env=test');
-      await expect(page.getByRole('link', { name: /install aviv/i })).toHaveCount(0);
+      await expect(openInAviv(page)).toHaveAttribute('href', 'goinfogame://');
+      await expect(page.getByRole('link', { name: /install aviv scoutroute/i }))
+        .toHaveAttribute('href', 'https://install.test/ios');
       await expect(page.getByRole('link', { name: /open in browser instead/i }))
         .toHaveAttribute('href', `/dashboard?workspace=${WORKSPACE_ID}`);
     });
@@ -190,7 +190,7 @@ test.describe('on a phone', () => {
   test.describe('Android', () => {
     test.use({ ...phone, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Mobile Safari/537.36' });
 
-    test('success opens AVIV through avivscr://, with Install and a browser fallback', async ({ page }) => {
+    test('success opens AVIV with its Android link, with Install and a browser fallback', async ({ page }) => {
       await joinOnPhone(page);
 
       await expect(openInAviv(page)).toHaveAttribute('href', 'avivscr://?env=test');
