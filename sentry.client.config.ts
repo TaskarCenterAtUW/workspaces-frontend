@@ -1,5 +1,7 @@
 import * as Sentry from '@sentry/nuxt';
 
+import { redactAppLinkCode } from '~/util/team-invite';
+
 // Only report errors from scripts served by the deployed sites (prod, stage, dev)
 // and by the editors' storage (Rapid 2, Rapid 3 and the Pathways editor).
 const DEPLOYED_SCRIPT_URLS = [
@@ -22,7 +24,20 @@ Sentry.init({
     if (error instanceof TypeError && NETWORK_FAILURE.test(error.message)) {
       return null;
     }
+    // /app-link carries a sign-in token for AVIV ScoutRoute.
+    if (event.request?.url) {
+      event.request.url = redactAppLinkCode(event.request.url);
+    }
     return event;
+  },
+  beforeBreadcrumb(breadcrumb) {
+    for (const key of ['from', 'to', 'url']) {
+      const value = breadcrumb.data?.[key];
+      if (typeof value === 'string') {
+        breadcrumb.data![key] = redactAppLinkCode(value);
+      }
+    }
+    return breadcrumb;
   },
   integrations: [
     Sentry.consoleLoggingIntegration({

@@ -9,9 +9,13 @@ const ANONYMOUS_ROUTES = new Set([
   '/help',
   SESSION_EXIT_ROUTE,
   '/auth/callback',
-  '/logout/callback'
+  '/logout/callback',
+  // The AVIV ScoutRoute hand-off: its link carries the session for the app.
+  '/app-link',
+  '/app-link/'
 ]);
 
+// @test unit: isAnonymousRoute is true for the AVIV hand-off page /app-link, with or without a trailing slash
 export function isAnonymousRoute(path: string): boolean {
   return ANONYMOUS_ROUTES.has(path);
 }

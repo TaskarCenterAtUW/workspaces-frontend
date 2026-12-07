@@ -12,8 +12,8 @@
 // @test e2e: a user outside the project group sees the team, workspace and project group, is told joining also adds them to the project group, and nothing is joined until they click Join Team (playwright snapshot this)
 // @test e2e: a project-group member sees a confirmation that mentions only the team
 // @test e2e: clicking Join Team posts the campaign code, then shows the success actions; on desktop the primary action opens /dashboard?workspace={id} (playwright snapshot this)
-// @test e2e: on a phone, success offers Open in AVIV ScoutRoute, which opens the app straight from this page (iPhone: goinfogame://, Android: avivscr://; no team details, since the user has already joined), with Install and the browser as fallbacks
-// @test e2e: on a phone with a sign-in link configured, Open in AVIV ScoutRoute signs the app in: the tap adds this session's refresh token (code) and SSO client (client) to the sign-in link; the page never shows the token
+// @test e2e: on a phone, success offers Open in AVIV ScoutRoute (iPhone: this site's /app-link/ page, like the portal's; Android: avivscr://; no team details, since the user has already joined), with Install and the browser as fallbacks
+// @test e2e: with AVIV sign-in on, Open in AVIV ScoutRoute signs the app in: the tap adds this session's refresh token (code) and SSO client (client) to the link, then takes the token back out of the page
 // @test e2e: a user already on the team sees "You're already on this team" with the success actions and no Join Team button
 // @test e2e: an inactive campaign (campaignActive false) for a user outside the project group shows "This invite has expired" and no Join Team button; a project-group member can still join
 // @test e2e: the invite endpoint's 404 shows "We couldn't find this invite", and its 502 shows "Couldn't load this invite" with Try again
@@ -330,11 +330,10 @@ const problemCopy = computed(() => PROBLEM_COPY[problem.value]);
 const signedInAs = computed(() => tdeiAuth.email || tdeiAuth.displayName || tdeiAuth.username);
 const workspaceRoute = computed(() => `/dashboard?workspace=${params?.workspaceId}`);
 const avivLink = computed(() => avivAppLink(navigator.userAgent, navigator.maxTouchPoints, {
+  env: import.meta.env.VITE_AVIV_ENV,
+  signIn: import.meta.env.VITE_AVIV_SIGN_IN,
   iosLink: import.meta.env.VITE_AVIV_IOS_LINK,
-  iosSignInLink: import.meta.env.VITE_AVIV_IOS_SIGN_IN_LINK,
   iosInstallUrl: import.meta.env.VITE_AVIV_IOS_INSTALL_URL,
-  androidLink: import.meta.env.VITE_AVIV_ANDROID_LINK,
-  androidSignInLink: import.meta.env.VITE_AVIV_ANDROID_SIGN_IN_LINK,
   androidInstallUrl: import.meta.env.VITE_AVIV_ANDROID_INSTALL_URL
 }));
 
@@ -442,7 +441,8 @@ async function join() {
 }
 
 // Signs AVIV in with this session, like the portal's hand-off: the tap points
-// the link at the sign-in link with the refresh token added. It is set on the
+// the link at the sign-in link with the refresh token added. On iPhone that is
+// a full load of /app-link/, so Safari offers its Open banner. It is set on the
 // tap itself and removed straight after, so the token is current and doesn't
 // sit in the page, and the navigation is still the user's tap (iOS opens app
 // links only from a tap). With no sign-in link or session, the plain link opens.
