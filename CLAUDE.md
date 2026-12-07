@@ -255,9 +255,11 @@ Authenticated User With PG/Workspace Association
 * Edit POSM Element — ✅ available, but **not role-gated** (see note below)
 
 **Note on "Edit POSM Element":** the editor page
-([edit.vue](pages/workspace/[id]/edit.vue)) has **zero role gating** — the only
-gate is `auth.global.ts` (authentication, not role), so any authenticated user
-who reaches it loads the editor. The "contributor edits need validation" and
+([edit.vue](pages/workspace/[id]/edit.vue)) has **zero role gating**. Its only
+gates are `auth.global.ts` (authentication, not role) and `loadWorkspace(id)`,
+which shows "Workspace not found" for a workspace the API won't return (one
+outside the user's project groups). Any user who can see the workspace loads
+the editor. The "contributor edits need validation" and
 "viewer is read-only" distinctions are **not enforced in this frontend**; they
 would have to be enforced by the backend / changeset-validation flow.
 

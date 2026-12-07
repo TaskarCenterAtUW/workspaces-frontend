@@ -18,9 +18,9 @@ import type { Route } from '@playwright/test';
 // The fake editors in fake-editors.ts stand in for the real scripts: each loads and
 // starts far enough to paint a recognizable editor surface (so we can snapshot its UI).
 //
-// Beyond the bbox lookup (when the URL has no map location; stubAllEditors answers it), the page itself makes NO workspaces API
-// (api.test/workspaces/...) calls — it reads the workspace id straight off the route — so the contract test should see an
-// empty violation list.
+// The page's own workspaces API calls are the workspace itself (to check the user can see it) and, when the URL has no map
+// location, its bbox; stubAllEditors answers both, with spec-shaped bodies, so the contract test should see an empty
+// violation list.
 
 test.describe('workspace edit (editor host)', () => {
   // @test e2e: loading this page successfully loads the Rapid editor with the workspace data, and shows the editor UI (playwright snapshot this)
@@ -584,6 +584,29 @@ test.describe('workspace edit (editor host)', () => {
       await expect(page.locator('.editorContainer .fake-editor')).toBeVisible();
       expect(await hashAtStart(page)).toBe('');
     });
+  });
+
+  // @test e2e: opening this page for a workspace the API answers 404 to (it doesn't exist, or it's in a project group the user isn't in) shows "Workspace not found" in place of the editor, without loading the editor's script
+  test('shows "Workspace not found", and loads no editor, for a workspace the API answers 404 to', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubAllEditors(page);
+    await page.route(/\/workspaces\/1(\/bbox)?$/, route =>
+      route.fulfill({ status: 404, json: { detail: 'Workspace with id 1 not found' } })
+    );
+    const editorRequests: string[] = [];
+    page.on('request', (request) => {
+      if (/\/(rapid|rapid3|pathways)\//.test(new URL(request.url()).pathname)) {
+        editorRequests.push(request.url());
+      }
+    });
+
+    await page.goto('/workspace/1/edit?datatype=osw');
+
+    await expect(page.getByRole('heading', { level: 1, name: 'Workspace not found' })).toBeVisible();
+    await expect(page.getByRole('alert'))
+      .toContainText('This workspace does not exist or you do not have permission to access it.');
+    await expect(page.locator('.editorContainer')).toHaveCount(0);
+    expect(editorRequests).toEqual([]);
   });
 
   // @test e2e: following a link to this page whose hash holds the editor's parameters (#map=…, #id=…), whether loading the page or within the app, logs no Vue Router warning: the hash isn't read as a page anchor
