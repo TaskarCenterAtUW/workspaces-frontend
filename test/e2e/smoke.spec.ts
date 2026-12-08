@@ -2,7 +2,7 @@ import { test, expect } from './fixtures';
 import { myWorkspaces } from '../mocks/fixtures';
 
 test.describe('app smoke', () => {
-  test('starts SSO for an unauthenticated protected route', async ({ page }) => {
+  test('starts SSO for an unauthenticated protected route', async ({ page, baseURL }) => {
     await page.route('**/tdei/sso-redirect**', route => route.abort());
     const ssoRequest = page.waitForRequest('**/tdei/sso-redirect**');
 
@@ -10,7 +10,7 @@ test.describe('app smoke', () => {
 
     const requestUrl = new URL((await ssoRequest).url());
     expect(requestUrl.searchParams.get('redirect_uri'))
-      .toBe('http://localhost:3000/auth/callback');
+      .toBe(new URL('/auth/callback', baseURL).href);
   });
 
   // Proves the shared-fixture stubbing is wired through page.route: the browser

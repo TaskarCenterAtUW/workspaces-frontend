@@ -43,8 +43,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run typecheck
 
-      # --coverage produces coverage/coverage-final.json (Vitest v8, istanbul
-      # shape), later merged with the e2e coverage.
+      # --coverage produces coverage/lcov.info (Vitest v8), later merged by line
+      # with the e2e coverage.
       - name: Unit tests
         if: ${{ !cancelled() }}
         run: npm run test:coverage
@@ -73,12 +73,13 @@ jobs:
         if: ${{ !cancelled() }}
         run: npm run test:e2e:coverage
 
-      # Merge unit (Vitest v8) + e2e (istanbul) coverage into one report.
+      # Merge unit (Vitest v8) + e2e (istanbul) coverage into one report, by
+      # line: their statement maps don't line up (scripts/merge-coverage.mjs).
       - name: Combine coverage
-        if: ${{ !cancelled() && hashFiles('coverage/coverage-final.json') != '' }}
+        if: ${{ !cancelled() && hashFiles('coverage/lcov.info') != '' }}
         run: npm run coverage:combine
 
-      # Print a per-file coverage table (Stmts/Miss/Cover + TOTAL) to this step's
+      # Print a per-file coverage table (Lines/Miss/Cover + TOTAL) to this step's
       # log AND the GitHub run summary UI.
       - name: Coverage summary
         if: ${{ !cancelled() && hashFiles('coverage/combined/coverage-summary.json') != '' }}
@@ -99,4 +100,47 @@ jobs:
         with:
           name: playwright-report
           path: playwright-report/
+          retention-days: 7
+
+  # Rapid 2 and Rapid 3 are deployed apart from this repo, to dev, stage and
+  # prod. This checks that what our code relies on in each of those builds is
+  # still there and still works (test/integrations), so a Rapid release that
+  # breaks us fails CI even when our own code didn't change.
+  editor-integrations:
+    name: Editor integrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Cache Playwright browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright browser
+        timeout-minutes: 8
+        run: npx --no-install playwright install chromium
+
+      - name: Check the deployed Rapid builds
+        run: npm run test:integrations
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: editor-integrations-report
+          path: playwright-report-integrations/
           retention-days: 7

@@ -1,3 +1,7 @@
+<!--
+  Test outline → generated in test/e2e/settings.spec.ts
+  @test e2e: dragging a file over "Imagery JSON Definition" shows the dashed drop highlight, which clears when the drag leaves or the file is dropped
+-->
 <template>
   <form
     class="card mb-4 setting-card-item"
@@ -40,16 +44,12 @@
           <a
             :href="imagerySchemaUrl"
             target="_blank"
-          >
-            JSON Schema
-          </a>
+          >JSON Schema</a>
           for the required format and an
           <a
             :href="imageryExampleUrl"
             target="_blank"
-          >
-            example
-          </a>.
+          >example</a>.
         </div>
         <div
           v-if="imageryError"
@@ -163,5 +163,11 @@ async function saveImageryConfiguration() {
 }
 .horizontal-separator {
   border-top: 1px dashed;
+}
+// Scoped here, with the box: the settings page's scoped styles can't reach it.
+.drag-over {
+  border-style: dashed;
+  border-color: var(--bs-primary);
+  background-color: var(--bs-light);
 }
 </style>

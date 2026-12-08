@@ -138,6 +138,8 @@ async function stubHappyPath(
   await page.route('**/workspaces', (route: Route) => {
     if (route.request().method() !== 'POST') return route.continue();
     if (override.workspace) {
+      // No Content-Type: not a reason to show (only JSON or plain text is), so the
+      // error gives the request's status line instead.
       return route.fulfill({ status: 500, body: 'workspace create failed' });
     }
     return route.fulfill({ status: 201, json: { workspaceId: NEW_WORKSPACE_ID } });
@@ -176,7 +178,7 @@ async function fillForm(page: Page) {
   // Pick the project group via the typeahead picker.
   const pgInput = page.locator('#create_tdei_project_group');
   await pgInput.click();
-  await page.getByRole('listitem').filter({ hasText: 'Puget Sound' }).first().click();
+  await page.getByRole('option', { name: 'Puget Sound', exact: true }).click();
 
   await page.getByRole('combobox', { name: 'Dataset Selection' }).click();
   await page.getByRole('option', { name: /Downtown Sidewalks/ }).click();
@@ -265,7 +267,7 @@ test.describe('create workspace from TDEI', () => {
     await page.goto('/workspace/create/tdei');
     const pgInput = page.locator('#create_tdei_project_group');
     await pgInput.click();
-    await page.getByRole('listitem').filter({ hasText: 'Puget Sound' }).first().click();
+    await page.getByRole('option', { name: 'Puget Sound', exact: true }).click();
     await page.getByRole('combobox', { name: 'Dataset Selection' }).click();
     await page.getByRole('option', { name: /Downtown Sidewalks/ }).click();
 

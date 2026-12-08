@@ -47,9 +47,7 @@ the URL)
         >
           The merge finished and created workspace {{ mergedWorkspaceId }}, but opening its
           editor failed.
-          <b-link :to="editorRoute(mergedWorkspaceId, workspace.type)">
-            Open the merged workspace
-          </b-link>
+          <b-link :to="editorRoute(mergedWorkspaceId, workspace.type)">Open the merged workspace</b-link>
           or <b-link to="/dashboard">return to the dashboard</b-link>.
         </b-alert>
 
@@ -209,7 +207,7 @@ const isLead = computed(() => workspace.role === 'lead');
 
 const merger = workspaceMergerFactory.getThreeWayMerger(workspace);
 
-const [workspaces, { items: myProjectGroups }] = await Promise.all([
+const [workspaces, myProjectGroups] = await Promise.all([
   merger.getMergeTargets(),
   tdeiUserClient.getMyProjectGroups(1, '', 10000)
 ]);

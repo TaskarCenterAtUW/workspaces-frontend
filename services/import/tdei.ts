@@ -1,3 +1,7 @@
+// Test outline → generated in test/unit/services/tdei-import.test.ts
+// @test unit: when the workspace can't be created, context.error reads "Unexpected error: <reason>": the server's reason, read as services/http.ts reads it (a JSON detail or message, or a plain-text body, at most 300 characters), else the error's own message, "Workspaces request failed: <status text> (<url>)", when the body gives none, such as a proxy's HTML error page; an error without a response, such as a failed fetch, gives its text ("TypeError: Failed to fetch")
+
+import { resolveHttpErrorMessage } from '~/services/http';
 import type { WorkspacesClient } from '~/services/workspaces';
 import { WorkspacesClientError } from '~/services/workspaces';
 
@@ -48,12 +52,12 @@ export class TdeiImporter {
   }
 
   async _handleError(e: any) {
-    this._context.error = 'Unexpected error: ';
+    // The server's reason if it gives one in JSON or plain text, else the error's
+    // own status line, so a proxy's HTML error page doesn't show as markup.
+    const reason = e instanceof WorkspacesClientError
+      ? await resolveHttpErrorMessage(e, e.message)
+      : e.toString();
 
-    if (e instanceof WorkspacesClientError) {
-      this._context.error += await e.response.text();
-    } else {
-      this._context.error += e.toString();
-    }
+    this._context.error = `Unexpected error: ${reason}`;
   }
 }

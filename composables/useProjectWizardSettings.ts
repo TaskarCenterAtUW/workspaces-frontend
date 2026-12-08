@@ -42,7 +42,6 @@ export function useProjectWizardSettings(options: UseProjectWizardSettingsOption
         }
 
         return {
-          id: -1,
           authUid: assignment.userId,
           displayName: assignment.displayName || assignment.userId,
           email: assignment.email,

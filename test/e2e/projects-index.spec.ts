@@ -1,7 +1,7 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import {
   aWorkspace,
-  projectGroups,
+  projectGroups
 } from '../mocks/fixtures';
 
 const emptyProjects = {
@@ -9,8 +9,8 @@ const emptyProjects = {
   pagination: {
     page: 1,
     page_size: 10,
-    total: 0,
-  },
+    total: 0
+  }
 };
 
 test.describe('workspace projects', () => {
@@ -29,7 +29,7 @@ test.describe('workspace projects', () => {
       return route.fulfill({ json: aWorkspace });
     });
     await page.route('**/project-group-roles/**', route =>
-      route.fulfill({ json: projectGroups }),
+      route.fulfill({ json: projectGroups })
     );
     await page.route('**/workspaces/1/tasking/projects?**', (route) => {
       projectRequests++;

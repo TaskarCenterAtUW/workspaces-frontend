@@ -15,12 +15,11 @@ import type { Page } from '@playwright/test';
 //     ONLY when the workspace has a tdeiRecordId.
 // Plus the navbar needs workspaces/mine (stubbed by the shared fixture).
 //
-// The map (components/review/Map.vue) inits maplibre-gl (WebGL). In headless CI
-// the canvas may not render and changeset clicks (which call getAdiff -> OSM
-// element/way/node fetches) can't be exercised reliably. Where an assertion
-// truly needs the rendered GL canvas it is noted inline; everything DOM-level
-// (sidebar list, overlay/toolbar, attribute-diff panel, spinner, gear menu,
-// refresh button) is asserted directly.
+// The map (components/review/Map.vue) draws with maplibre-gl, which renders
+// headless in software (see CLAUDE.md). Tests assert through the DOM where they
+// can (sidebar list, overlay/toolbar, attribute-diff panel, spinner, gear menu,
+// refresh button, the editor's #map= hash). To select a changed element, a test
+// clicks the drawn changeset on the canvas (clickDrawnSidewalk).
 
 const TDEI_RECORD_ID = '55555555-5555-5555-5555-555555555555';
 
@@ -193,6 +192,61 @@ function sidebar(page: Page) {
   return page.locator('.review-sidebar');
 }
 
+// Changeset 4242's augmented diff, with one change: the sidewalk it created,
+// a way from its changes' south-west corner to their north-east corner.
+const sidewalkDiff = {
+  actions: [
+    {
+      type: 'create',
+      new: {
+        type: 'way',
+        id: 5001,
+        version: 1,
+        changeset: 4242,
+        timestamp: '2026-06-10T10:00:00Z',
+        user: 'mapper_jane',
+        uid: 7,
+        tags: { highway: 'footway', footway: 'sidewalk' },
+        nodes: [
+          { ref: -1, lat: 47.6, lon: -122.34 },
+          { ref: -2, lat: 47.61, lon: -122.33 }
+        ]
+      }
+    }
+  ]
+};
+
+// The middle of the sidewalk's changes, where the map is centered once it has
+// framed them.
+const SIDEWALK_CENTER = { lat: 47.605, lon: -122.335 };
+
+// A Bing imagery tile at zoom 10 or more, which the map requests only once it
+// has moved to an item: the tile's quadkey has a digit per zoom level.
+const FITTED_TILE = /tiles\/a[0-3]{10,}\.jpeg/;
+
+/**
+ * Clicks the middle of the map, where the framed sidewalk crosses, until the
+ * panel shows its attribute differences (the click finds what was drawn, so
+ * one made before the diff is drawn finds nothing).
+ */
+async function clickDrawnSidewalk(page: Page) {
+  const attributes = page.locator('.diff-attributes');
+
+  await expect(async () => {
+    await page.locator('.review-map canvas').click();
+    await expect(attributes).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+
+  return attributes;
+}
+
+/** The view in an editor URL's #map=zoom/lat/lon hash. */
+function editorView(url: string) {
+  const match = new URL(url).hash.match(/^#map=([^/]+)\/([^/]+)\/([^/&]+)/);
+  const [zoom, lat, lon] = (match?.slice(1) ?? []).map(Number);
+  return { zoom: zoom!, lat: lat!, lon: lon! };
+}
+
 // Freeze the clock so dayjs relative timestamps ("N days ago") rendered in the
 // sidebar are deterministic regardless of when the suite runs — otherwise the
 // ARIA snapshots drift as the calendar advances. All fixture dates are before
@@ -208,12 +262,11 @@ test.describe('workspace review', () => {
     test.beforeEach(async ({ page }) => {
       await seedAuthenticatedSession(page);
       await stubReviewApis(page);
-      // An empty diff exercises initial map drawing/style reset without
-      // depending on rendered WebGL features or external imagery services.
+      // An empty diff exercises the map's initial drawing and style reset
+      // without depending on what it draws.
       await page.route('**/workspaces/1/changesets/*/adiff', route =>
         route.fulfill({ json: { actions: [] } })
       );
-      await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
     });
 
     test('a direct link selects the changeset and finishes initial map loading', async ({ page }) => {
@@ -399,18 +452,22 @@ test.describe('workspace review', () => {
 
     await expect(overlay).toMatchAriaSnapshot();
 
-    // NOTE (maplibre): the attribute-diff panel (.diff-attributes) is populated
-    // by clicking a feature on the rendered adiff map (onAdiffClick), which
-    // requires the WebGL canvas. We assert the panel for a changeset selection
-    // is wired below but cannot drive the GL click here; this asserts the
-    // selection-side behavior that is DOM-observable.
+    // A changeset's attribute differences show for the element clicked on the
+    // map, which draws its diff.
+    await page.route('**/workspaces/1/changesets/4242/adiff', route =>
+      route.fulfill({ json: sidewalkDiff })
+    );
+    await sidebar(page).locator('.review-item', { hasText: 'Changeset' }).click();
+
+    const attributes = await clickDrawnSidewalk(page);
+    await expect(attributes.locator('header')).toContainText('Edge #5001 created by mapper_jane');
+    await expect(attributes.getByRole('row', { name: /footway = sidewalk/ })).toBeVisible();
   });
 
   // @test e2e: clicking the "edit" button in the review overlay opens the editor centered on the item (playwright snapshot this and assert() the URL has the proper hash for the map view)
   test('clicking edit opens the editor with a map-view hash in the URL', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubReviewApis(page);
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
     // The editor page itself will fetch the workspace; stub already covers it.
 
     await page.goto('/workspace/1/review');
@@ -463,7 +520,6 @@ test.describe('workspace review', () => {
   test('selecting Rapid 3 opens that editor at the reviewed location', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubReviewApis(page);
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
 
     await page.goto('/workspace/1/review');
 
@@ -496,7 +552,6 @@ test.describe('workspace review', () => {
   test('editing a pathways workspace opens Rapid 3, as from the dashboard', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubReviewApis(page, { workspace: { ...reviewWorkspace, type: 'pathways' } });
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
 
     await page.goto('/workspace/1/review');
 
@@ -521,7 +576,6 @@ test.describe('workspace review', () => {
     await seedAuthenticatedSession(page);
 
     await stubReviewApis(page);
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
 
     // Initial refresh is awaited before the page mounts. Gate the diff request
     // after selection to exercise the actual map loading overlay.
@@ -588,7 +642,7 @@ test.describe('workspace review', () => {
       uid: number,
       user: string,
       createdAt: string,
-      needsReview: boolean = false,
+      needsReview: boolean = false
     ) {
       return {
         ...changesets.changesets[0]!,
@@ -844,7 +898,7 @@ test.describe('workspace review', () => {
           types: query.get('types'),
           from: query.get('from'),
           user: query.get('user'),
-          teams: query.get('teams'),
+          teams: query.get('teams')
         };
       }).toEqual({ types: 'feedback', from: null, user: null, teams: null });
     });
@@ -1029,7 +1083,6 @@ test.describe('workspace review', () => {
     };
     await seedAuthenticatedSession(page);
     await stubReviewApis(page, { fixmes: [fixme] });
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
     // The element is fetched to draw it.
     const elementRequest = page.waitForRequest('**/osm/api/0.6/node/5.json');
     await page.route('**/osm/api/0.6/node/5.json', route => route.fulfill({
@@ -1109,6 +1162,9 @@ test.describe('workspace review', () => {
   test('both changeset and feedback entries display and are selectable', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubReviewApis(page);
+    await page.route('**/workspaces/1/changesets/4242/adiff', route =>
+      route.fulfill({ json: sidewalkDiff })
+    );
 
     await page.goto('/workspace/1/review');
 
@@ -1122,22 +1178,24 @@ test.describe('workspace review', () => {
     await expect(changesetItem).toContainText('#4242');
     await expect(feedbackItem).toContainText('#555');
 
-    // Selecting the changeset shows its overlay/toolbar with the right type+id.
+    // Selecting the changeset shows its overlay/toolbar with the right type+id,
+    // and its diff on the map, whose changed element shows its attributes.
     await changesetItem.click();
     const overlay = page.locator('.review-overlay');
     await expect(overlay.locator('.review-toolbar')).toContainText('Changeset');
     await expect(overlay.locator('.review-toolbar')).toContainText('#4242');
+    const attributes = await clickDrawnSidewalk(page);
+    await expect(attributes.locator('header')).toContainText('Edge #5001 created by mapper_jane');
 
-    // Selecting the feedback swaps the overlay to the feedback item.
+    // Selecting the feedback swaps the overlay to the feedback item, and the
+    // map to its text at its location.
     await feedbackItem.click();
     await expect(overlay.locator('.review-toolbar')).toContainText('Feedback');
     await expect(overlay.locator('.review-toolbar')).toContainText('#555');
+    await expect(page.locator('.maplibregl-popup')).toContainText(selectedFeedback.feedback_text);
+    await expect(attributes).toHaveCount(0);
 
     await expect(sidebar(page)).toMatchAriaSnapshot();
-
-    // NOTE (maplibre): asserting the populated .diff-attributes panel requires a
-    // click on a feature in the rendered WebGL adiff map (onAdiffClick), which is
-    // unreliable headless. The selection -> overlay wiring is asserted above.
   });
 
   // @test e2e: the discussion panel lists an item's comments and a newly posted
@@ -1240,13 +1298,11 @@ test.describe('workspace review', () => {
     await page.route('**/workspaces/1/changesets/*/adiff', route =>
       route.fulfill({ json: { actions: [] } })
     );
-    await page.route('https://ecn.*.tiles.virtualearth.net/**', route => route.abort());
     await page.route('**/osm/api/0.6/changeset/4242.json**', route =>
       route.fulfill({ json: { changeset: { ...changesets.changesets[0], comments } } })
     );
 
-    // Select by clicking rather than a ?changeset= deep link, which is flaky
-    // headless (see the changeset deep links tests).
+    // Select the changeset by clicking it in the list, as a user does.
     await page.goto('/workspace/1/review');
     // Selecting a changeset sets ?changeset=, which makes the page reload the
     // list (changesets, then notes) with resolved items included. That swaps
@@ -1324,7 +1380,8 @@ test.describe('workspace review', () => {
 
     await expect(discussion.locator('.message-list')).toContainText('Please fix the crossing.');
     await expect(discussion.locator('textarea')).toHaveValue('');
-    await expect(page.locator('.Toastify__toast--error')).toHaveCount(0);
+    // Counted at once: toHaveCount(0) would wait out an error toast's auto-close.
+    expect(await page.locator('.Toastify__toast--error').count()).toBe(0);
   });
 
   // @test e2e: a changeset comment the server accepts but does not save is
@@ -1359,6 +1416,210 @@ test.describe('workspace review', () => {
     const errorToast = page.locator('.Toastify__toast--error');
     await expect(errorToast).toContainText('was not saved');
     await expect(discussion.locator('textarea')).toHaveValue('Please fix the crossing.');
+  });
+
+  // The review map's own outline (components/review/Map.vue).
+  test.describe('the map', () => {
+    test.beforeEach(async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubReviewApis(page);
+    });
+
+    // @test e2e: clicking a changed element of a drawn changeset shows its attribute differences in the panel
+    test('clicking a changed element of a drawn changeset shows its attribute differences', async ({ page }) => {
+      await page.route('**/workspaces/1/changesets/4242/adiff', route =>
+        route.fulfill({ json: sidewalkDiff })
+      );
+
+      await page.goto('/workspace/1/review?changeset=4242');
+
+      const attributes = await clickDrawnSidewalk(page);
+      await expect(attributes.locator('header')).toContainText('Edge #5001 created by mapper_jane');
+      await expect(attributes.getByRole('row', { name: /highway = footway/ })).toBeVisible();
+      await expect(attributes.getByRole('row', { name: /footway = sidewalk/ })).toBeVisible();
+    });
+
+    // @test e2e: when a changeset's diff request fails, the map shows "Could not display changeset
+    //            data. Try again or select a different changeset." with "Try again", which hides the
+    //            error, requests the diff again and shows the result
+    test('a changeset whose diff fails to load can be tried again', async ({ page }) => {
+      let diffRequests = 0;
+      await page.route('**/workspaces/1/changesets/4242/adiff', (route) => {
+        diffRequests++;
+        return diffRequests === 1
+          ? route.fulfill({ status: 500, json: { detail: 'Internal Server Error' } })
+          : route.fulfill({ json: { actions: [] } });
+      });
+
+      await page.goto('/workspace/1/review?changeset=4242');
+
+      const error = page.getByRole('alert')
+        .filter({ hasText: 'Could not display changeset data. Try again or select a different changeset.' });
+      await expect(error).toBeVisible();
+
+      await error.getByRole('button', { name: 'Try again' }).click();
+
+      await expect(page.getByRole('status').filter({ hasText: 'This changeset contains no changes.' }))
+        .toBeVisible();
+      await expect(error).toBeHidden();
+      expect(diffRequests).toBe(2);
+    });
+
+    // @test e2e: "Edit Here" before the map has been moved to any item (an empty changeset selected
+    //            first) opens the editor at the workspace's extent (the #map= hash the editor derives
+    //            from the workspace's bbox), not at #map=0/0/0
+    test('"Edit Here" before the map has shown an item opens the editor at the workspace\'s extent', async ({ page }) => {
+      await page.route('**/workspaces/1/changesets/4242/adiff', route =>
+        route.fulfill({ json: { actions: [] } })
+      );
+      await page.route('**/workspaces/1/bbox', route => route.fulfill({
+        json: { min_lat: 47.6, min_lon: -122.34, max_lat: 47.62, max_lon: -122.32 }
+      }));
+
+      await page.goto('/workspace/1/review?changeset=4242');
+      await expect(page.getByRole('status').filter({ hasText: 'This changeset contains no changes.' }))
+        .toBeVisible();
+
+      await page.locator('.review-toolbar').getByRole('button', { name: /Edit Here/ }).click();
+
+      await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid#map=/);
+      const view = editorView(page.url());
+      expect(view.lat).toBeCloseTo(47.61, 4);
+      expect(view.lon).toBeCloseTo(-122.33, 4);
+      expect(view.zoom).toBeGreaterThan(10);
+    });
+
+    // @test e2e: a changeset with changes is framed at desktop size and on a 390×844 phone: once it
+    //            draws, the "Edit Here" hash is centered on the changes
+    for (const [device, viewport] of [
+      ['at desktop size', undefined],
+      ['on a 390×844 phone', { width: 390, height: 844 }]
+    ] as const) {
+      test(`a changeset is framed ${device}`, async ({ page }) => {
+        if (viewport) {
+          await page.setViewportSize(viewport);
+        }
+        await page.route('**/workspaces/1/changesets/4242/adiff', route =>
+          route.fulfill({ json: sidewalkDiff })
+        );
+        const framed = page.waitForRequest(FITTED_TILE);
+
+        await page.goto('/workspace/1/review?changeset=4242');
+        await framed;
+        await expect(page.locator('.map-loading-overlay')).toBeHidden();
+
+        // Below 576 px wide the button shows only its icon.
+        await page.locator('.review-editor-dropdown').getByRole('button').first().click();
+
+        await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid#map=/);
+        const view = editorView(page.url());
+        expect(view.lat).toBeCloseTo(SIDEWALK_CENTER.lat, 4);
+        expect(view.lon).toBeCloseTo(SIDEWALK_CENTER.lon, 4);
+        expect(view.zoom).toBeGreaterThan(10);
+        expect(view.zoom).toBeLessThanOrEqual(18);
+      });
+    }
+
+    // @test e2e: a changeset selected while the page is hidden (a background tab) is drawn once the
+    //            page is shown, without "Could not display changeset data", however long it was hidden
+    test('a changeset selected on a hidden page is drawn once the page is shown', async ({ page }) => {
+      // A background tab, as far as the map can tell: the page reports itself
+      // hidden, and animation frames, on which the map loads its style, wait
+      // until it is shown. Timers still run, as they do in a background tab.
+      await page.addInitScript(() => {
+        let hidden = false;
+        const waiting: FrameRequestCallback[] = [];
+        const requestFrame = window.requestAnimationFrame.bind(window);
+
+        Object.defineProperty(Document.prototype, 'visibilityState', {
+          configurable: true,
+          get: () => (hidden ? 'hidden' : 'visible')
+        });
+        Object.defineProperty(Document.prototype, 'hidden', { configurable: true, get: () => hidden });
+
+        window.requestAnimationFrame = (callback) => {
+          if (!hidden) {
+            return requestFrame(callback);
+          }
+          waiting.push(callback);
+          return 0;
+        };
+
+        (window as unknown as { setPageHidden(value: boolean): void }).setPageHidden = (value) => {
+          hidden = value;
+          document.dispatchEvent(new Event('visibilitychange'));
+          if (!hidden) {
+            for (const callback of waiting.splice(0)) {
+              requestFrame(callback);
+            }
+          }
+        };
+      });
+      const setPageHidden = (hidden: boolean) => page.evaluate(
+        value => (window as unknown as { setPageHidden(value: boolean): void }).setPageHidden(value),
+        hidden
+      );
+      await page.route('**/workspaces/1/changesets/4242/adiff', route =>
+        route.fulfill({ json: sidewalkDiff })
+      );
+
+      await page.goto('/workspace/1/review');
+      await expect(sidebar(page).locator('.review-item')).toHaveCount(3);
+      await setPageHidden(true);
+
+      const diffResponse = page.waitForResponse('**/workspaces/1/changesets/4242/adiff');
+      await sidebar(page).locator('.review-item', { hasText: 'Changeset' }).click();
+      await diffResponse;
+      // Ten minutes in the background, a minute at a time, so that most of it
+      // passes while the map waits for its style, however soon it gets there.
+      for (let minute = 0; minute < 10; minute++) {
+        await page.clock.fastForward('01:00');
+        await page.waitForTimeout(100);
+      }
+
+      await setPageHidden(false);
+
+      const attributes = await clickDrawnSidewalk(page);
+      await expect(attributes.locator('header')).toContainText('Edge #5001 created by mapper_jane');
+      await expect(page.getByText('Could not display changeset data')).toHaveCount(0);
+    });
+
+    // @test e2e: in a browser without WebGL2, the map's place says "The map could not be loaded." and
+    //            the rest of the Review page keeps working
+    test('without WebGL2 the map says it could not be loaded, and the rest of the page works', async ({ page }) => {
+      await page.addInitScript(() => {
+        const getContext = HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof getContext>) {
+          return args[0] === 'webgl2' ? null : getContext.apply(this, args);
+        } as typeof getContext;
+      });
+      const pageErrors: string[] = [];
+      page.on('pageerror', error => pageErrors.push(error.message));
+      await page.route('**/workspaces/1/changesets/4242/adiff', route =>
+        route.fulfill({ json: sidewalkDiff })
+      );
+      await page.route('**/workspaces/1/bbox', route => route.fulfill({
+        json: { min_lat: 47.6, min_lon: -122.34, max_lat: 47.62, max_lon: -122.32 }
+      }));
+
+      await page.goto('/workspace/1/review');
+
+      await expect(page.locator('.map-container').getByText('The map could not be loaded.')).toBeVisible();
+      await expect(sidebar(page).locator('.review-item')).toHaveCount(3);
+
+      await sidebar(page).locator('.review-item', { hasText: 'Changeset' }).click();
+      await expect(page.locator('.review-toolbar')).toContainText('Changeset: #4242');
+      await expect(page.locator('.map-loading-overlay')).toBeHidden();
+      await expect(page.getByText('Could not display changeset data')).toHaveCount(0);
+
+      await sidebar(page).locator('.review-item', { hasText: 'Feedback' }).click();
+      await expect(page.locator('.review-toolbar')).toContainText('Feedback: #555');
+
+      // With no map to say where, the editor opens at the workspace's extent.
+      await page.locator('.review-toolbar').getByRole('button', { name: /Edit Here/ }).click();
+      await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid#map=[\d.]+\/47\.61\d*\/-122\.33\d*$/);
+      expect(pageErrors).toEqual([]);
+    });
   });
 
   // @test e2e: validate that all the API calls used on this page match the Swagger spec

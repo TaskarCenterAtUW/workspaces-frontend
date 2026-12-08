@@ -20,12 +20,12 @@ describe('prepareAdiffForMap', () => {
               role: 'outer',
               nodes: [
                 { ref: 1, lat: 47.6, lon: -122.3 },
-                { ref: 2, lat: 47.7, lon: -122.4 },
-              ],
-            },
-          ],
-        },
-      }],
+                { ref: 2, lat: 47.7, lon: -122.4 }
+              ]
+            }
+          ]
+        }
+      }]
     } as unknown as AugmentedDiff;
 
     const prepared = prepareAdiffForMap(adiff);

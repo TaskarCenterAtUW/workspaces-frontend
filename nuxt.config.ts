@@ -1,11 +1,41 @@
+import { createRequire } from 'node:module';
+import { dirname, join } from 'node:path';
 import istanbul from 'vite-plugin-istanbul';
+
+/**
+ * vite-plugin-istanbul, with the coverage of .vue files on the right lines.
+ *
+ * The plugin (v9) instruments the code compiled from a .vue file against a
+ * made-up source map, which maps line N of that code to line N of the .vue file
+ * (https://github.com/iFaxity/vite-plugin-istanbul/issues/435). Compiling moves
+ * the code around, so e2e hits landed on comments, blank lines and types instead
+ * of the statements. Other files it instruments against Vite's real source map,
+ * so it's given a .vue file's code under an id that it doesn't take for a Vue
+ * chunk but still reads as that file (X.vue?vue&istanbul in place of X.vue or
+ * X.vue?vue&type=script&…). That leans on how the plugin reads ids: recheck it
+ * when upgrading the plugin, and drop it once the issue is fixed.
+ */
+function istanbulPlugin(options: Parameters<typeof istanbul>[0]) {
+  const plugin = istanbul(options);
+  const transform = plugin.transform as (this: unknown, code: string, id: string, ...rest: unknown[]) => unknown;
+  plugin.transform = function (this: unknown, code: string, id: string, ...rest: unknown[]) {
+    // When the code is in X.vue?vue&type=script…, X.vue only imports it. The
+    // plugin skips that module by its own id; instrumenting it too would record
+    // a second coverage object for X.vue.
+    const isVueCode = /\.vue(\?vue&type=script|$)/.test(id) && !code.includes('import _sfc_main from');
+    return transform.call(this, code, isVueCode ? `${id.split('?')[0]}?vue&istanbul` : id, ...rest);
+  } as typeof plugin.transform;
+  return plugin;
+}
 
 // Only instrument the client bundle for coverage when COVERAGE is set (the e2e
 // coverage run sets it via playwright.config.ts webServer env). Normal dev and
 // production builds never load this plugin, so no coverage counters ship.
 const coveragePlugins = process.env.COVERAGE
-  ? [istanbul({
-      include: ['components/**', 'pages/**', 'composables/**', 'services/**', 'util/**', 'middleware/**', 'plugins/**', 'layouts/**', 'app.vue'],
+  ? [istanbulPlugin({
+      // All of the app's own source. Coverage leaves out any file in neither this
+      // list nor vitest.config.ts's, so add new folders and top-level files here.
+      include: ['components/**', 'pages/**', 'composables/**', 'services/**', 'util/**', 'middleware/**', 'plugins/**', 'layouts/**', 'app/**', 'app.vue', 'error.vue'],
       extension: ['.js', '.ts', '.vue'],
       requireEnv: false,
       // The e2e coverage run serves a production build (nuxt build && preview) so
@@ -13,6 +43,14 @@ const coveragePlugins = process.env.COVERAGE
       forceBuildInstrument: true
     })]
   : [];
+
+// Nuxt's own router options, whose scroll behaviour app/router.options.ts wraps.
+// The nuxt package doesn't export them, and the app's options replace them
+// rather than merge with them.
+const nuxtRouterOptions = join(
+  dirname(createRequire(import.meta.url).resolve('nuxt/package.json')),
+  'dist/pages/runtime/router.options.js'
+);
 
 // https://nuxt.com/docs/api/configuration/nuxt-config
 export default defineNuxtConfig({
@@ -46,6 +84,11 @@ export default defineNuxtConfig({
       // set by deploy-to-azure.yml), or development when ENV is unset.
       sentryEnvironment: process.env.ENV || 'development'
     }
+  },
+  // Source is at the root; otherwise Nuxt 4 uses app/ once it holds more than router.options.ts.
+  srcDir: '.',
+  alias: {
+    '#nuxt-router-options': nuxtRouterOptions
   },
   sourcemap: { client: 'hidden' },
   devServer: {

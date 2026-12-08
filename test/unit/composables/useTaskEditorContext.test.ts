@@ -34,7 +34,7 @@ describe('useTaskEditorContext', () => {
     expect(context.reviewFeedbackIsIncomplete.value).toBe(false);
     expect(context.buildFeedbackPayload()).toEqual({
       notes: 'Map the missing buildings.',
-      reasonCategory: 'incomplete_mapping',
+      reasonCategory: 'incomplete_mapping'
     });
   });
 });

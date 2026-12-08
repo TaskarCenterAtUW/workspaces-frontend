@@ -508,6 +508,11 @@ function onFileDrop(event: DragEvent) {
   border: 1px solid #f0d3b5;
 }
 
+// Each warning (an upload's ignored parts, a large area) starts on its own line.
+.project-wizard-area-message-warning span {
+  white-space: pre-line;
+}
+
 .project-wizard-area-message-error {
   color: #a13032;
   background-color: #fff3f2;
