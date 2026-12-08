@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   changedStopLevels,
+  commitProps,
   FAR_END_ALPHA,
   graphEntities,
   LEVEL_FILTER_ID,
@@ -9,7 +10,8 @@ import {
   referenceLegend,
   referencePaths,
   referenceUrls,
-  STATION_HIGHLIGHT
+  STATION_HIGHLIGHT,
+  undoLabel
 } from '~/services/rapid3-levels';
 
 // Rapid3LevelTools against a minimal fake of the Rapid 3 context: a two-layer
@@ -191,7 +193,7 @@ describe('Rapid3LevelTools', () => {
     tools.refresh();
 
     expect(context.systems.editor.perform).toHaveBeenCalledTimes(1);
-    expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Set level L0', selectedIDs: ['n3'] });
+    expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Set level L0', selectedIDs: ['n3'], selectionAfter: ['n3'] });
     expect(context.graph.hasEntity('n3')!.tags).toEqual({ location_type: '2', stop_name: 'Main entrance', level_id: 'L0' });
     expect(tools.unleveled.value).toEqual([]);
   });
@@ -260,7 +262,7 @@ describe('Rapid3LevelTools', () => {
     tools.refresh();
 
     expect(context.graph.hasEntity('a2')!.tags!.level_id).toBe('L-1');
-    expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Set level_id L-1', selectedIDs: ['a2'] });
+    expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Set level_id L-1', selectedIDs: ['a2'], selectionAfter: ['a2'] });
     expect(tools.levelAreasMissingId.value).toEqual([]);
     expect(tools.fillLevelId('a2')).toBeUndefined(); // already has one
   });
@@ -295,7 +297,7 @@ describe('Rapid3LevelTools', () => {
     expect([index('a0'), index('a0b'), index('a1'), index('a2')]).toEqual(['0', '0', '-1', '-2']);
     expect(context.systems.editor.perform).toHaveBeenCalledTimes(1);
     expect(context.systems.editor.perform.mock.calls[0]).toHaveLength(1); // only UP changed
-    expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Reordered levels', selectedIDs: [] });
+    expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Reordered levels', selectedIDs: [], selectionAfter: [] });
     expect(tools.levels.value.map(level => [level.levelId, level.index])).toEqual([
       ['UP', -2], ['L1', -1], ['L0', 0], ['ROOF', undefined]
     ]);
@@ -361,7 +363,8 @@ describe('Rapid3LevelTools', () => {
       expect(context.systems.editor.perform).toHaveBeenCalledTimes(1);
       expect(context.systems.editor.commit).toHaveBeenCalledWith({
         annotation: 'Refit level L0\'s outline to its stops',
-        selectedIDs: ['a0']
+        selectedIDs: ['a0'],
+        selectionAfter: ['a0']
       });
       expect(tools.largeLevelAreas.value).toEqual([]); // the warning clears
     });
@@ -462,7 +465,7 @@ describe('Rapid3LevelTools', () => {
         expect(Math.min(...lons(context, ['d1', 'd2', 'd3', 'd4']))).toBeLessThan(0.02);
         expect(Math.max(...lons(context, ['d1', 'd2', 'd3', 'd4']))).toBeGreaterThan(0.02);
         expect(context.systems.editor.perform).toHaveBeenCalledTimes(1);
-        expect(context.systems.editor.commitAppend).toHaveBeenCalledWith({ annotation: 'Changed tags', selectedIDs: [] });
+        expect(context.systems.editor.commitAppend).toHaveBeenCalledWith({ annotation: 'Changed tags', selectedIDs: [], selectionAfter: [] });
         expect(context.systems.editor.commit).not.toHaveBeenCalled();
         expect(tools.largeLevelAreas.value.map(area => area.id)).not.toContain('a0');
       });
@@ -526,7 +529,7 @@ describe('Rapid3LevelTools', () => {
       expect(tools.outlineMissingLevels()).toBe(2);
       const outlined = graphEntities(context.graph).filter(e => e.type === 'way' && e.id.startsWith('w-'));
       expect(outlined.map(way => [way.tags!.level_id, way.tags!.level_index]).sort()).toEqual([['L0', '5'], ['L1', '6']]);
-      expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Outlined 2 levels', selectedIDs: [] });
+      expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Outlined 2 levels', selectedIDs: [], selectionAfter: [] });
 
       // Nothing left to do: no edit.
       expect(tools.outlineMissingLevels()).toBe(0);
@@ -656,7 +659,7 @@ describe('Rapid3LevelTools', () => {
     expect(['a1', 'a2', 'a3', 'a4'].map(index)).toEqual(['1', '0', '0', '2']);
     expect(context.systems.editor.perform).toHaveBeenCalledTimes(1);
     expect(context.systems.editor.perform.mock.calls[0]).toHaveLength(3); // a4 unchanged
-    expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Renumbered levels', selectedIDs: [] });
+    expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Renumbered levels', selectedIDs: [], selectionAfter: [] });
   });
 
   it('renumbers around street level, keeping below-ground levels negative', () => {
@@ -1109,12 +1112,25 @@ describe('Rapid3LevelTools', () => {
       context.systems.editor.emit('stablechange');
 
       expect(context.graph.hasEntity('s1')!.tags).toEqual({ location_type: '1', stop_name: 'Central', stop_id: 'STN_CENTRAL' });
-      expect(context.systems.editor.commitAppend).toHaveBeenCalledWith({ annotation: 'Changed tags', selectedIDs: ['e1'] });
+      expect(context.systems.editor.commitAppend).toHaveBeenCalledWith({ annotation: 'Changed tags', selectedIDs: ['e1'], selectionAfter: ['e1'] });
       expect(context.systems.editor.commit).not.toHaveBeenCalled();
 
       // Nothing more to write after that.
       context.systems.editor.emit('stablechange');
       expect(context.systems.editor.commitAppend).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the user\'s undo label with Rapid 3.0.0-pre.5, which has getUndoEdit instead of getUndoAnnotation', () => {
+      const context = fakeContext(data());
+      const editor = context.systems.editor as any;
+      delete editor.getUndoAnnotation;
+      editor.getUndoEdit = () => ({ label: 'Changed tags' });
+      new Rapid3LevelTools(context);
+
+      context.local.set('e1', { ...context.graph.hasEntity('e1')!, tags: { location_type: '2', parent_station: 'STN_CENTRAL' } });
+      editor.emit('stablechange');
+
+      expect(editor.commitAppend).toHaveBeenCalledWith(expect.objectContaining({ annotation: 'Changed tags' }));
     });
 
     it('writes nothing while no stop uses the suggestion', () => {
@@ -1173,7 +1189,7 @@ describe('Rapid3LevelTools', () => {
       expect(Math.min(...corners.map(([lon]) => lon))).toBeLessThan(-122.300);
       expect(Math.max(...corners.map(([, lat]) => lat))).toBeGreaterThan(47.601);
 
-      expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Outlined level ROOF', selectedIDs: [wayId] });
+      expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Outlined level ROOF', selectedIDs: [wayId], selectionAfter: [wayId] });
       expect(context.enter).toHaveBeenCalledWith('select-osm', { selection: { osm: [wayId] } });
       expect(tools.levels.value.find(level => level.levelId === 'ROOF')!.areaIds).toEqual([wayId]);
     });
@@ -1187,7 +1203,7 @@ describe('Rapid3LevelTools', () => {
       expect(wayIds).toHaveLength(2);
       expect(wayIds.map(id => context.graph.hasEntity(id)!.tags!.level_index)).toEqual(['1', '2']);
       expect(context.systems.editor.perform).toHaveBeenCalledTimes(1);
-      expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Outlined 2 levels', selectedIDs: wayIds });
+      expect(context.systems.editor.commit).toHaveBeenCalledWith({ annotation: 'Outlined 2 levels', selectedIDs: wayIds, selectionAfter: wayIds });
       expect(context.enter).not.toHaveBeenCalled();
     });
 
@@ -1204,46 +1220,83 @@ describe('Rapid3LevelTools', () => {
     // L0 platform n1 --elevator w9-- n2 on L1: on L0, n2 is drawn only as the far end.
     const data = () => [...station(), way('w9', ['n1', 'n2'], { pathway_mode: '5' })];
 
-    function fakeOsmLayer() {
-      class PixiLayerOsm {
-        features = new Map<string, any>();
-        render() {}
+    // Rapid's point feature: the style setter is inherited, as in Rapid, where
+    // it's on AbstractPixiFeature. The OSM layer sets a point's style after its data.
+    function fakePointClass() {
+      class AbstractPixiFeature {
+        _style: any = null;
+        constructor(public layer: { id: string }, public data: { id: string }) {}
+        get style() { return this._style; }
+        set style(props: any) { this._style = props; }
       }
-      (globalThis as any).Rapid.PixiLayerOsm = PixiLayerOsm;
-      const layer = new PixiLayerOsm();
-      for (const id of ['n1', 'n2', 'n3']) {
-        layer.features.set(`osm-${id}`, { type: 'Point', data: { id }, container: { alpha: 1 } });
-      }
-      layer.features.set('osm-w9', { type: 'Line', data: { id: 'w9' }, container: { alpha: 1 } });
-      return layer;
+      class PixiFeaturePoint extends AbstractPixiFeature {}
+      (globalThis as any).Rapid.PixiFeaturePoint = PixiFeaturePoint;
+      return PixiFeaturePoint;
     }
-    const alphas = (layer: any) => Object.fromEntries([...layer.features.values()].map((f: any) => [f.data.id, f.container.alpha]));
+    const styled = (point: any, style: any = { marker: { image: 'largeCircle' }, icon: { image: 'stop' } }) => {
+      point.style = style;
+      return { marker: point.style.marker.opacity ?? 1, icon: point.style.icon.opacity ?? 1 };
+    };
 
-    it('fades stops outside the shown level, and restores them', () => {
-      const layer = fakeOsmLayer();
+    it('fades the marker and icon of a stop outside the shown level, as the OSM layer styles it', () => {
+      const Point = fakePointClass();
       const tools = new Rapid3LevelTools(fakeContext(data()));
+      const [n1, n2, n3] = ['n1', 'n2', 'n3'].map(id => new Point({ id: 'osm' }, { id }));
 
-      layer.render();
-      expect(alphas(layer)).toEqual({ n1: 1, n2: 1, n3: 1, w9: 1 }); // everything shown
+      expect(styled(n2)).toEqual({ marker: 1, icon: 1 }); // everything shown
 
       tools.showLevel('L0');
-      layer.render();
-      // n2 is on L1; n3 (an entrance with no level) isn't outside; lines aren't faded.
-      expect(alphas(layer)).toEqual({ n1: 1, n2: FAR_END_ALPHA, n3: 1, w9: 1 });
+      // n2 is on L1; n1 is on L0, and n3 (an entrance with no level) isn't outside.
+      expect(styled(n2)).toEqual({ marker: FAR_END_ALPHA, icon: FAR_END_ALPHA });
+      expect(styled(n1)).toEqual({ marker: 1, icon: 1 });
+      expect(styled(n3)).toEqual({ marker: 1, icon: 1 });
 
       tools.showView(undefined);
-      layer.render();
-      expect(alphas(layer)).toEqual({ n1: 1, n2: 1, n3: 1, w9: 1 });
+      expect(styled(n2)).toEqual({ marker: 1, icon: 1 });
     });
 
-    it('leaves opacity it didn\'t set alone', () => {
-      const layer = fakeOsmLayer();
+    it('fades from the opacity Rapid gave the style, and keeps the rest of it', () => {
+      const Point = fakePointClass();
+      const tools = new Rapid3LevelTools(fakeContext(data()));
+      const n2 = new Point({ id: 'osm' }, { id: 'n2' });
+      tools.showLevel('L0');
+
+      n2.style = { marker: { image: 'largeCircle', opacity: 0.5 }, icon: { image: 'stop' }, label: { color: 1 } };
+
+      expect(n2.style).toEqual({
+        marker: { image: 'largeCircle', opacity: 0.5 * FAR_END_ALPHA },
+        icon: { image: 'stop', opacity: FAR_END_ALPHA },
+        label: { color: 1 }
+      });
+    });
+
+    it('leaves points of other layers alone, even with the same ID', () => {
+      const Point = fakePointClass();
+      const tools = new Rapid3LevelTools(fakeContext(data()));
+      tools.showLevel('L0');
+
+      expect(styled(new Point({ id: 'rapid' }, { id: 'n2' }))).toEqual({ marker: 1, icon: 1 });
+    });
+
+    it('styles every point again when the view changes, by marking the OSM layer dirty', () => {
+      fakePointClass();
+      const context = fakeContext(data());
+      const tools = new Rapid3LevelTools(context);
+
+      tools.showLevel('L0');
+
+      // The map marks its OSM layer dirty on 'filterchange'; a dirty feature is styled again.
+      expect(context.systems.filters.emit).toHaveBeenCalledWith('filterchange');
+    });
+
+    it('is installed once, however many level tools there are', () => {
+      const Point = fakePointClass();
       new Rapid3LevelTools(fakeContext(data()));
-      layer.features.get('osm-n1').container.alpha = 0.5; // set by Rapid
+      const installed = Object.getOwnPropertyDescriptor(Point.prototype, 'style')!.set;
+      new Rapid3LevelTools(fakeContext(data()));
 
-      layer.render();
-
-      expect(layer.features.get('osm-n1').container.alpha).toBe(0.5);
+      expect(installed).toBeDefined();
+      expect(Object.getOwnPropertyDescriptor(Point.prototype, 'style')!.set).toBe(installed);
     });
   });
 
@@ -1540,5 +1593,22 @@ describe('with Rapid 3.0.0-pre.4', () => {
     expect(context.enter).toHaveBeenCalledWith('select', { selection: ['n1'] });
     expect(context.enter).toHaveBeenCalledWith('select', { selection: ['a0'] });
     expect(context.enter).not.toHaveBeenCalledWith('select-osm', expect.anything());
+  });
+});
+
+describe('commits across Rapid builds', () => {
+  it('give what\'s selected after the edit both as selectedIDs (before 3.0.0-pre.5) and selectionAfter', () => {
+    expect(commitProps('Outlined level L1', ['w1'])).toEqual({
+      annotation: 'Outlined level L1',
+      selectedIDs: ['w1'],
+      selectionAfter: ['w1']
+    });
+  });
+
+  it('read the undo label from getUndoAnnotation, or from getUndoEdit from 3.0.0-pre.5', () => {
+    expect(undoLabel({ getUndoAnnotation: () => 'Changed tags' })).toBe('Changed tags');
+    expect(undoLabel({ getUndoEdit: () => ({ label: 'Moved a point' }) })).toBe('Moved a point');
+    expect(undoLabel({ getUndoEdit: () => undefined })).toBeUndefined();
+    expect(undoLabel({})).toBeUndefined();
   });
 });

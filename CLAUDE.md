@@ -31,6 +31,7 @@ an **OpenAPI contract validator**. Config: [vitest.config.ts](vitest.config.ts),
 ./run-tests.sh            # eslint + unit + e2e
 ./run-tests.sh unit       # vitest only
 ./run-tests.sh e2e        # playwright only
+./run-tests.sh integrations   # the deployed Rapid builds (needs the network)
 ./run-tests.sh --update-snapshots   # extra args pass through to playwright
 ```
 
@@ -77,6 +78,9 @@ test/
     fixtures.ts            # Playwright test fixture + seed helpers
     contract.ts            # recordContract(page) -> OpenAPI validator
     *.spec.ts              # one per page; *.aria.yml + *.png snapshots alongside
+  integrations/            # our edit page with the Rapid builds deployed now
+    harness.ts             # stubbed workspace, Rapid fetched from its storage
+    rapid2.spec.ts, rapid3.spec.ts
 ```
 
 ### Conventions
@@ -114,6 +118,25 @@ Pages carry `@test e2e:` / `@test unit:` outline comments at the top describing
 intended behavior. Tests are generated **to the comment (the spec), not the
 current code** — if the code diverges, the test is left RED to document the bug.
 Don't soften assertions to make buggy code pass.
+
+### Editor integrations
+
+Rapid 2 (OSW) and Rapid 3 (pathways) are deployed apart from this repo, to
+`wsrapid.blob.core.windows.net/editor/{dev,stage,prod}/`. A Rapid release can
+break us without any change here, and often quietly: many of our hooks into
+Rapid skip themselves when what they patch is gone. `npm run test:integrations`
+([playwright.integrations.config.ts](playwright.integrations.config.ts)) opens
+our edit page with each environment's builds (a Playwright project per
+environment) on a stubbed workspace. It checks that every Rapid member our code
+uses is still there, that each hook installed (the `__gtfs*` flags), and that
+the pathways tools still work: the whole-workspace load, level views and
+far-end fading, the station highlight, value labels, the GTFS validators,
+automatic outlines and their undo labels. CI runs it on every push as its own
+job, "Editor integrations", so a failure there with no related change of ours
+means a deployed Rapid build changed. When our code starts using another Rapid
+member, add it to the spec's path lists (`Rapid.X` names are read from the
+source). The iD-based Pathways editor isn't checked: it's only a fallback when
+no Rapid 3 URL is set.
 
 ## Background imagery
 

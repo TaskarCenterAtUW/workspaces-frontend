@@ -692,7 +692,7 @@ describe('Rapid3Manager whole-workspace load', () => {
   const status = (manager: Rapid3Manager) => manager.levelTools.value!.workspaceLoad.value;
   const LOADED = { ok: true, value: { data: [{ id: 'n1' }], seenIDs: new Set(['n1']) } };
 
-  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and OSM parser (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing)
+  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and its generic OSM JSON (or XML) parser, network:fetchAndParseOsmJson / network:fetchAndParseOsmXml (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing); a result whose entities come packed (as the OSM service's own parser returns them from Rapid 3.0.0-pre.5, which only Rapid can unpack) logs an error, merges nothing and sets 'failed'
   it('fetches the whole workspace through Rapid\'s network and parser, and merges it into the editor', async () => {
     getExportBbox.mockResolvedValue('1,2,3,4');
     const context = fakeContext();
@@ -706,8 +706,8 @@ describe('Rapid3Manager whole-workspace load', () => {
       'http://api.test/osm/api/0.6/map.json?bbox=1,2,3,4',
       {
         requestID: expect.stringMatching(/^osm-whole-workspace-7-/),
-        listenerID: 'osmService:fetchAndParse',
-        listenerData: { format: 'json', parserOptions: { skipSeen: false } },
+        listenerID: 'network:fetchAndParseOsmJson',
+        listenerData: { parserOptions: { skipSeen: false } },
         resultPriority: 'normal',
         timeout: 5 * 60 * 1000
       }
@@ -720,7 +720,7 @@ describe('Rapid3Manager whole-workspace load', () => {
     expect(manager.levelTools.value!.outlineMissingLevelsWhenSettled).toHaveBeenCalledOnce();
   });
 
-  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and OSM parser (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing)
+  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and its generic OSM JSON (or XML) parser, network:fetchAndParseOsmJson / network:fetchAndParseOsmXml (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing); a result whose entities come packed (as the OSM service's own parser returns them from Rapid 3.0.0-pre.5, which only Rapid can unpack) logs an error, merges nothing and sets 'failed'
   it('asks for XML when Rapid doesn\'t prefer JSON', async () => {
     getExportBbox.mockResolvedValue('1,2,3,4');
     const context = fakeContext();
@@ -729,11 +729,26 @@ describe('Rapid3Manager whole-workspace load', () => {
     await startedManager({ datatype: 'pathways', context });
     await settle();
 
-    const [url, { listenerData }] = context.systems.network.fetchEnvelope.mock.calls[0];
-    expect([url, listenerData.format]).toEqual(['http://api.test/osm/api/0.6/map?bbox=1,2,3,4', 'xml']);
+    const [url, { listenerID }] = context.systems.network.fetchEnvelope.mock.calls[0];
+    expect([url, listenerID]).toEqual(['http://api.test/osm/api/0.6/map?bbox=1,2,3,4', 'network:fetchAndParseOsmXml']);
   });
 
-  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and OSM parser (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing)
+  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and its generic OSM JSON (or XML) parser, network:fetchAndParseOsmJson / network:fetchAndParseOsmXml (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing); a result whose entities come packed (as the OSM service's own parser returns them from Rapid 3.0.0-pre.5, which only Rapid can unpack) logs an error, merges nothing and sets 'failed'
+  it('fails, without merging, if Rapid returns the entities packed', async () => {
+    getExportBbox.mockResolvedValue('1,2,3,4');
+    const context = fakeContext();
+    context.systems.network.fetchEnvelope.mockResolvedValue({ ok: true, value: { data: [], packed: { ids: new Uint32Array(1) } } });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { manager } = await startedManager({ datatype: 'pathways', context });
+    await settle();
+
+    expect(status(manager)).toBe('failed');
+    expect(context.systems.editor.merge).not.toHaveBeenCalled();
+    expect(consoleError).toHaveBeenCalledWith(expect.stringContaining('Rapid returned its entities packed'));
+    expect(context.systems.network.fetchEnvelope).toHaveBeenCalledOnce(); // not retried
+  });
+
+  // @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and its generic OSM JSON (or XML) parser, network:fetchAndParseOsmJson / network:fetchAndParseOsmXml (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing); a result whose entities come packed (as the OSM service's own parser returns them from Rapid 3.0.0-pre.5, which only Rapid can unpack) logs an error, merges nothing and sets 'failed'
   it('merges nothing from a result with no data', async () => {
     getExportBbox.mockResolvedValue('1,2,3,4');
     const context = fakeContext();
