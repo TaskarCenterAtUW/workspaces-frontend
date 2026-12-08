@@ -116,8 +116,102 @@
       />
       <div>
         <strong>Tasks created</strong>
-        <p>This project will be created with <strong>{{ generatedSummary.totalTasks }} tasks</strong>.</p>
+        <p>This project will be created with <strong>{{ taskCountToSave }} tasks</strong>.</p>
         <p>The size of each task is approximately <strong>{{ formattedTaskArea }}</strong></p>
+      </div>
+    </section>
+
+    <section
+      v-if="generatedSummary && !savedSummary && smallTaskCount > 0"
+      class="project-task-setup-callout project-task-setup-callout-warning"
+      data-testid="small-task-warning"
+    >
+      <app-icon
+        variant="warning"
+        size="18"
+        no-margin
+      />
+      <div>
+        <strong>{{ smallTaskSummary }}</strong>
+        <p>Review the flagged tasks on the map and select any valid exceptions to keep. All other tiny tasks will be discarded.</p>
+
+        <button
+          v-if="activeSmallTaskIndex === null"
+          class="btn project-task-setup-review-button"
+          type="button"
+          :disabled="generating || saving"
+          @click="emit('review-small-task', 0)"
+        >
+          <app-icon
+            variant="zoom_in"
+            size="18"
+            no-margin
+          />
+          Review {{ smallTaskCount === 1 ? 'task' : 'tasks' }} on map
+        </button>
+
+        <div
+          v-else
+          class="project-task-setup-small-task-review"
+        >
+          <div class="project-task-setup-small-task-navigation">
+            <button
+              class="btn project-task-setup-small-task-navigation-button"
+              type="button"
+              aria-label="Review previous small task"
+              :disabled="generating || saving || activeSmallTaskIndex === 0"
+              @click="emit('review-small-task', activeSmallTaskIndex - 1)"
+            >
+              <app-icon
+                variant="chevron_left"
+                size="18"
+                no-margin
+              />
+            </button>
+            <strong>Task {{ activeSmallTaskIndex + 1 }} of {{ smallTaskCount }}</strong>
+            <button
+              class="btn project-task-setup-small-task-navigation-button"
+              type="button"
+              aria-label="Review next small task"
+              :disabled="generating || saving || activeSmallTaskIndex === smallTaskCount - 1"
+              @click="emit('review-small-task', activeSmallTaskIndex + 1)"
+            >
+              <app-icon
+                variant="chevron_right"
+                size="18"
+                no-margin
+              />
+            </button>
+            <button
+              class="btn project-task-setup-review-button"
+              type="button"
+              :disabled="generating || saving"
+              @click="emit('review-small-task', activeSmallTaskIndex)"
+            >
+              <app-icon
+                variant="zoom_in"
+                size="18"
+                no-margin
+              />
+              Show on map
+            </button>
+          </div>
+
+          <label class="project-task-setup-small-task-keep">
+            <input
+              type="checkbox"
+              :checked="activeSmallTaskKept"
+              :disabled="saving"
+              @change="emit('set-small-task-kept', activeSmallTaskIndex, ($event.target as HTMLInputElement).checked)"
+            >
+            Keep this task
+          </label>
+        </div>
+
+        <p class="project-task-setup-small-task-result">
+          <strong>{{ keptSmallTaskCount }}</strong> kept ·
+          <strong>{{ smallTaskCount - keptSmallTaskCount }}</strong> will be discarded
+        </p>
       </div>
     </section>
 
@@ -127,8 +221,13 @@
     >
       <div class="project-task-setup-save-copy">
         <span class="project-task-setup-save-kicker">Step 02</span>
-        <strong>Save generated tasks</strong>
-        <p>Review the grid on the map, then save the trimmed task set to add it to this project.</p>
+        <strong>{{ hasSmallTasksToDiscard ? 'Discard remaining tiny tasks and save' : 'Save generated tasks' }}</strong>
+        <p v-if="hasSmallTasksToDiscard">
+          {{ smallTaskSaveSummary }}
+        </p>
+        <p v-else>
+          Review the grid on the map, then save the task set to add it to this project.
+        </p>
       </div>
 
       <button
@@ -147,7 +246,7 @@
             size="18"
             no-margin
           />
-          Save Tasks
+          {{ hasSmallTasksToDiscard ? 'Discard Remaining & Save' : 'Save Tasks' }}
         </template>
       </button>
     </section>
@@ -190,6 +289,8 @@
  *   - `generate`            → trigger task grid generation
  *   - `reset`               → clear the generated grid and go back to defaults
  *   - `save`                → commit the generated grid to the API
+ *   - `review-small-task`   → focus a flagged tiny task on the map
+ *   - `set-small-task-kept` → keep or discard an individual tiny-task exception
  *   - `update:task-area`    → user changed the range slider value
  */
 import type {
@@ -199,6 +300,10 @@ import type {
 import { formatArea } from '~/util/area';
 
 interface Props {
+  /** Small task currently being reviewed on the map. */
+  activeSmallTaskIndex: number | null;
+  /** Whether the small task currently under review will be kept. */
+  activeSmallTaskKept: boolean;
   /** Whether the Generate button should be enabled (AOI exists, no in-flight request, etc.). */
   canGenerate: boolean;
   /** Whether the Save button should be enabled (grid generated but not yet saved). */
@@ -220,6 +325,14 @@ interface Props {
   savedSummary: ProjectWizardTaskSaveSummary | null;
   /** True while the save API request is in-flight. */
   saving: boolean;
+  /** Number of tiny tasks explicitly selected to keep. */
+  keptSmallTaskCount: number;
+  /** Number of generated tasks that fall below the size limit. */
+  smallTaskCount: number;
+  /** Size limit shown in the warning, in km². */
+  smallTaskThresholdSquareKilometers: number;
+  /** Number of tasks left to save after the user's choice is applied. */
+  taskCountToSave: number;
   /** Current slider value (km² per task). Controlled by the parent via `update:task-area`. */
   taskAreaSquareKilometers: number;
   /** Step increment for the range slider. */
@@ -230,6 +343,8 @@ const props = defineProps<Props>();
 const emit = defineEmits<{
   'generate': [];
   'reset': [];
+  'review-small-task': [index: number];
+  'set-small-task-kept': [index: number, kept: boolean];
   'save': [];
   'update:task-area': [value: number];
 }>();
@@ -253,9 +368,34 @@ const formattedMaximumTaskArea = computed(() =>
 const formattedTaskArea = computed(() =>
   formatArea(props.taskAreaSquareKilometers, areaUnit.value)
 );
+const smallTaskSummary = computed(() => {
+  const threshold = formatArea(
+    props.smallTaskThresholdSquareKilometers,
+    areaUnit.value,
+    { maximumSignificantDigits: 2 },
+  );
+
+  return props.smallTaskCount === 1
+    ? `1 task is smaller than ${threshold}`
+    : `${props.smallTaskCount} tasks are smaller than ${threshold}`;
+});
 const taskGenerationActionLabel = computed(() =>
   props.generatedSummary ? 'Generate Again' : 'Generate Tasks'
 );
+const smallTaskDiscardCount = computed(() =>
+  props.smallTaskCount - props.keptSmallTaskCount
+);
+const hasSmallTasksToDiscard = computed(() => smallTaskDiscardCount.value > 0);
+const smallTaskSaveSummary = computed(() => {
+  const discardedTasks = `${smallTaskDiscardCount.value} flagged ${smallTaskDiscardCount.value === 1 ? 'task' : 'tasks'}`;
+
+  if (props.keptSmallTaskCount === 0) {
+    return `The ${discardedTasks} will be discarded.`;
+  }
+
+  const keptTasks = `${props.keptSmallTaskCount} selected ${props.keptSmallTaskCount === 1 ? 'exception' : 'exceptions'}`;
+  return `The ${keptTasks} will be kept and the remaining ${discardedTasks} will be discarded.`;
+});
 
 /**
  * Percentage (0–100) of how far the slider thumb is from the left edge.
@@ -285,6 +425,65 @@ function onTaskAreaInput(event: Event) {
 
 <style lang="scss" scoped>
 @import "~/assets/scss/theme.scss";
+
+.project-task-setup-small-task-review {
+  display: grid;
+  gap: 0.65rem;
+  margin-top: 0.75rem;
+}
+
+.project-task-setup-small-task-keep {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  width: fit-content;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.project-task-setup-small-task-result {
+  margin-top: 0.75rem;
+}
+
+.project-task-setup-small-task-navigation {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.project-task-setup-small-task-navigation > strong {
+  min-width: 6.5rem;
+  text-align: center;
+}
+
+.project-task-setup-small-task-navigation-button,
+.project-task-setup-review-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  min-height: 2.35rem;
+  color: #8a3d18;
+  background: #ffffff;
+  border: 1px solid rgba(207, 104, 58, 0.5);
+  border-radius: 0.45rem;
+}
+
+.project-task-setup-small-task-navigation-button {
+  width: 2.35rem;
+  padding: 0;
+}
+
+.project-task-setup-review-button {
+  margin-top: 0.75rem;
+  padding: 0.4rem 0.75rem;
+}
+
+.project-task-setup-small-task-navigation .project-task-setup-review-button {
+  margin-top: 0;
+  margin-left: 0.25rem;
+}
 
 .project-task-setup-card {
   display: grid;
