@@ -16,6 +16,7 @@
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
     "test:e2e:coverage": "COVERAGE=true playwright test",
+    "test:integrations": "playwright test --config playwright.integrations.config.ts",
     "coverage:combine": "mkdir -p .nyc_output && rm -f .nyc_output/unit.json && nyc report --temp-dir .nyc_output --report-dir coverage/e2e --extension .js --extension .ts --extension .vue --reporter lcovonly && node scripts/merge-coverage.mjs"
   },
   "dependencies": {

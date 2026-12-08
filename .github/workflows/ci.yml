@@ -101,3 +101,46 @@ jobs:
           name: playwright-report
           path: playwright-report/
           retention-days: 7
+
+  # Rapid 2 and Rapid 3 are deployed apart from this repo, to dev, stage and
+  # prod. This checks that what our code relies on in each of those builds is
+  # still there and still works (test/integrations), so a Rapid release that
+  # breaks us fails CI even when our own code didn't change.
+  editor-integrations:
+    name: Editor integrations
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Cache Playwright browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+
+      - name: Install Playwright browser
+        timeout-minutes: 8
+        run: npx --no-install playwright install chromium
+
+      - name: Check the deployed Rapid builds
+        run: npm run test:integrations
+
+      - name: Upload report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v5
+        with:
+          name: editor-integrations-report
+          path: playwright-report-integrations/
+          retention-days: 7

@@ -30,6 +30,7 @@ logs
 # Playwright
 /test-results/
 /playwright-report/
+/playwright-report-integrations/
 /blob-report/
 /playwright/.cache/
 /.claude
