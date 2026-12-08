@@ -13,7 +13,7 @@
 // @test unit: before start, the Mapbox imagery and the Mapbox locator overlay are removed (an imagery override, and the overlay dropped from the active overlays) and the WA-Proviso style overrides for marked crossings, sidewalks and pedestrian streets are merged
 // @test unit: for a pathways workspace, the GTFS Pathways schema is merged and the tag value labels and suggestions, single-choice dropdowns, combo descriptions, reference/required-fields/completeness/connectivity/levels validators, close-nodes filter, workspace revalidation and Issues-pane rules are installed; the suggestion and description lookups answer from the level tools' referenceChoices(key, first selected id) (nothing before the level tools exist), and the reference and levels validators get the current level tools; an osw workspace gets none of these
 // @test unit: once a pathways workspace has started, levelTools holds a Rapid3LevelTools for the context, given fetchReference, and the whole workspace starts loading; an osw workspace gets no level tools and loads nothing more
-// @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and its generic OSM JSON (or XML) parser, network:fetchAndParseOsmJson / network:fetchAndParseOsmXml (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed data (with its seenIDs) into the editor and outlines missing levels once settled (a result with no data merges nothing); a result whose entities come packed (as the OSM service's own parser returns them from Rapid 3.0.0-pre.5, which only Rapid can unpack) logs an error, merges nothing and sets 'failed'
+// @test unit: the whole-workspace load sets the level tools' workspaceLoad to 'loading' and fetches <OSM apiroot>/api/0.6/map.json?bbox=<osmClient.getExportBbox(id)> (map, as XML, when Rapid doesn't prefer JSON) through Rapid's network and its generic OSM JSON (or XML) parser, network:fetchAndParseOsmJson / network:fetchAndParseOsmXml (skipSeen false), under a request ID starting osm-whole-workspace-<id>- (osm- requests are what a Rapid reset cancels), with a 5-minute timeout; on success it sets 'loaded', merges the parsed nodes, ways and relations (with its seenIDs) into the editor, leaving out the response's bounds and any other records (Rapid 3.0.0-pre.5 makes those untyped entities that its validators throw on), and outlines missing levels once settled (a result with no data merges nothing); a result whose entities come packed (as the OSM service's own parser returns them from Rapid 3.0.0-pre.5, which only Rapid can unpack) logs an error, merges nothing and sets 'failed'
 // @test unit: a workspace with no bbox is 'loaded' without a request; a failed bbox lookup, an error envelope or a rejected fetch is retried after 2 s and again after 5 s, and a third failure logs an error and sets 'failed'; the level tools' retryWorkspaceLoad starts over from the first attempt
 // @test unit: a whole-workspace load whose bbox, result or failure arrives after the workspace has changed or Rapid's OSM connection was reset is ignored (no request, merge, status change or retry), and a retry still waiting then is dropped (no further lookup or status change), so only the newest load sets the status
 // @test unit: for a pathways workspace, each Rapid reset reloads the whole workspace (the context's current one) once the reset finishes, once for concurrent calls sharing a reset; a failed reset reloads nothing and the caller still gets its rejection
@@ -55,6 +55,9 @@ const WHOLE_LOAD_RETRY_DELAYS_MS = [2000, 5000]
 
 /** How long the whole-workspace request may take (Rapid's default is 30 s, too short for a big workspace). */
 const WHOLE_LOAD_TIMEOUT_MS = 5 * 60 * 1000
+
+/** What the whole-workspace load merges, of what Rapid's OSM parsers return. */
+const OSM_ENTITY_TYPES = new Set(['node', 'way', 'relation'])
 
 /**
  * Manages the lifecycle of an embedded Rapid v3.x editor instance.
@@ -359,7 +362,11 @@ export class Rapid3Manager {
       }
       setStatus('loaded')
       if (Array.isArray(results?.data)) {
-        context.systems.editor.merge(results.data, results.seenIDs)
+        // The parser also returns the response's bounds (and would return any
+        // notes, users and so on). Merged, Rapid 3.0.0-pre.5 makes each an
+        // untyped OsmEntity that its validators throw on.
+        const entities = results.data.filter((d: any) => OSM_ENTITY_TYPES.has(d?.type))
+        context.systems.editor.merge(entities, results.seenIDs)
         this.levelTools.value?.outlineMissingLevelsWhenSettled()
       }
     }).catch((err: any) => {
