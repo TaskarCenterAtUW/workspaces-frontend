@@ -131,7 +131,9 @@ environment) on a stubbed workspace. It checks that every Rapid member our code
 uses is still there, that each hook installed (the `__gtfs*` flags), and that
 the pathways tools still work: the whole-workspace load, level views and
 far-end fading, the station highlight, value labels, the GTFS validators,
-automatic outlines and their undo labels. CI runs it on every push as its own
+automatic outlines and their undo labels. Its OSM API stubs answer like the
+real API (the map call includes `bounds`), and a validator that throws fails the
+run, though Rapid only logs it. CI runs it on every push as its own
 job, "Editor integrations", so a failure there with no related change of ours
 means a deployed Rapid build changed. When our code starts using another Rapid
 member, add it to the spec's path lists (`Rapid.X` names are read from the

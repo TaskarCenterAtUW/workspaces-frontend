@@ -105,7 +105,10 @@ export const BACKGROUND_PATHS = [
 export const STATION_VIEW = `#map=20.30/${LAT}/${LON}`;
 
 export interface EditorSession {
-  /** Uncaught errors in the page, each with the top of its stack. */
+  /**
+   * Uncaught errors in the page, each with the top of its stack, and the
+   * validator failures Rapid catches and logs.
+   */
   errors: string[];
   /** The editor's requests for the workspace's map data. */
   mapRequests: Request[];
@@ -131,6 +134,13 @@ export async function openEditor(page: Page, opts: {
     // can't use localStorage in a sandboxed one.
     if (e.name === 'SecurityError' && /localStorage.*sandboxed/.test(e.message)) return;
     session.errors.push(`${e.name}: ${e.message}\n${(e.stack ?? '').split('\n').slice(1, 5).join('\n')}`);
+  });
+  // Rapid catches a validator that throws, logs it and carries on, so it never
+  // reaches 'pageerror'.
+  page.on('console', (msg) => {
+    if (msg.type() === 'error' && /validator '[^']*' failed/.test(msg.text())) {
+      session.errors.push(msg.text().split('\n').slice(0, 3).join('\n'));
+    }
   });
 
   await seedAuthenticatedSession(page);
@@ -176,7 +186,13 @@ export async function openEditor(page: Page, opts: {
   await page.route(/api\.test\/osm\/api\/0\.6\/map/, (route) => {
     session.mapRequests.push(route.request());
     const bbox = new URL(route.request().url()).searchParams.get('bbox');
-    return route.fulfill({ json: { version: '0.6', generator: 'integration test', elements: inBbox(opts.elements, bbox) } });
+    // Like the OSM API, with the requested bounds ahead of the elements.
+    const [minlon, minlat, maxlon, maxlat] = (bbox ?? '').split(',').map(Number);
+    return route.fulfill({ json: {
+      version: '0.6', generator: 'integration test',
+      bounds: { minlat, minlon, maxlat, maxlon },
+      elements: inBbox(opts.elements, bbox)
+    } });
   });
   await page.route(/api\.test\/osm\/api\/0\.6\/changesets/, route => route.fulfill({ json: { version: '0.6', changesets: [] } }));
   await page.route(/api\.test\/osm\/api\/0\.6\/user\/preferences/, route => route.fulfill({ json: { version: '0.6', preferences: {} } }));
