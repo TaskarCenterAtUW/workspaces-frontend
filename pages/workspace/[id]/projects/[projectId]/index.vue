@@ -38,7 +38,8 @@
 //            refused lock stays on the page with a "Task update failed" dialog showing the API's message, e.g. "User already holds a lock in
 //            this project. Existing lock: Task #3." (Close, the X and Escape dismiss it)
 // @test e2e: for an OSW workspace the action is a dropdown: the button and "Rapid 3 (default)" open the task in Rapid 3, and "Rapid 2
-//            (legacy)" opens it in Rapid 2 (no query), each locking an unlocked task first; a disabled action disables its menu too
+//            (legacy)" opens it in Rapid 2 (?datatype=osw), each locking an unlocked task first; a disabled action disables its menu too;
+//            for a flex workspace it's a plain button that opens the task in the Pathways editor (?datatype=flex)
 // @test e2e: the lock holder can unlock their task from the list ("Unlock task" in its lock menu, named "Locked by you", sends DELETE
 //            .../tasks/{n}/lock?force=false), and the reloaded list shows it "Not locked"; a workspace lead or project-group POC can also unlock
 //            anyone else's lock: its "Unlock task" first asks to confirm, naming who holds it ("Task #{n} is locked by {name}. Unlock it?"), and

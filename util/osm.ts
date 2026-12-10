@@ -178,9 +178,11 @@ export function editorRoute(workspaceId: number, datatype: WorkspaceType, hash?:
 }
 
 /**
- * A project task's editor page, opening OSW and pathways tasks in Rapid 3 unless
- * `editor` asks for Rapid 2 (OSW's legacy editor); other tasks open in Rapid 2.
- * Where no Rapid 3 is deployed, the page opens every task in Rapid 2.
+ * A project task's editor page, which picks the editor as the edit page does
+ * (see `editorRoute`): OSW and pathways tasks open in Rapid 3 unless `editor`
+ * asks for Rapid 2 (OSW's legacy editor), and flex tasks in the Pathways
+ * editor. Where no Rapid 3 is deployed, OSW tasks open in Rapid 2 and pathways
+ * ones in the Pathways editor.
  */
 export function taskEditorRoute(
   workspaceId: number,
@@ -189,11 +191,11 @@ export function taskEditorRoute(
   datatype: WorkspaceType,
   editor: RapidEditor = 'rapid3'
 ) {
-  const rapid3 = editor === 'rapid3' && (datatype === 'osw' || datatype === 'pathways');
+  const { query } = editorRoute(workspaceId, datatype, undefined, editor);
 
   return {
     path: `/workspace/${workspaceId}/projects/${projectId}/tasks/${taskNumber}/editor`,
-    ...(rapid3 ? { query: { datatype, editor: 'rapid3' } } : { })
+    query
   };
 }
 

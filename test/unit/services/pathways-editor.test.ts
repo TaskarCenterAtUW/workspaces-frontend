@@ -3,6 +3,7 @@ import { watch } from 'vue';
 import { PathwaysEditorManager } from '~/services/pathways';
 
 import type { TdeiAuthStore } from '~/services/tdei';
+import type { ImagerySource } from '~/types/imagery';
 
 // Written to the @test unit outline (PathwaysEditorManager) in services/pathways.ts.
 // The Pathways editor is an external iD build, so a fake `iD` global and a fake
@@ -198,12 +199,219 @@ describe('PathwaysEditorManager.started', () => {
   it('is false until init is called, and true from the call on', async () => {
     const connection = { apiConnections: vi.fn(), switch: vi.fn(), oauthClient: { xhr: vi.fn() } };
     const manager = new PathwaysEditorManager(EDITOR_URL, 'http://api.test/osm/', { accessToken: 'token-1', ok: true } as TdeiAuthStore);
-    manager.editorContext = { connection: () => connection, init: vi.fn() };
+    const events = { on: vi.fn() };
+    manager.editorContext = { connection: () => connection, init: vi.fn(), history: () => events, uploader: () => events };
     expect(manager.started).toBe(false);
 
     await manager.init(7);
 
     expect(manager.started).toBe(true);
     expect(manager.editorContext.init).toHaveBeenCalledOnce();
+  });
+});
+
+/** A fake iD event source: on('type.name') records listeners by type and name, which emit() calls. */
+function fakeDispatch() {
+  const listeners = new Map<string, (arg?: unknown) => void>();
+  const source = {
+    on: vi.fn((typeName: string, listener: (arg?: unknown) => void) => {
+      listeners.set(typeName, listener);
+      return source;
+    }),
+    emit: (type: string, arg?: unknown) => {
+      for (const [typeName, listener] of listeners) {
+        if (typeName.split('.')[0] === type) {
+          listener(arg);
+        }
+      }
+    }
+  };
+  return source;
+}
+
+/** A started manager's fake context: what init() and the task options use. */
+function startableContext() {
+  let hashtags: string | undefined;
+  return {
+    connection: () => ({ apiConnections: vi.fn(), switch: vi.fn(), oauthClient: { xhr: vi.fn() } }),
+    init: vi.fn(),
+    reset: vi.fn(),
+    history: Object.assign(fakeDispatch(), {
+      changes: vi.fn((): Record<'created' | 'modified' | 'deleted', unknown[]> => ({ created: [], modified: [], deleted: [] }))
+    }),
+    uploader: fakeDispatch(),
+    background: { baseLayerSource: vi.fn() },
+    defaultChangesetHashtags: vi.fn(function (value?: string) {
+      if (!arguments.length) return hashtags;
+      hashtags = value;
+    })
+  };
+}
+
+/** A manager whose fake context is ready for init(), with iD's prefs and background sources. */
+function loadedManager() {
+  const context = startableContext();
+  const saved = new Map<string, string | null>();
+  const prefs = vi.fn((key: string, value?: string | null) => {
+    if (value === undefined) return saved.get(key) ?? null;
+    saved.set(key, value);
+  });
+  const rendererBackgroundSource = vi.fn((data: object) => ({ ...data, isBackgroundSource: true }));
+  vi.stubGlobal('iD', { prefs, rendererBackgroundSource });
+  const manager = new PathwaysEditorManager(EDITOR_URL, 'http://api.test/osm/', { accessToken: 'token-1', ok: true } as TdeiAuthStore);
+  manager.editorContext = {
+    ...context,
+    history: () => context.history,
+    uploader: () => context.uploader,
+    background: () => context.background
+  };
+  return { manager, context, prefs, rendererBackgroundSource };
+}
+
+// @test unit: once started, each change to the editor's edit history (and each restore or reset) gives the onStateChange callback the number of unsaved edits (created + modified + deleted), and each successful upload (the uploader's resultSuccess) passes its changeset to the onUploadResult callback, without displacing the editor's own listeners; a later registration replaces the callback, and the function each returns unregisters it (unless replaced)
+describe('PathwaysEditorManager edits and uploads', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it('reports the number of unsaved edits on each history change, restore and reset, once started', async () => {
+    const { manager, context } = loadedManager();
+    const counts: number[] = [];
+    manager.onStateChange(count => counts.push(count));
+    expect(context.history.on).not.toHaveBeenCalled();
+
+    await manager.init(7);
+    context.history.changes.mockReturnValue({ created: [{}], modified: [{}, {}], deleted: [{}] });
+    context.history.emit('change');
+    context.history.emit('restore');
+    context.history.changes.mockReturnValue({ created: [], modified: [], deleted: [] });
+    context.history.emit('reset');
+
+    expect(counts).toEqual([4, 4, 0]);
+    // Namespaced, so the editor's own listeners for these events stay.
+    expect(context.history.on.mock.calls.map(([typeName]) => typeName))
+      .toEqual(['change.workspaces', 'restore.workspaces', 'reset.workspaces']);
+    expect(context.uploader.on.mock.calls.map(([typeName]) => typeName)).toEqual(['resultSuccess.workspaces']);
+  });
+
+  it('passes each successful upload\'s changeset on', async () => {
+    const { manager, context } = loadedManager();
+    const changesets: unknown[] = [];
+    manager.onUploadResult(changeset => changesets.push(changeset));
+    await manager.init(7);
+    const changeset = { id: '777', tags: {} };
+
+    context.uploader.emit('resultSuccess', changeset);
+
+    expect(changesets).toEqual([changeset]);
+  });
+
+  it('replaces a callback with a later one, and unregisters each unless replaced', async () => {
+    const { manager, context } = loadedManager();
+    await manager.init(7);
+    const [firstState, secondState, firstUpload, secondUpload] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+    const stopFirstState = manager.onStateChange(firstState);
+    const stopSecondState = manager.onStateChange(secondState);
+    const stopFirstUpload = manager.onUploadResult(firstUpload);
+    const stopSecondUpload = manager.onUploadResult(secondUpload);
+
+    stopFirstState(); // already replaced: the second stays
+    stopFirstUpload();
+    context.history.emit('change');
+    context.uploader.emit('resultSuccess', { id: '1' });
+    expect([firstState, firstUpload].map(callback => callback.mock.calls)).toEqual([[], []]);
+    expect(secondState).toHaveBeenCalledExactlyOnceWith(0);
+    expect(secondUpload).toHaveBeenCalledExactlyOnceWith({ id: '1' });
+
+    stopSecondState();
+    stopSecondUpload();
+    context.history.emit('change');
+    context.uploader.emit('resultSuccess', { id: '2' });
+    expect(secondState).toHaveBeenCalledOnce();
+    expect(secondUpload).toHaveBeenCalledOnce();
+  });
+});
+
+// @test unit: given a task's options, init and switchWorkspace make the custom imagery (as convertToRapidImagerySource makes it, built into an iD background source) the background, and make the changeset hashtags the upload form's default; switching without hashtags clears a task's default (and the upload form's saved hashtags, if still the task's), and with no task's hashtags ever given the default is left alone
+describe('PathwaysEditorManager task options', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const IMAGERY: ImagerySource = {
+    id: 'county-2024',
+    name: 'County 2024',
+    description: 'Leaf-off aerials',
+    url: 'https://tiles.example/{z}/{x}/{y}.png',
+    type: 'xyz',
+    icon: '',
+    attribution: { required: true, text: '© County', url: 'https://county.example' },
+    extent: { max_zoom: 20, polygon: [] }
+  };
+  const SOURCE = {
+    id: 'county-2024',
+    name: 'County 2024',
+    description: 'Leaf-off aerials',
+    template: 'https://tiles.example/{z}/{x}/{y}.png',
+    projection: 'EPSG:3857',
+    zoomExtent: [12, 20],
+    overlay: false
+  };
+
+  it('starts with the task\'s imagery as the background and its hashtags as the upload form\'s default', async () => {
+    const { manager, context, rendererBackgroundSource } = loadedManager();
+
+    await manager.init(7, { customImagery: IMAGERY, changesetHashtags: '#tm-18-3' });
+
+    expect(rendererBackgroundSource).toHaveBeenCalledExactlyOnceWith(SOURCE);
+    expect(context.background.baseLayerSource).toHaveBeenCalledExactlyOnceWith({ ...SOURCE, isBackgroundSource: true });
+    expect(context.defaultChangesetHashtags()).toBe('#tm-18-3');
+  });
+
+  it('switches to the next task\'s imagery and hashtags after resetting the editor', async () => {
+    const { manager, context } = loadedManager();
+    await manager.init(7, { customImagery: IMAGERY, changesetHashtags: '#tm-18-3' });
+    context.background.baseLayerSource.mockClear();
+    context.reset.mockImplementation(() => {
+      expect(context.background.baseLayerSource).not.toHaveBeenCalled();
+    });
+
+    await manager.switchWorkspace(8, { customImagery: IMAGERY, changesetHashtags: '#tm-18-4' });
+
+    expect(context.reset).toHaveBeenCalledOnce();
+    expect(context.background.baseLayerSource).toHaveBeenCalledOnce();
+    expect(context.defaultChangesetHashtags()).toBe('#tm-18-4');
+  });
+
+  it('clears a task\'s hashtags, and the upload form\'s saved ones if still the task\'s, on switching to a workspace without any', async () => {
+    const { manager, context, prefs } = loadedManager();
+    await manager.init(7, { changesetHashtags: '#tm-18-3' });
+    prefs('hashtags', '#tm-18-3'); // the upload form was opened in the task
+
+    await manager.switchWorkspace(8);
+
+    expect(context.defaultChangesetHashtags()).toBeUndefined();
+    expect(prefs('hashtags')).toBeNull();
+  });
+
+  it('keeps hashtags the user typed in the upload form', async () => {
+    const { manager, prefs } = loadedManager();
+    await manager.init(7, { changesetHashtags: '#tm-18-3' });
+    prefs('hashtags', '#tm-18-3;#curbs');
+
+    await manager.switchWorkspace(8);
+
+    expect(prefs('hashtags')).toBe('#tm-18-3;#curbs');
+  });
+
+  it('leaves the default hashtags and the background alone without a task\'s options', async () => {
+    const { manager, context } = loadedManager();
+    context.defaultChangesetHashtags('#from-the-url');
+
+    await manager.init(7);
+    await manager.switchWorkspace(8);
+
+    expect(context.defaultChangesetHashtags()).toBe('#from-the-url');
+    expect(context.background.baseLayerSource).not.toHaveBeenCalled();
   });
 });

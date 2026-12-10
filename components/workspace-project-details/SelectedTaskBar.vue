@@ -34,7 +34,7 @@
       </div>
     </div>
 
-    <!-- Opens the task in Rapid 3 (the default) or, for an OSW workspace, Rapid 2 (legacy) -->
+    <!-- Opens the task in its editor: for an OSW workspace, Rapid 3 (the default) or Rapid 2 (legacy) -->
     <rapid-editor-dropdown
       v-if="showActionButton"
       class="project-detail-task-action"
