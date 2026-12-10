@@ -13,6 +13,7 @@ import {
   viewForBbox,
   newerOsmElement,
   OsmElementLookup,
+  taskEditorRoute,
   wayToGeoJsonCoords
 } from '~/util/osm';
 
@@ -187,20 +188,54 @@ describe('mapHash', () => {
 });
 
 describe('editorRoute', () => {
-  it('names the editor for the workspace type and opens it at the hash', () => {
+  it('opens OSW in Rapid 3, the default, at the hash', () => {
     expect(editorRoute(99, 'osw', '#map=16/47.6/-122.3')).toEqual({
+      path: '/workspace/99/edit',
+      query: { datatype: 'osw', editor: 'rapid3' },
+      hash: '#map=16/47.6/-122.3'
+    });
+  });
+
+  it('opens OSW in Rapid 2 when asked for the legacy editor', () => {
+    expect(editorRoute(99, 'osw', '#map=16/47.6/-122.3', 'rapid')).toEqual({
       path: '/workspace/99/edit',
       query: { datatype: 'osw' },
       hash: '#map=16/47.6/-122.3'
     });
   });
 
+  it('opens pathways in Rapid 3, and other datatypes in their own editor', () => {
+    expect(editorRoute(99, 'pathways').query).toEqual({ datatype: 'pathways', editor: 'rapid3' });
+    expect(editorRoute(99, 'flex').query).toEqual({ datatype: 'flex' });
+  });
+
   it('leaves the hash out rather than inventing a view', () => {
     expect(editorRoute(99, 'pathways')).toEqual({
       path: '/workspace/99/edit',
-      query: { datatype: 'pathways' }
+      query: { datatype: 'pathways', editor: 'rapid3' }
     });
     expect(editorRoute(99, 'osw', undefined)).not.toHaveProperty('hash');
+  });
+});
+
+describe('taskEditorRoute', () => {
+  it('opens an OSW task in Rapid 3, the default', () => {
+    expect(taskEditorRoute(99, '18', 3, 'osw')).toEqual({
+      path: '/workspace/99/projects/18/tasks/3/editor',
+      query: { datatype: 'osw', editor: 'rapid3' }
+    });
+  });
+
+  it('opens an OSW task in Rapid 2 when asked for the legacy editor', () => {
+    expect(taskEditorRoute(99, '18', 3, 'osw', 'rapid')).toEqual({
+      path: '/workspace/99/projects/18/tasks/3/editor',
+      query: { datatype: 'osw' }
+    });
+  });
+
+  it('opens a pathways task in Rapid 3, and a flex task in the Pathways editor, as the edit page would', () => {
+    expect(taskEditorRoute(99, '18', 3, 'pathways').query).toEqual({ datatype: 'pathways', editor: 'rapid3' });
+    expect(taskEditorRoute(99, '18', 3, 'flex').query).toEqual({ datatype: 'flex' });
   });
 });
 

@@ -26,7 +26,7 @@
       class="review-editor-dropdown"
       teleport-to="body"
       strategy="fixed"
-      @split-click="edit()"
+      @split-click="edit('rapid3')"
     >
       <template #button-content>
         <app-icon
@@ -35,11 +35,11 @@
         />
         <span class="d-none d-sm-inline ms-2">Edit Here</span>
       </template>
-      <b-dropdown-item @click="edit('rapid')">
-        Rapid 2 (default)
-      </b-dropdown-item>
       <b-dropdown-item @click="edit('rapid3')">
-        Rapid 3 (beta)
+        Rapid 3 (default)
+      </b-dropdown-item>
+      <b-dropdown-item @click="edit('rapid')">
+        Rapid 2 (legacy)
       </b-dropdown-item>
     </b-dropdown>
     <button

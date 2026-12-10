@@ -4,6 +4,7 @@
 // @test unit: a script that fails to load logs "Failed to load Rapid script from:" with its URL, and loadError is "The Rapid script failed to load. Reload the page to try again."
 // @test unit: a script that loads without defining Rapid logs "Rapid script loaded without defining Rapid:" with its URL, and loadError is "Rapid script was not loaded."; if creating or embedding the Context throws, loadError is "Rapid couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and rapidContext stays unset
 // @test unit: started is false until init() is called, and true from the call on, before init finishes (so a page that finds Rapid loaded can tell whether any page has started it)
+// @test unit: once Rapid has started, each time its edits settle (the editor's stablechange) the onStateChange callback gets the number of unsaved edits (created + modified + deleted)
 
 import { ref } from 'vue';
 import { tdeiOsmAuth } from '~/services/osm-auth';
@@ -270,7 +271,7 @@ export class RapidManager {
       // this.#notifyStateChange(_state);
       const changes = editSystem.changes();
       console.log('Rapid editor changes', changes);
-      const changesLength = changes.modified.length || changes.created.length || changes.deleted.length;
+      const changesLength = changes.created.length + changes.modified.length + changes.deleted.length;
 
       this.#notifyStateChange(changesLength);
     });

@@ -28,29 +28,25 @@ const item = {
 const workspace = { role: 'lead' } as Workspace;
 
 describe('ReviewToolbar', () => {
-  it('offers Rapid 2 and Rapid 3 for an OSW workspace', async () => {
+  it('offers Rapid 3 (default), then Rapid 2 (legacy), for an OSW workspace', async () => {
     const wrapper = await mountSuspended(ReviewToolbar, {
       props: { item, workspaceType: 'osw' },
       global: { provide: { workspace } }
     });
 
-    expect(document.body.textContent).toContain('Rapid 2 (default)');
-    expect(document.body.textContent).toContain('Rapid 3 (beta)');
+    const items = Array.from(document.body.querySelectorAll('.dropdown-item'));
+    expect(items.map(button => button.textContent?.trim())).toEqual(['Rapid 3 (default)', 'Rapid 2 (legacy)']);
 
-    const buttons = Array.from(document.body.querySelectorAll('button'));
-    const rapid2Button = buttons
-      .find(button => button.textContent?.includes('Rapid 2 (default)'));
-    const rapid3Button = buttons
-      .find(button => button.textContent?.includes('Rapid 3 (beta)'));
-    rapid2Button?.click();
-    rapid3Button?.click();
+    (items[0] as HTMLElement).click();
     await nextTick();
+    expect(wrapper.emitted('edit')).toEqual([['rapid3']]);
 
-    expect(wrapper.emitted('edit')).toContainEqual(['rapid']);
-    expect(wrapper.emitted('edit')).toContainEqual(['rapid3']);
+    (items[1] as HTMLElement).click();
+    await nextTick();
+    expect(wrapper.emitted('edit')).toEqual([['rapid3'], ['rapid']]);
   });
 
-  it('keeps the primary Edit Here action on Rapid 2', async () => {
+  it('opens Rapid 3 from the primary Edit Here action', async () => {
     const wrapper = await mountSuspended(ReviewToolbar, {
       props: { item, workspaceType: 'osw' },
       global: { provide: { workspace } }
@@ -60,6 +56,6 @@ describe('ReviewToolbar', () => {
       .find(button => button.text().includes('Edit Here'));
     await editButton?.trigger('click');
 
-    expect(wrapper.emitted('edit')).toContainEqual(['rapid']);
+    expect(wrapper.emitted('edit')).toEqual([['rapid3']]);
   });
 });
