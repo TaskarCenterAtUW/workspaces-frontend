@@ -44,7 +44,7 @@ test('shows session recovery when the server rejects the refresh token', async (
 test('starts SSO recovery and preserves the protected return route', async ({ page }) => {
   await seedExpiredSession(page);
 
-  // Listen for the return-to value as it gets saved to sessionStorage.
+  // Listen for the return-to value as it gets saved to localStorage.
   let capturedReturnTo: string | null = null;
   await page.exposeFunction('__captureReturnTo', (val: string) => {
     capturedReturnTo = val;
@@ -56,13 +56,13 @@ test('starts SSO recovery and preserves the protected return route', async ({ pa
   await page.goto('/dashboard');
   await expect(page.getByRole('dialog')).toBeVisible();
 
-  // Tap into sessionStorage writes to capture the return-to value as it's set.
+  // Watch localStorage so we can see the return page when it's saved.
   await page.evaluate(() => {
-    const orig = sessionStorage.setItem.bind(sessionStorage);
-    sessionStorage.setItem = (key: string, value: string) => {
+    const orig = localStorage.setItem.bind(localStorage);
+    localStorage.setItem = (key: string, value: string) => {
       orig(key, value);
-      if (key === 'tdei-sso-return-to') {
-        (window as unknown as Record<string, (v: string) => void>).__captureReturnTo!(value);
+      if (key === 'tdei-sso-return-to-fallback') {
+        (window as unknown as Record<string, (v: string) => void>).__captureReturnTo!(JSON.parse(value).path);
       }
     };
   });
@@ -71,8 +71,10 @@ test('starts SSO recovery and preserves the protected return route', async ({ pa
   await page.getByRole('button', { name: 'TDEI Login' }).click({ noWaitAfter: true });
 
   const requestUrl = new URL((await ssoRequest).url());
-  expect(requestUrl.searchParams.get('redirect_uri'))
+  const callbackUrl = new URL(requestUrl.searchParams.get('redirect_uri')!);
+  expect(callbackUrl.origin + callbackUrl.pathname)
     .toBe(new URL('/auth/callback', page.url()).href);
+  expect(callbackUrl.searchParams.get('returnAttempt')).toBeTruthy();
   expect(capturedReturnTo).toBe('/dashboard');
 });
 

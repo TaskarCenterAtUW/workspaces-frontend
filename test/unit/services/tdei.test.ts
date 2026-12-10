@@ -338,6 +338,118 @@ describe('TdeiUserClient', () => {
   });
 });
 
+// @test unit: getProjectGroupCampaigns maps TDEI referral codes to campaigns, flagging inactive and past-validTo ones as unusable
+describe('TdeiUserClient.getProjectGroupCampaigns', () => {
+  it('lists the project group\'s referral codes as campaigns', async () => {
+    const tdeiClient = new TdeiClient(TDEI_API_URL, authenticatedStore());
+    const client = new TdeiUserClient(TDEI_USER_API_URL, tdeiClient);
+    let url = '';
+    server.use(
+      http.get(`${TDEI_USER_API_URL}project-group/:pg/referral-codes`, ({ request }) => {
+        url = request.url;
+        return HttpResponse.json({
+          total_items: 4,
+          data: [
+            { id: 'c1', code: 'AVI-DNV-AVQC-CA', name: 'Spring drive', is_active: true, valid_from: '2026-01-01T00:00:00Z', valid_to: null },
+            { id: 'c2', code: 'OLD-ONE', name: 'Old drive', is_active: true, valid_to: '2026-06-01T00:00:00Z' },
+            { id: 'c3', code: 'OFF', name: '', is_active: false, valid_to: null },
+            { id: 'c4', code: 'LATER', name: 'Later', is_active: true, valid_to: '2027-01-01T00:00:00Z' }
+          ]
+        });
+      })
+    );
+
+    const result = await client.getProjectGroupCampaigns('pg-1', {
+      pageNo: 1,
+      pageSize: 50,
+      now: new Date('2026-12-02T00:00:00Z')
+    });
+
+    const requestUrl = new URL(url);
+    expect(requestUrl.pathname).toBe('/tdei-user/project-group/pg-1/referral-codes');
+    expect(requestUrl.searchParams.get('page_no')).toBe('1');
+    expect(requestUrl.searchParams.get('page_size')).toBe('50');
+    expect(result.total).toBe(4);
+    expect(result.items).toEqual([
+      { id: 'c1', code: 'AVI-DNV-AVQC-CA', name: 'Spring drive', usable: true, validFrom: '2026-01-01T00:00:00Z', validTo: null },
+      { id: 'c2', code: 'OLD-ONE', name: 'Old drive', usable: false, validFrom: null, validTo: '2026-06-01T00:00:00Z' },
+      { id: 'c3', code: 'OFF', name: 'OFF', usable: false, validFrom: null, validTo: null },
+      { id: 'c4', code: 'LATER', name: 'Later', usable: true, validFrom: null, validTo: '2027-01-01T00:00:00Z' }
+    ]);
+    tdeiClient.logout();
+  });
+
+  it('checks expiry after the campaign response arrives', async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-02T00:00:00Z'));
+    const tdeiClient = new TdeiClient(TDEI_API_URL, authenticatedStore());
+    const client = new TdeiUserClient(TDEI_USER_API_URL, tdeiClient);
+    server.use(
+      http.get(`${TDEI_USER_API_URL}project-group/:pg/referral-codes`, () => {
+        vi.setSystemTime(new Date('2026-12-02T00:00:02Z'));
+        return HttpResponse.json({
+          total_items: 1,
+          data: [{
+            id: 'c1',
+            code: 'JUST-EXPIRED',
+            name: 'Just expired',
+            is_active: true,
+            valid_to: '2026-12-02T00:00:01Z'
+          }]
+        });
+      })
+    );
+
+    const result = await client.getProjectGroupCampaigns('pg-1');
+
+    expect(result.items[0]?.usable).toBe(false);
+    tdeiClient.logout();
+    vi.useRealTimers();
+  });
+});
+
+// @test unit: getReferralCodeDetails looks a campaign up without a token, and gives null when TDEI calls the code invalid or expired
+describe('TdeiUserClient.getReferralCodeDetails', () => {
+  it('looks the code up without the user\'s token', async () => {
+    const tdeiClient = new TdeiClient(TDEI_API_URL, authenticatedStore());
+    const client = new TdeiUserClient(TDEI_USER_API_URL, tdeiClient);
+    let authorization: string | null = 'unset';
+    server.use(
+      http.get(`${TDEI_USER_API_URL}referral-codes/:code`, ({ request, params }) => {
+        authorization = request.headers.get('Authorization');
+        return HttpResponse.json({
+          name: 'June Campaign Fest', type: 1, valid_from: '2026-06-07T18:30:00.000Z', valid_to: null,
+          code: params.code, instructions_url: null, description: null, redirect_url: null
+        });
+      })
+    );
+
+    expect(await client.getReferralCodeDetails('ALPL-RV8-JCF-CA')).toEqual({
+      code: 'ALPL-RV8-JCF-CA', name: 'June Campaign Fest', description: null
+    });
+    expect(authorization).toBeNull();
+    tdeiClient.logout();
+  });
+
+  it('gives null for an invalid or expired code', async () => {
+    const client = new TdeiUserClient(TDEI_USER_API_URL, new TdeiClient(TDEI_API_URL, authenticatedStore()));
+    server.use(
+      http.get(`${TDEI_USER_API_URL}referral-codes/:code`, () => new HttpResponse('Invalid/Expired referral code', { status: 410 }))
+    );
+
+    expect(await client.getReferralCodeDetails('NOPE')).toBeNull();
+  });
+
+  it('throws when TDEI fails', async () => {
+    const client = new TdeiUserClient(TDEI_USER_API_URL, new TdeiClient(TDEI_API_URL, authenticatedStore()));
+    server.use(
+      http.get(`${TDEI_USER_API_URL}referral-codes/:code`, () => new HttpResponse(null, { status: 502 }))
+    );
+
+    await expect(client.getReferralCodeDetails('X')).rejects.toThrow();
+  });
+});
+
 describe('TdeiClient.getReferenceData', () => {
   it('fetches a TDEI API path with the user\'s sign-in', async () => {
     const client = new TdeiClient(TDEI_API_URL, authenticatedStore());

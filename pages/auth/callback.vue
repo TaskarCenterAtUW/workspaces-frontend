@@ -40,6 +40,7 @@ import { resolveHttpErrorMessage } from '~/services/http';
 import {
   consumeSsoReturnTo,
   getStoredSsoReturnTo,
+  SSO_ATTEMPT_QUERY,
   startTdeiSsoLogin
 } from '~/services/sso';
 
@@ -57,6 +58,7 @@ function retryLogin() {
 onMounted(async () => {
   const code = queryString(route.query.code);
   const state = queryString(route.query.state);
+  const returnAttempt = queryString(route.query[SSO_ATTEMPT_QUERY]);
   const clientId = queryString(route.query.clientId)
     || import.meta.env.VITE_KEYCLOAK_CLIENT_ID;
 
@@ -70,7 +72,7 @@ onMounted(async () => {
   try {
     await tdeiClient.completeSsoLogin(code, state, clientId);
     await osmClient.provisionUser();
-    await navigateTo(consumeSsoReturnTo(), { replace: true });
+    await navigateTo(consumeSsoReturnTo(returnAttempt), { replace: true });
   }
   catch (callbackError: unknown) {
     error.value = await resolveHttpErrorMessage(

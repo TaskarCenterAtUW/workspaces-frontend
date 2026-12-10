@@ -12,4 +12,4 @@
   - img
   - text: "Share this link:"
   - link /http:\/\/localhost:\d+\/workspace\/1\/teams\/5/:
-    - /url: /workspace/1/teams/5
+    - /url: /http:\/\/localhost:\d+\/workspace\/1\/teams\/5/
