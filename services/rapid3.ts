@@ -18,6 +18,8 @@
 // @test unit: a whole-workspace load whose bbox, result or failure arrives after the workspace has changed or Rapid's OSM connection was reset is ignored (no request, merge, status change or retry), and a retry still waiting then is dropped (no further lookup or status change), so only the newest load sets the status
 // @test unit: for a pathways workspace, each Rapid reset reloads the whole workspace (the context's current one) once the reset finishes, once for concurrent calls sharing a reset; a failed reset reloads nothing and the caller still gets its rejection
 // @test unit: switchWorkspace(id) sets the context's workspaceId, dispatches a hashchange event whose old and new URL are the current URL (so Rapid re-reads the URL hash), resets Rapid, then chooses the background for the new workspace, resolving after both
+// @test unit: once Rapid has started, each time its edits settle (the editor's stablechange) the onStateChange callback gets the number of unsaved edits (created + modified + deleted), and each successful upload (the uploader's resultSuccess) passes its changeset to the onUploadResult callback; a later registration replaces the callback, and the function each returns unregisters it (unless replaced)
+// @test unit: given a task's options, init and switchWorkspace, after choosing the background, add the custom imagery (as convertToRapidImagerySource makes it) to Rapid's imagery under its id, as a new asset each time, and make it the background; and put the changeset hashtags in Rapid's upload form, which keeps them after Rapid clears the form following an upload; switching without hashtags clears a task's, and with no task's hashtags ever given the form is left alone
 
 import { ref, shallowRef } from 'vue'
 import { tdeiOsmAuth } from '~/services/osm-auth'
@@ -25,6 +27,8 @@ import type { TdeiAuthStore } from '~/services/tdei'
 import pathwaysSchema from '~/services/rapid3-pathways-schema.json'
 import { Rapid3LevelTools } from '~/services/rapid3-levels'
 import { chooseBackgroundForWorkspace } from '~/util/rapid-background'
+import { convertToRapidImagerySource } from '~/util/rapid-imagery'
+import type { ImagerySource } from '~/types/imagery'
 import { installComboDescriptions, installSingleChoiceDropdowns, installTagValueLabels, installTagValueSuggestions } from '~/services/rapid3-tag-labels'
 import {
   COMPLETENESS_VALIDATOR_ID,
@@ -59,6 +63,15 @@ const WHOLE_LOAD_TIMEOUT_MS = 5 * 60 * 1000
 /** What the whole-workspace load merges, of what Rapid's OSM parsers return. */
 const OSM_ENTITY_TYPES = new Set(['node', 'way', 'relation'])
 
+/** What a project task's editor gives Rapid 3 (see `init` and `switchWorkspace`). */
+export interface Rapid3TaskOptions {
+  /** The project's own imagery, made the background. */
+  customImagery?: ImagerySource | null;
+
+  /** The task's changeset hashtags (e.g. "#tm-18-3"), filled into the upload form. */
+  changesetHashtags?: string;
+}
+
 /**
  * Manages the lifecycle of an embedded Rapid v3.x editor instance.
  *
@@ -77,6 +90,12 @@ export class Rapid3Manager {
   #fetchReference: ((url: string) => Promise<unknown>) | undefined
   /** Whether {@link load} has added the script and stylesheet, which it does once. */
   #loadStarted = false
+  #stateCallback: ((pendingEdits: number) => void) | null = null;
+  #uploadCallback: ((changeset: unknown) => void) | null = null;
+  /** The current task's changeset hashtags, which the upload form keeps (see #setTaskHashtags). */
+  #taskHashtags: string | undefined;
+  /** How many custom imagery sources have been added: each is a new asset, as Rapid merges an asset once. */
+  #customImageryCount = 0;
 
   /** Reactive flag indicating whether the Rapid 3 script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>
@@ -136,6 +155,34 @@ export class Rapid3Manager {
     this.loaded = ref(false)
     this.containerNode = document.createElement('div')
     this.rapidContext = null
+  }
+
+  /**
+   * Calls `callback` with the number of unsaved edits each time Rapid's edits
+   * settle, until the returned function is called or another callback replaces it.
+   */
+  onStateChange(callback: (pendingEdits: number) => void): () => void {
+    this.#stateCallback = callback;
+
+    return () => {
+      if (this.#stateCallback === callback) {
+        this.#stateCallback = null;
+      }
+    };
+  }
+
+  /**
+   * Calls `callback` with the changeset of each successful upload, until the
+   * returned function is called or another callback replaces it.
+   */
+  onUploadResult(callback: (changeset: unknown) => void): () => void {
+    this.#uploadCallback = callback;
+
+    return () => {
+      if (this.#uploadCallback === callback) {
+        this.#uploadCallback = null;
+      }
+    };
   }
 
   /**
@@ -228,9 +275,10 @@ export class Rapid3Manager {
    *
    * @param workspaceId - The numeric ID of the workspace to open for editing.
    * @param datatype - The workspace datatype; 'pathways' swaps in the GTFS Pathways schema.
+   * @param options - A project task's imagery and changeset hashtags.
    * @returns A promise that resolves once the editor is fully started.
    */
-  init(workspaceId: number, datatype?: string) {
+  init(workspaceId: number, datatype?: string, options: Rapid3TaskOptions = {}) {
     this.started = true
     const context = this.rapidContext
     this.datatype = datatype
@@ -245,7 +293,11 @@ export class Rapid3Manager {
       .then(() => context.initAsync())
       .then(() => this.#preStart())
       .then(() => context.startAsync())
-      .then(() => chooseBackgroundForWorkspace(context))
+      .then(() => {
+        this.#bindEditorEvents()
+        return chooseBackgroundForWorkspace(context)
+      })
+      .then(() => this.#applyTaskOptions(options))
       .then(() => {
         if (datatype === 'pathways') {
           this.levelTools.value = new Rapid3LevelTools(context, { fetchReference: this.#fetchReference })
@@ -650,6 +702,69 @@ export class Rapid3Manager {
   }
 
   /**
+   * Reports unsaved edits and uploads to the page's callbacks, and keeps a
+   * task's hashtags in the upload form after Rapid clears it following an upload.
+   */
+  #bindEditorEvents() {
+    const { editor, uploader } = this.rapidContext.systems;
+
+    editor.on('stablechange', () => {
+      if (!this.#stateCallback) {
+        return;
+      }
+      const { created, modified, deleted } = editor.changes();
+      this.#stateCallback(created.length + modified.length + deleted.length);
+    });
+    uploader.on('resultSuccess', (changeset: unknown) => this.#uploadCallback?.(changeset));
+
+    const clearDraft = uploader.clearDraft.bind(uploader);
+    uploader.clearDraft = () => {
+      clearDraft();
+      if (this.#taskHashtags) {
+        uploader.hashtags = this.#taskHashtags;
+      }
+    };
+  }
+
+  #applyTaskOptions({ customImagery = null, changesetHashtags }: Rapid3TaskOptions) {
+    this.#setTaskHashtags(changesetHashtags);
+    this.#useCustomImagery(customImagery);
+  }
+
+  /**
+   * Puts a task's hashtags in the upload form, which Rapid fills from the URL
+   * only as it starts. Without them, clears a task's from the form, so later
+   * uploads outside the task don't carry them; with no task's ever given, the
+   * form is left alone.
+   */
+  #setTaskHashtags(hashtags?: string) {
+    if (hashtags || this.#taskHashtags) {
+      this.rapidContext.systems.uploader.hashtags = hashtags ?? '';
+    }
+    this.#taskHashtags = hashtags;
+  }
+
+  /**
+   * Adds a project's imagery to Rapid's sources, under its id, and makes it
+   * the background. Rapid merges each asset once, so each is a new asset,
+   * replacing any earlier source with that id.
+   */
+  #useCustomImagery(customImagery: ImagerySource | null) {
+    const source = convertToRapidImagerySource(customImagery);
+    if (!source) {
+      return;
+    }
+
+    const imagery = this.rapidContext.systems.imagery;
+    const { id, ...definition } = source;
+    imagery.merge({
+      assetID: `tdei-custom-imagery-${++this.#customImageryCount}`,
+      scopes: [{ scope: 'osm', imagery: { [id]: definition } }]
+    });
+    imagery.setSourceByID(id);
+  }
+
+  /**
    * Switches the editor to a different workspace without a full reload.
    *
    * Updates the workspace ID and dispatches a synthetic `hashchange` event to
@@ -657,9 +772,10 @@ export class Rapid3Manager {
    * editor state.
    *
    * @param workspaceId - The numeric ID of the workspace to switch to.
+   * @param options - A project task's imagery and changeset hashtags.
    * @returns A promise that resolves once the editor has reset.
    */
-  switchWorkspace(workspaceId: number) {
+  switchWorkspace(workspaceId: number, options: Rapid3TaskOptions = {}) {
     this.rapidContext.workspaceId = workspaceId
 
     window.dispatchEvent(new HashChangeEvent('hashchange', {
@@ -670,6 +786,7 @@ export class Rapid3Manager {
     // For pathways, the reset reloads the whole new workspace (see #reloadWholeWorkspaceAfterResets).
     return this.rapidContext.resetAsync()
       .then(() => chooseBackgroundForWorkspace(this.rapidContext))
+      .then(() => this.#applyTaskOptions(options))
   }
 
 //

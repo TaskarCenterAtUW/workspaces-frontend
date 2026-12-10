@@ -121,15 +121,29 @@ Don't soften assertions to make buggy code pass.
 
 ### Editor integrations
 
-Rapid 2 (OSW) and Rapid 3 (pathways) are deployed apart from this repo, to
+Rapid 3 opens pathways workspaces, and is the default for OSW. Wherever the
+user opens the editor (the dashboard and review toolbars, the merge pages'
+"Inspect in Editor" and merged-workspace links, a project's task bar), a
+dropdown offers "Rapid 3 (default)" then "Rapid 2 (legacy)";
+[RapidEditorDropdown](components/RapidEditorDropdown.vue) is the reusable one.
+Opening it without a choice (`editorRoute()` / `taskEditorRoute()` in
+[util/osm.ts](util/osm.ts), e.g. after a merge) goes to Rapid 3. The edit page
+and the task editor only open Rapid 3 given `editor=rapid3`, so a bare
+`/edit?datatype=osw` or `.../tasks/{n}/editor` link is still Rapid 2. Rapid 3
+styles shared by both pages (hiding OpenStreetMap wording, GTFS labels) are in
+[assets/scss/editors.scss](assets/scss/editors.scss), keyed on the container's
+`editorContainer rapid3` classes.
+
+Both are deployed apart from this repo, to
 `wsrapid.blob.core.windows.net/editor/{dev,stage,prod}/`. A Rapid release can
 break us without any change here, and often quietly: many of our hooks into
 Rapid skip themselves when what they patch is gone. `npm run test:integrations`
 ([playwright.integrations.config.ts](playwright.integrations.config.ts)) opens
 our edit page with each environment's builds (a Playwright project per
-environment) on a stubbed workspace. It checks that every Rapid member our code
-uses is still there, that each hook installed (the `__gtfs*` flags), and that
-the pathways tools still work: the whole-workspace load, level views and
+environment) on a stubbed workspace. It checks that each Rapid opens an OSW
+workspace, that every Rapid member our code uses is still there, that each hook
+installed (the `__gtfs*` flags), and that the pathways tools still work: the
+whole-workspace load, level views and
 far-end fading, the station highlight, value labels, the GTFS validators,
 automatic outlines and their undo labels. Its OSM API stubs answer like the
 real API (the map call includes `bounds`), and a validator that throws fails the

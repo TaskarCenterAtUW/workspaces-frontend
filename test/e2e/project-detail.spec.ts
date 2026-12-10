@@ -1,6 +1,6 @@
 import { test, expect, followLink, gate, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
-import { CSS, RAPID2_SCRIPT } from './fake-editors';
+import { CSS, emitRapidEvent, RAPID2_SCRIPT, RAPID3_SCRIPT } from './fake-editors';
 import { findColours } from './map-pixels';
 import { aWorkspace, projectGroups, USER_ID } from '../mocks/fixtures';
 
@@ -43,7 +43,7 @@ interface ProjectResponse {
   created_by_name: string | null;
   created_at: string;
   updated_at: string;
-  custom_imagery: null;
+  custom_imagery: Record<string, unknown> | null;
 }
 
 interface TaskLock {
@@ -591,14 +591,21 @@ async function waitForBothLoads(api: ProjectApi) {
   ).toBeGreaterThanOrEqual(2);
 }
 
-/** A task's editor URL. Once loaded, the editor adds the map's view to it as a #hash. */
-const editorUrl = (n: number) => new RegExp(`/workspace/1/projects/18/tasks/${n}/editor(#.*)?$`);
+/** The query with which the project page opens a task in Rapid 3, the default for an OSW workspace. */
+const RAPID3_QUERY = '?datatype=osw&editor=rapid3';
+
+/** A task's editor URL, with `query`. Once loaded, the editor adds the map's view to it as a #hash. */
+const editorUrl = (n: number, query = '') =>
+  new RegExp(`/workspace/1/projects/18/tasks/${n}/editor${query.replace(/[?]/g, '\\?')}(#.*)?$`);
 
 const tabNav = (page: Page) => page.getByRole('navigation', { name: 'Project detail sections' });
 const selectedTaskBar = (page: Page) => page.getByRole('region', { name: 'Selected task actions' });
 // Alerts in the page's content column (not the map's, nor toasts).
 const contentAlerts = (page: Page) => page.locator('.project-detail-content').getByRole('alert');
 const barAction = (page: Page) => selectedTaskBar(page).locator('.project-detail-task-action-primary');
+// The action's menu of editors, and its choices (which the dropdown teleports to the body).
+const barActionMenu = (page: Page) => selectedTaskBar(page).getByRole('button', { name: 'Toggle dropdown' });
+const editorChoices = (page: Page) => page.getByRole('menuitem');
 const statusDialog = (page: Page, title: string) => page.getByRole('dialog', { name: title });
 // The error page's heading. (In development, Nuxt also overlays a failure's details, repeating it.)
 const errorHeading = (page: Page, title: string) => page.getByRole('alert').getByRole('heading', { level: 1, name: title });
@@ -1088,7 +1095,7 @@ test.describe('project page task locks', () => {
 
     release();
 
-    await expect(page).toHaveURL(editorUrl(1));
+    await expect(page).toHaveURL(editorUrl(1, RAPID3_QUERY));
     expect(requestsTo(api, 'GET', TASKS_API_PATH)).toHaveLength(listLoads);
   });
 
@@ -1103,7 +1110,7 @@ test.describe('project page task locks', () => {
     await expect(barAction(page)).toHaveText('Map a Task');
     await barAction(page).click();
 
-    await expect(page).toHaveURL(editorUrl(7));
+    await expect(page).toHaveURL(editorUrl(7, RAPID3_QUERY));
     expect(requestsTo(api, 'POST', /\/lock$/)).toHaveLength(0);
   });
 
@@ -1201,6 +1208,44 @@ test.describe('project page task locks', () => {
   });
 });
 
+// For an OSW workspace the bar's action is a dropdown of the editors to open the task in.
+test.describe('project page task action editors', () => {
+  test('the action offers "Rapid 3 (default)" then "Rapid 2 (legacy)", and Rapid 3 opens the task in Rapid 3', async ({ page }) => {
+    const api = await stubProjectApi(page, { workspaceRole: 'contributor', tasks: actionTasks() });
+    await openProject(page, api, '?tab=tasks');
+    await selectTask(page, 1);
+
+    await barActionMenu(page).click();
+    await expect(editorChoices(page)).toHaveText(['Rapid 3 (default)', 'Rapid 2 (legacy)']);
+    await editorChoices(page).filter({ hasText: 'Rapid 3 (default)' }).click();
+
+    await expect(page).toHaveURL(editorUrl(1, RAPID3_QUERY));
+    expect(requestsTo(api, 'POST', `${TASKS_API_PATH}/1/lock`)).toHaveLength(1);
+  });
+
+  test('"Rapid 2 (legacy)" locks the task and opens it in Rapid 2', async ({ page }) => {
+    const api = await stubProjectApi(page, { workspaceRole: 'contributor', tasks: actionTasks() });
+    await openProject(page, api, '?tab=tasks');
+    await selectTask(page, 1);
+
+    await barActionMenu(page).click();
+    await editorChoices(page).filter({ hasText: 'Rapid 2 (legacy)' }).click();
+
+    await expect(page).toHaveURL(editorUrl(1));
+    expect(requestsTo(api, 'POST', `${TASKS_API_PATH}/1/lock`)).toHaveLength(1);
+  });
+
+  test('a disabled action disables its menu too', async ({ page }) => {
+    const api = await stubProjectApi(page, { workspaceRole: 'contributor', tasks: actionTasks() });
+    await openProject(page, api, '?tab=tasks');
+    await selectTask(page, 5);
+
+    await expect(barAction(page)).toHaveText('Task Locked');
+    await expect(barAction(page)).toBeDisabled();
+    await expect(barActionMenu(page)).toBeDisabled();
+  });
+});
+
 test.describe('project page changes whose reload fails', () => {
   test('a granted lock still opens the editor', async ({ page }) => {
     const api = await stubProjectApi(page, { workspaceRole: 'contributor', tasks: actionTasks() });
@@ -1210,7 +1255,7 @@ test.describe('project page changes whose reload fails', () => {
 
     await barAction(page).click();
 
-    await expect(page).toHaveURL(editorUrl(1));
+    await expect(page).toHaveURL(editorUrl(1, RAPID3_QUERY));
   });
 
   test('an activated project shows In Progress without "Activate Project"', async ({ page }) => {
@@ -1856,7 +1901,7 @@ test.describe('project page load failures', () => {
       }
 
       await expect(errorHeading(page, 'Failed to load task details')).toBeVisible();
-      await expect(page).toHaveURL(editorUrl(7));
+      await expect(page).toHaveURL(editorUrl(7, opened === 'directly' ? '' : RAPID3_QUERY));
     });
   }
 
@@ -1892,7 +1937,7 @@ test.describe('project page load failures', () => {
       }
 
       await expect(errorHeading(page, 'Failed to load task details')).toBeVisible();
-      await expect(page).toHaveURL(editorUrl(7));
+      await expect(page).toHaveURL(editorUrl(7, opened === 'directly' ? '' : RAPID3_QUERY));
       // The page did try to look the task up by its number.
       expect(requestsTo(api, 'GET', TASKS_API_PATH).length).toBeGreaterThan(listLoads);
     });
@@ -1924,7 +1969,7 @@ test.describe('project page load failures', () => {
       await expect(errorHeading(page, 'Task not found')).toBeVisible();
       await expect(page.getByRole('alert')).toContainText('This task does not exist or has been deleted.');
       await expect(page.getByRole('link', { name: 'View my workspaces' })).toBeVisible();
-      await expect(page).toHaveURL(editorUrl(taskNumber));
+      await expect(page).toHaveURL(editorUrl(taskNumber, opened === 'directly' ? '' : RAPID3_QUERY));
     });
   }
 
@@ -2070,6 +2115,129 @@ test.describe('task editor page', () => {
     expect(await page.evaluate(() => (window as any).__fakeRapidContext.systems.urlhash.initialHashParams.get('hashtags')))
       .toBe('#tm-18-2');
   });
+
+  /** Serves both Rapids' fakes (fake-editors.ts). */
+  async function stubRapids(page: Page) {
+    await page.route('**/rapid/rapid.css', CSS);
+    await page.route('**/rapid/rapid.js', RAPID2_SCRIPT);
+    await page.route('**/rapid3/css/rapid.css', CSS);
+    await page.route('**/rapid3/js/rapid-dev.min.js', RAPID3_SCRIPT);
+  }
+
+  const editorSurface = (page: Page) => page.locator('.task-editor-canvas .fake-editor');
+
+  const COUNTY_IMAGERY = {
+    id: 'county-2024',
+    name: 'County 2024',
+    description: 'Leaf-off aerials',
+    url: 'https://tiles.example/{z}/{x}/{y}.png',
+    type: 'xyz',
+    icon: '',
+    attribution: { required: true, text: '© County', url: 'https://county.example' },
+    extent: { max_zoom: 20, polygon: [] }
+  };
+
+  // @test e2e: with editor=rapid3 (and the workspace's datatype) in the query, the task opens in Rapid 3, started for the task's workspace
+  //            and datatype with the task's changeset hashtag (#tm-{projectId}-{n}) and the project's imagery; without it, in Rapid 2. Either
+  //            way the page counts Rapid's unsaved edits (it warns before leaving with any) and attaches each uploaded changeset to the task
+  test('with editor=rapid3, opens the task in Rapid 3 with its changeset hashtag and the project\'s imagery', async ({ page }) => {
+    await stubProjectApi(page, { project: projectResponse({ custom_imagery: COUNTY_IMAGERY }) });
+    await stubRapids(page);
+
+    await page.goto(`${PROJECT_PATH}/tasks/1/editor${RAPID3_QUERY}`);
+
+    await expect(editorSurface(page)).toHaveAttribute('aria-label', 'Rapid 3 editor');
+    await expect(page.locator('.task-editor-canvas')).toHaveClass(/\brapid3\b/);
+    await expect.poll(() => page.evaluate(() => (window as any).__imagerySourceID)).toBe('county-2024');
+    expect(await page.evaluate(() => (window as any).__imageryMerges.at(-1))).toEqual({
+      assetID: 'tdei-custom-imagery-1',
+      scopes: [{
+        scope: 'osm',
+        imagery: {
+          'county-2024': {
+            name: 'County 2024',
+            description: 'Leaf-off aerials',
+            template: 'https://tiles.example/{z}/{x}/{y}.png',
+            projection: 'EPSG:3857',
+            zoomExtent: [12, 20],
+            overlay: false
+          }
+        }
+      }]
+    });
+    expect(await page.evaluate(() => {
+      const context = (window as any).rapidContext;
+      return [context.workspaceId, context.systems.uploader.hashtags];
+    })).toEqual([1, '#tm-18-1']);
+    // An OSW workspace keeps the OSM presets.
+    expect(await page.evaluate(() => (window as any).__schemaMerges ?? [])).toEqual([]);
+  });
+
+  test('with editor=rapid3 and datatype=pathways, starts Rapid 3 for a pathways workspace', async ({ page }) => {
+    await stubProjectApi(page);
+    await stubRapids(page);
+
+    await page.goto(`${PROJECT_PATH}/tasks/1/editor?datatype=pathways&editor=rapid3`);
+
+    await expect(editorSurface(page)).toHaveAttribute('aria-label', 'Rapid 3 editor');
+    await expect(page.locator('.task-editor-canvas')).toHaveClass(/\bgtfs-pathways\b/);
+    await expect.poll(() => page.evaluate(() => (window as any).__schemaMerges ?? [])).toEqual(['tdei-pathways-schema']);
+  });
+
+  for (const { editor, query } of [{ editor: 'Rapid 3', query: RAPID3_QUERY }, { editor: 'Rapid 2', query: '' }]) {
+    test(`in ${editor}, warns before leaving with unsaved edits and attaches each uploaded changeset to the task`, async ({ page }) => {
+      const api = await stubProjectApi(page);
+      await stubRapids(page);
+      await page.route(`${ROUTE}/tasks/1/submit-changeset`, route => route.fulfill({
+        json: { osm_changeset_id: 777, task_number: 1, project_id: 18, workspace_id: 1, inserted_id: 1 }
+      }));
+
+      await page.goto(`${PROJECT_PATH}/tasks/1/editor${query}`);
+      await expect(editorSurface(page)).toHaveAttribute('aria-label', `${editor} editor`);
+
+      await page.evaluate(() => {
+        (window as any).__fakeChanges = { created: [{}], modified: [{}], deleted: [{}] };
+      });
+      await emitRapidEvent(page, 'editor', 'stablechange');
+      await page.getByRole('button', { name: /Go back/ }).click();
+      const dialog = page.getByRole('dialog', { name: 'You have unsaved edits' });
+      await expect(dialog).toContainText('You have 3 active edits that will be discarded if you leave. Are you sure?');
+      await dialog.getByRole('button', { name: 'Stay on page' }).click();
+      await expect(page).toHaveURL(editorUrl(1, query));
+
+      await emitRapidEvent(page, 'uploader', 'resultSuccess', { id: '777', tags: {} });
+      await expect.poll(() => requestsTo(api, 'POST', `${TASKS_API_PATH}/1/submit-changeset`).map(request => request.body))
+        .toEqual([{ osm_changeset_id: 777 }]);
+    });
+  }
+
+  // @test e2e: Rapid 2 and Rapid 3 can't share a page, so opening a task in one after the other has loaded reloads the page, as does
+  //            opening a task in Rapid 3 after it was started for another datatype
+  const swaps = [
+    { from: 'Rapid 2', fromQuery: '', to: 'Rapid 3', toQuery: RAPID3_QUERY },
+    { from: 'Rapid 3', fromQuery: RAPID3_QUERY, to: 'Rapid 2', toQuery: '' },
+    { from: 'Rapid 3 for pathways', fromQuery: '?datatype=pathways&editor=rapid3', to: 'Rapid 3', toQuery: RAPID3_QUERY }
+  ];
+  for (const { from, fromQuery, to, toQuery } of swaps) {
+    test(`reloads to open a task in ${to} after ${from} has loaded`, async ({ page }) => {
+      await stubProjectApi(page);
+      await stubRapids(page);
+      await page.goto(`${PROJECT_PATH}/tasks/1/editor${fromQuery}`);
+      await expect(editorSurface(page)).toBeVisible();
+
+      // Back to the project, and on to another task, within the app.
+      await followLink(page, PROJECT_PATH);
+      await expect(page.getByRole('heading', { level: 2, name: PROJECT_NAME })).toBeVisible();
+      await page.evaluate(() => {
+        (window as any).__beforeReload = true;
+      });
+      await followLink(page, `${PROJECT_PATH}/tasks/2/editor${toQuery}`);
+
+      await expect(editorSurface(page)).toHaveAttribute('aria-label', `${to} editor`);
+      await expect(page.getByText('Task #2', { exact: true }).first()).toBeVisible();
+      expect(await page.evaluate(() => (window as any).__beforeReload)).toBeUndefined();
+    });
+  }
 });
 
 test.describe('project page API contract', () => {
@@ -2097,7 +2265,7 @@ test.describe('project page API contract', () => {
 
     await selectTask(page, 1);
     await barAction(page).click();
-    await expect(page).toHaveURL(editorUrl(1));
+    await expect(page).toHaveURL(editorUrl(1, RAPID3_QUERY));
     await expect.poll(() => requestsTo(api, 'GET', `${TASKS_API_PATH}/1`).length).toBe(1);
 
     expect(contract.calls.map(call => `${call.method} ${call.recordedPath}`)).toEqual(expect.arrayContaining([

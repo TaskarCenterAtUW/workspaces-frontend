@@ -5,3 +5,4 @@
   - text: Current Status
   - strong: Mapping
   - button "Task Locked" [disabled]
+  - button "Toggle dropdown" [disabled]

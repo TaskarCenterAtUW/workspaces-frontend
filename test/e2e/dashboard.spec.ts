@@ -548,9 +548,9 @@ test.describe('dashboard', () => {
     // The workspace area's outline, as the dashboard map draws it.
     const AREA_LINE = '#3388ff';
 
-    // Rapid 2's editor link, which opens the editor at the map's view.
-    const rapid2Link = (page: import('@playwright/test').Page) =>
-      page.locator('.dashboard-editor-dropdown .dropdown-menu a', { hasText: 'Rapid 2 (default)' });
+    // The default editor's link (Rapid 3), which opens the editor at the map's view.
+    const rapid3Link = (page: import('@playwright/test').Page) =>
+      page.locator('.dashboard-editor-dropdown .dropdown-menu a', { hasText: 'Rapid 3 (default)' });
 
     /** The view in a link's #map=zoom/lat/lon hash, once the map has fitted the area. */
     async function linkedView(link: import('@playwright/test').Locator) {
@@ -595,7 +595,7 @@ test.describe('dashboard', () => {
 
       // The map is fitted to Seattle's data, and outlines it.
       await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Toggle dropdown' }).click();
-      const seattle = await linkedView(rapid2Link(page));
+      const seattle = await linkedView(rapid3Link(page));
       expect(seattle.lat).toBeCloseTo(47.61, 2);
       expect(seattle.lon).toBeCloseTo(-122.34, 2);
       await page.keyboard.press('Escape');
@@ -611,44 +611,46 @@ test.describe('dashboard', () => {
 
       // The map moves to Tacoma's data, and outlines that.
       await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Toggle dropdown' }).click();
-      await expect.poll(async () => (await linkedView(rapid2Link(page))).lat).toBeCloseTo(47.25, 2);
-      expect((await linkedView(rapid2Link(page))).lon).toBeCloseTo(-122.44, 2);
+      await expect.poll(async () => (await linkedView(rapid3Link(page))).lat).toBeCloseTo(47.25, 2);
+      expect((await linkedView(rapid3Link(page))).lon).toBeCloseTo(-122.44, 2);
       await page.keyboard.press('Escape');
       await expect.poll(async () => (await findColours(map, { line: AREA_LINE })).line.count).toBeGreaterThan(100);
     });
 
-    // @test e2e: clicking the edit button redirects to the RapID editor
-    test('clicking edit redirects to the RapID editor', async ({ page }) => {
+    // @test e2e: clicking the edit button redirects to the RapID editor, in Rapid 3 (the default) for an OSW workspace
+    test('clicking edit redirects to the RapID editor, in Rapid 3', async ({ page }) => {
       await page.goto('/dashboard?workspace=1');
       // The button opens the editor where the map shows the workspace's data.
       await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Toggle dropdown' }).click();
-      await linkedView(rapid2Link(page));
+      await linkedView(rapid3Link(page));
       await page.keyboard.press('Escape');
-      const rapidLoaded = page.waitForRequest('**/rapid/rapid.js');
+      const rapid3Loaded = page.waitForRequest('**/rapid3/js/rapid-dev.min.js');
 
       await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Rapid Editor', exact: true }).click();
 
-      await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw#map=[\d.]+\/47\.61\d*\/-122\.34\d*$/);
-      await rapidLoaded;
+      await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=[\d.]+\/47\.61\d*\/-122\.34\d*$/);
+      await rapid3Loaded;
     });
 
-    // @test e2e: the edit button shows two RapID editor versions in a dropdown (playwright snapshot this)
-    test('edit split-button shows Rapid 2 / Rapid 3 options (snapshot)', async ({ page }) => {
+    // @test e2e: the edit button shows two RapID editor versions in a dropdown, "Rapid 3 (default)" then "Rapid 2 (legacy)" (playwright snapshot this)
+    test('edit split-button shows Rapid 3 (default) / Rapid 2 (legacy) options (snapshot)', async ({ page }) => {
       await page.goto('/dashboard?workspace=1');
 
       await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Toggle dropdown' }).click();
 
       const menu = page.locator('.dashboard-editor-dropdown .dropdown-menu');
       await expect(menu).toBeVisible();
-      await expect(menu.getByRole('menuitem')).toHaveText(['Rapid 2 (default)', 'Rapid 3 (beta)']);
+      await expect(menu.getByRole('menuitem')).toHaveText(['Rapid 3 (default)', 'Rapid 2 (legacy)']);
       // Each opens the editor at the map's view, which the snapshot leaves out.
       await expect(menu).toMatchAriaSnapshot(`
         - menu "Rapid Editor":
-          - menuitem "Rapid 2 (default)"
-          - menuitem "Rapid 3 (beta)"
+          - menuitem "Rapid 3 (default)"
+          - menuitem "Rapid 2 (legacy)"
       `);
-      await expect(menu.getByRole('menuitem', { name: 'Rapid 3 (beta)' }))
-        .toHaveAttribute('href', /^\/workspace\/1\/edit\?datatype=osw&editor=rapid3/);
+      await expect(menu.getByRole('menuitem', { name: 'Rapid 3 (default)' }))
+        .toHaveAttribute('href', /^\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=/);
+      await expect(menu.getByRole('menuitem', { name: 'Rapid 2 (legacy)' }))
+        .toHaveAttribute('href', /^\/workspace\/1\/edit\?datatype=osw#map=/);
     });
 
     // @test e2e: the "review" button opens the changeset editor, with simulated API responses (playwright snapshot this)

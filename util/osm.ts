@@ -158,11 +158,42 @@ export function viewForBbox(bbox: BoundingBox, size: { width: number; height: nu
   };
 }
 
-export function editorRoute(workspaceId: number, datatype: WorkspaceType, hash?: string) {
+/** The Rapid versions the edit page opens: Rapid 3 (the default) or Rapid 2 (legacy). */
+export type RapidEditor = 'rapid' | 'rapid3';
+
+/**
+ * The edit page for a workspace, opening OSW and pathways in Rapid 3 unless
+ * `editor` asks for Rapid 2 (OSW's legacy editor). Where no Rapid 3 is
+ * deployed, the edit page opens OSW in Rapid 2 and pathways in the Pathways
+ * editor instead.
+ */
+export function editorRoute(workspaceId: number, datatype: WorkspaceType, hash?: string, editor: RapidEditor = 'rapid3') {
+  const rapid3 = editor === 'rapid3' && (datatype === 'osw' || datatype === 'pathways');
+
   return {
     path: `/workspace/${workspaceId}/edit`,
-    query: { datatype },
+    query: rapid3 ? { datatype, editor: 'rapid3' } : { datatype },
     ...(hash ? { hash } : { })
+  };
+}
+
+/**
+ * A project task's editor page, opening OSW and pathways tasks in Rapid 3 unless
+ * `editor` asks for Rapid 2 (OSW's legacy editor); other tasks open in Rapid 2.
+ * Where no Rapid 3 is deployed, the page opens every task in Rapid 2.
+ */
+export function taskEditorRoute(
+  workspaceId: number,
+  projectId: string,
+  taskNumber: number,
+  datatype: WorkspaceType,
+  editor: RapidEditor = 'rapid3'
+) {
+  const rapid3 = editor === 'rapid3' && (datatype === 'osw' || datatype === 'pathways');
+
+  return {
+    path: `/workspace/${workspaceId}/projects/${projectId}/tasks/${taskNumber}/editor`,
+    ...(rapid3 ? { query: { datatype, editor: 'rapid3' } } : { })
   };
 }
 

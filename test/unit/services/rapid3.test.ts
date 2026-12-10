@@ -32,6 +32,7 @@ import {
 import { chooseBackgroundForWorkspace } from '~/util/rapid-background';
 
 import type { TdeiAuthStore } from '~/services/tdei';
+import type { ImagerySource } from '~/types/imagery';
 
 // Written to the @test unit outline in services/rapid3.ts. Rapid 3 is an external
 // script, so a fake `Rapid` global and a fake Context stand in for it.
@@ -69,6 +70,17 @@ vi.mock('~/services/rapid3-validation', async importOriginal => ({
 const RAPID_URL = 'https://rapid.test/dist';
 const OSM_URL = 'http://api.test/osm/';
 
+/** A fake Rapid system's event emitting: on() records listeners, which emit() calls. */
+function fakeEmitter() {
+  const listeners = new Map<string, ((arg?: unknown) => void)[]>();
+  return {
+    on: vi.fn((event: string, listener: (arg?: unknown) => void) => {
+      listeners.set(event, [...listeners.get(event) ?? [], listener]);
+    }),
+    emit: (event: string, arg?: unknown) => listeners.get(event)?.forEach(listener => listener(arg))
+  };
+}
+
 /** A fake Rapid 3 Context: the systems and services the manager customizes. */
 function fakeContext() {
   return {
@@ -84,10 +96,20 @@ function fakeContext() {
     systems: {
       network: { addRequestInterceptor: vi.fn(), fetchEnvelope: vi.fn() },
       l10n: { prependListener: vi.fn(), localeCode: 'en', _store: { set: vi.fn() } },
-      imagery: { merge: vi.fn(), _overlayLayers: new Set(['mapbox_locator_overlay']) },
+      imagery: { merge: vi.fn(), setSourceByID: vi.fn(), _overlayLayers: new Set(['mapbox_locator_overlay']) },
       styles: { merge: vi.fn() },
       schema: { merge: vi.fn() },
-      editor: { merge: vi.fn() }
+      editor: { merge: vi.fn(), changes: vi.fn(() => ({ created: [], modified: [], deleted: [] })), ...fakeEmitter() },
+      // Rapid's upload form: its comment, source and hashtags, which clearDraft() empties.
+      uploader: {
+        comment: '',
+        hashtags: '',
+        clearDraft: vi.fn(function (this: Record<string, unknown>) {
+          this.comment = '';
+          this.hashtags = '';
+        }),
+        ...fakeEmitter()
+      }
     }
   } as Record<string, any>;
 }
@@ -1029,5 +1051,167 @@ describe('Rapid3Manager.switchWorkspace', () => {
     finally {
       window.removeEventListener('hashchange', onHashChange);
     }
+  });
+});
+
+// @test unit: once Rapid has started, each time its edits settle (the editor's stablechange) the onStateChange callback gets the number of unsaved edits (created + modified + deleted), and each successful upload (the uploader's resultSuccess) passes its changeset to the onUploadResult callback; a later registration replaces the callback, and the function each returns unregisters it (unless replaced)
+describe('Rapid3Manager edits and uploads', () => {
+  it('reports the number of unsaved edits each time Rapid\'s edits settle, once started', async () => {
+    const context = fakeContext();
+    const { manager } = loadedManager(context);
+    const counts: number[] = [];
+    manager.onStateChange(count => counts.push(count));
+    expect(context.systems.editor.on).not.toHaveBeenCalled();
+
+    await manager.init(7, 'osw');
+    context.systems.editor.changes.mockReturnValue({ created: [{}], modified: [{}, {}], deleted: [{}] });
+    context.systems.editor.emit('stablechange');
+    context.systems.editor.changes.mockReturnValue({ created: [], modified: [], deleted: [] });
+    context.systems.editor.emit('stablechange');
+
+    expect(counts).toEqual([4, 0]);
+  });
+
+  it('passes each successful upload\'s changeset on', async () => {
+    const { manager, context } = await startedManager();
+    const changesets: unknown[] = [];
+    manager.onUploadResult(changeset => changesets.push(changeset));
+    const changeset = { id: '777', tags: { comment: 'Sidewalks' } };
+
+    context.systems.uploader.emit('resultSuccess', changeset);
+
+    expect(changesets).toEqual([changeset]);
+  });
+
+  it('replaces a callback with a later one, and unregisters each unless replaced', async () => {
+    const { manager, context } = await startedManager();
+    const { editor, uploader } = context.systems;
+    const [firstState, secondState, firstUpload, secondUpload] = [vi.fn(), vi.fn(), vi.fn(), vi.fn()];
+    const stopFirstState = manager.onStateChange(firstState);
+    const stopSecondState = manager.onStateChange(secondState);
+    const stopFirstUpload = manager.onUploadResult(firstUpload);
+    const stopSecondUpload = manager.onUploadResult(secondUpload);
+
+    stopFirstState(); // already replaced: the second stays
+    stopFirstUpload();
+    editor.emit('stablechange');
+    uploader.emit('resultSuccess', { id: '1' });
+    expect([firstState, firstUpload].map(callback => callback.mock.calls)).toEqual([[], []]);
+    expect(secondState).toHaveBeenCalledExactlyOnceWith(0);
+    expect(secondUpload).toHaveBeenCalledExactlyOnceWith({ id: '1' });
+
+    stopSecondState();
+    stopSecondUpload();
+    editor.emit('stablechange');
+    uploader.emit('resultSuccess', { id: '2' });
+    expect(secondState).toHaveBeenCalledOnce();
+    expect(secondUpload).toHaveBeenCalledOnce();
+  });
+});
+
+// @test unit: given a task's options, init and switchWorkspace, after choosing the background, add the custom imagery (as convertToRapidImagerySource makes it) to Rapid's imagery under its id, as a new asset each time, and make it the background; and put the changeset hashtags in Rapid's upload form, which keeps them after Rapid clears the form following an upload; switching without hashtags clears a task's, and with no task's hashtags ever given the form is left alone
+describe('Rapid3Manager task options', () => {
+  const IMAGERY: ImagerySource = {
+    id: 'county-2024',
+    name: 'County 2024',
+    description: 'Leaf-off aerials',
+    url: 'https://tiles.example/{z}/{x}/{y}.png',
+    type: 'xyz',
+    icon: '',
+    attribution: { required: true, text: '© County', url: 'https://county.example' },
+    extent: { max_zoom: 20, polygon: [] }
+  };
+  /** IMAGERY as Rapid's imagery merges it, under its id. */
+  const RAPID_IMAGERY = {
+    name: 'County 2024',
+    description: 'Leaf-off aerials',
+    template: 'https://tiles.example/{z}/{x}/{y}.png',
+    projection: 'EPSG:3857',
+    zoomExtent: [12, 20],
+    overlay: false
+  };
+
+  it('starts with the task\'s imagery as the background, after choosing one, and its hashtags in the upload form', async () => {
+    const context = fakeContext();
+    const { manager } = loadedManager(context);
+    const { imagery, uploader } = context.systems;
+    vi.mocked(chooseBackgroundForWorkspace).mockImplementation(async () => {
+      expect(imagery.setSourceByID).not.toHaveBeenCalled();
+      expect(uploader.hashtags).toBe('');
+    });
+
+    await manager.init(7, 'osw', { customImagery: IMAGERY, changesetHashtags: '#tm-18-3' });
+
+    expect(chooseBackgroundForWorkspace).toHaveBeenCalledOnce();
+    expect(imagery.merge).toHaveBeenLastCalledWith({
+      assetID: 'tdei-custom-imagery-1',
+      scopes: [{ scope: 'osm', imagery: { 'county-2024': RAPID_IMAGERY } }]
+    });
+    expect(imagery.setSourceByID).toHaveBeenCalledExactlyOnceWith('county-2024');
+    expect(uploader.hashtags).toBe('#tm-18-3');
+  });
+
+  it('switches to the next task\'s imagery and hashtags, merging the imagery as a new asset', async () => {
+    const context = fakeContext();
+    const { manager } = loadedManager(context);
+    const { imagery, uploader } = context.systems;
+    await manager.init(7, 'osw', { customImagery: IMAGERY, changesetHashtags: '#tm-18-3' });
+    vi.mocked(chooseBackgroundForWorkspace).mockClear();
+    imagery.setSourceByID.mockClear();
+    vi.mocked(chooseBackgroundForWorkspace).mockImplementation(async () => {
+      expect(imagery.setSourceByID).not.toHaveBeenCalled();
+    });
+
+    await manager.switchWorkspace(8, { customImagery: IMAGERY, changesetHashtags: '#tm-18-4' });
+
+    expect(chooseBackgroundForWorkspace).toHaveBeenCalledOnce();
+    expect(imagery.merge).toHaveBeenLastCalledWith({
+      assetID: 'tdei-custom-imagery-2',
+      scopes: [{ scope: 'osm', imagery: { 'county-2024': RAPID_IMAGERY } }]
+    });
+    expect(imagery.setSourceByID).toHaveBeenCalledExactlyOnceWith('county-2024');
+    expect(uploader.hashtags).toBe('#tm-18-4');
+  });
+
+  it('keeps the task\'s hashtags in the upload form after Rapid clears it following an upload', async () => {
+    const context = fakeContext();
+    const { manager } = loadedManager(context);
+    const { uploader } = context.systems;
+    const clearDraft = uploader.clearDraft;
+    await manager.init(7, 'osw', { changesetHashtags: '#tm-18-3' });
+    uploader.comment = 'Added curb ramps';
+
+    uploader.clearDraft();
+
+    expect(clearDraft).toHaveBeenCalledOnce();
+    expect([uploader.comment, uploader.hashtags]).toEqual(['', '#tm-18-3']);
+  });
+
+  it('clears a task\'s hashtags on switching to a workspace without any, for later uploads too', async () => {
+    const context = fakeContext();
+    const { manager } = loadedManager(context);
+    const { uploader } = context.systems;
+    await manager.init(7, 'osw', { changesetHashtags: '#tm-18-3' });
+
+    await manager.switchWorkspace(8);
+    expect(uploader.hashtags).toBe('');
+
+    uploader.hashtags = '#mine';
+    uploader.clearDraft();
+    expect(uploader.hashtags).toBe('');
+  });
+
+  it('leaves the upload form and background alone without a task\'s options', async () => {
+    const context = fakeContext();
+    const { manager } = loadedManager(context);
+    const { imagery, uploader } = context.systems;
+    uploader.hashtags = '#from-the-url';
+
+    await manager.init(7, 'osw');
+    await manager.switchWorkspace(8);
+
+    expect(uploader.hashtags).toBe('#from-the-url');
+    expect(imagery.merge).toHaveBeenCalledOnce(); // only the imagery overrides, before start
+    expect(imagery.setSourceByID).not.toHaveBeenCalled();
   });
 });

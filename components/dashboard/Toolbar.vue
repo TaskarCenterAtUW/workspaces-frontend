@@ -50,7 +50,7 @@
       split
       split-variant="outline-secondary"
       variant="outline-secondary"
-      :split-to="editRoute"
+      :split-to="editRouteRapid3"
       :disabled="actionsDisabled"
       class="dashboard-editor-dropdown"
     >
@@ -62,11 +62,11 @@
         >
         Rapid Editor
       </template>
-      <b-dropdown-item :to="editRoute">
-        Rapid 2 (default)
-      </b-dropdown-item>
       <b-dropdown-item :to="editRouteRapid3">
-        Rapid 3 (beta)
+        Rapid 3 (default)
+      </b-dropdown-item>
+      <b-dropdown-item :to="editRoute">
+        Rapid 2 (legacy)
       </b-dropdown-item>
     </b-dropdown>
 

@@ -1,9 +1,11 @@
-// The deployed Rapid 3 build, on a GTFS Pathways workspace: what our code
-// (services/rapid3*.ts, util/rapid-background.ts) relies on in Rapid is still
-// there, and the pathways tools built on it still work. Several of our hooks
-// quietly do nothing when Rapid changes underneath them, so each check here
-// looks for the hook's effect rather than for an error.
-import { BACKGROUND_PATHS, closeEditor, expect, missingPaths, openEditor, rapidNamesUsedIn, STATION, test, waitForEditor } from './harness';
+// The deployed Rapid 3 build. On an OSW workspace (where it is the default
+// editor): it loads the workspace's data through our sign-in, and Rapid's own
+// checks run on it without throwing. On a GTFS Pathways workspace: what our
+// code (services/rapid3*.ts, util/rapid-background.ts) relies on in Rapid is
+// still there, and the pathways tools built on it still work. Several of our
+// hooks quietly do nothing when Rapid changes underneath them, so each check
+// here looks for the hook's effect rather than for an error.
+import { BACKGROUND_PATHS, closeEditor, expect, missingPaths, openEditor, rapidNamesUsedIn, SIDEWALK, STATION, test, waitForEditor } from './harness';
 import type { Page } from '@playwright/test';
 
 const SOURCES = ['services/rapid3.ts', 'services/rapid3-levels.ts', 'services/rapid3-tag-labels.ts',
@@ -19,6 +21,9 @@ const CONTEXT_PATHS = [
   'systems.l10n._store', 'systems.l10n.localeCode', 'systems.l10n.prependListener',
   'systems.imagery.merge', 'systems.imagery._overlayLayers',
   'systems.settings.get', 'systems.settings.set', 'systems.styles.merge', 'systems.schema.merge',
+  // A project task's unsaved edits, uploads, hashtags and imagery (services/rapid3.ts)
+  'systems.editor.changes', 'systems.uploader.on', 'systems.uploader.clearDraft', 'systems.uploader.hashtags',
+  'systems.imagery.setSourceByID',
   // The level tools (services/rapid3-levels.ts)
   'systems.editor.staging.graph', 'systems.editor.perform', 'systems.editor.commit',
   'systems.editor.commitAppend', 'systems.editor.on',
@@ -69,6 +74,40 @@ function drawn(page: Page): Promise<Record<string, number>> {
 }
 
 const ALL_SHOWN = Object.fromEntries(STATION_IDS.map(id => [id, 1]));
+
+test('Rapid 3 opens an OSW workspace', async ({ page, editorEnv }) => {
+  const soft = expect.configure({ soft: true });
+  const session = await openEditor(page, { editor: 'rapid3', env: editorEnv, datatype: 'osw', elements: SIDEWALK });
+
+  await test.step('the editor starts and loads the workspace', async () => {
+    await waitForEditor(page);
+    await page.waitForFunction(() => (window as any).rapidContext?.systems?.editor?.staging?.graph?.hasEntity?.('w301'),
+      null, { timeout: 60_000 });
+  });
+
+  await test.step('requests for workspace data carry the workspace and the sign-in', async () => {
+    expect(session.mapRequests.length).toBeGreaterThan(0);
+    const headers = await session.mapRequests[0]!.allHeaders();
+    soft(headers['x-workspace']).toBe('1');
+    soft(headers['authorization']).toBe('Bearer fake-access-token');
+  });
+
+  await test.step('Rapid still has what picks the background imagery', async () => {
+    soft(await missingPaths(page, 'context', BACKGROUND_PATHS)).toEqual([]);
+  });
+
+  await test.step('nothing threw, Rapid\'s checks of the loaded data included', async () => {
+    // Rapid validates what it loads (its validator's _base, which it starts
+    // using then), and only logs a validator that throws.
+    await page.waitForFunction(() => {
+      const base = (window as any).rapidContext.systems.validator._base;
+      return !!base?.graph && !base.queuePromise && !base.queue?.length;
+    }, null, { timeout: 30_000 });
+    soft(session.errors).toEqual([]);
+  });
+
+  await closeEditor(page, session);
+});
 
 test('Rapid 3 runs our pathways tools', async ({ page, editorEnv }) => {
   const soft = expect.configure({ soft: true });
