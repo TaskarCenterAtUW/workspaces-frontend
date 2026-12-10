@@ -10,12 +10,15 @@
 //            directly or reached within the app
 // @test e2e: if Rapid can't start because its script can't load, doesn't define Rapid or can't set Rapid up, the sidebar says so and
 //            why ("Rapid could not start." and the reason, e.g. "The Rapid script failed to load. Reload the page to try again."), with
-//            the rest of the page still there, rather than the editor staying blank
+//            the rest of the page still there, rather than the editor staying blank; the Pathways editor likewise ("The Pathways editor
+//            could not start." and the reason)
 // @test e2e: if Rapid's script finishes loading after the page that added it was left, before this page opens (e.g. while the
 //            user is back on the project page), this page starts Rapid for its task, rather than waiting for a start no page made
-// @test e2e: with editor=rapid3 (and the workspace's datatype) in the query, the task opens in Rapid 3, started for the task's workspace
-//            and datatype with the task's changeset hashtag (#tm-{projectId}-{n}) and the project's imagery; without it, in Rapid 2. Either
-//            way the page counts Rapid's unsaved edits (it warns before leaving with any) and attaches each uploaded changeset to the task
+// @test e2e: the query picks the editor as on the workspace edit page: with editor=rapid3 (and the workspace's datatype) the task opens
+//            in Rapid 3, started for the task's workspace and datatype; with a datatype other than osw (flex, or pathways without
+//            editor=rapid3 or where no Rapid 3 is deployed) in the Pathways editor; otherwise (datatype=osw, or none) in Rapid 2. Each
+//            gets the task's changeset hashtag (#tm-{projectId}-{n}) and the project's imagery, and the page counts its unsaved edits
+//            (it warns before leaving with any) and attaches each uploaded changeset to the task
 // @test e2e: Rapid 2 and Rapid 3 can't share a page, so opening a task in one after the other has loaded reloads the page, as does
 //            opening a task in Rapid 3 after it was started for another datatype
 
@@ -78,7 +81,7 @@
 </template>
 
 <script setup lang="ts">
-import { rapid3Manager, rapidManager, workspaceProjectsClient } from '~/services/index';
+import { pathwaysManager, rapid3Manager, rapidManager, workspaceProjectsClient } from '~/services/index';
 import { WorkspaceProjectsClientError } from '~/services/projects';
 import type { WorkspaceProjectTaskDetail } from '~/types/projects';
 import type { TaskEditorActionId } from '~/types/task-editor';
@@ -89,11 +92,18 @@ const workspaceId = Number(route.params.id);
 const projectId = String(route.params.projectId);
 const taskId = String(route.params.taskId);
 const editorContainer = ref<HTMLDivElement | null>(null);
-// editor=rapid3 opens the task in Rapid 3 (the default from the project page), where it's deployed;
-// otherwise it opens in Rapid 2.
+// As on the workspace edit page: editor=rapid3 opens Rapid 3 where it's deployed (the project page's
+// default for OSW and pathways); otherwise a datatype other than osw (flex, say) opens the Pathways
+// editor, and OSW opens Rapid 2. With no datatype at all (older links), Rapid 2.
 const datatype = typeof route.query.datatype === 'string' ? route.query.datatype : undefined;
-const isRapid3 = route.query.editor === 'rapid3' && Boolean(rapid3Manager);
-const manager = isRapid3 && rapid3Manager ? rapid3Manager : rapidManager;
+const editorKind: 'rapid' | 'rapid3' | 'pathways' = route.query.editor === 'rapid3' && rapid3Manager
+  ? 'rapid3'
+  : (datatype && datatype !== 'osw' ? 'pathways' : 'rapid');
+const isRapid3 = editorKind === 'rapid3';
+const manager = editorKind === 'rapid3' && rapid3Manager
+  ? rapid3Manager
+  : (editorKind === 'pathways' ? pathwaysManager : rapidManager);
+const editorName = editorKind === 'pathways' ? 'The Pathways editor' : 'Rapid';
 const pendingEditCount = ref(0);
 const isSidebarOpen = ref(true);
 const hasActiveEdits = computed(() => pendingEditCount.value > 0);
@@ -221,7 +231,7 @@ onMounted(() => {
     const nextChangesetId = extractChangesetId(result);
 
     if (nextChangesetId === null) {
-      console.warn('Rapid upload succeeded but no changeset ID was found in the result.', result);
+      console.warn('The editor\'s upload succeeded but no changeset ID was found in the result.', result);
       return;
     }
     void attachUploadedChangeset(nextChangesetId);
@@ -229,10 +239,10 @@ onMounted(() => {
 
   // Rapid 2 and Rapid 3 both define the global `Rapid`, so only one can be loaded: reload to
   // swap. Rapid 3's schema changes are per datatype and can't be undone, so a Rapid 3 started
-  // for another datatype can't be reused either.
-  const otherManager = isRapid3 ? rapidManager : rapid3Manager;
+  // for another datatype can't be reused either. (The Pathways editor's global is `iD`.)
+  const otherRapid = editorKind === 'rapid3' ? rapidManager : (editorKind === 'rapid' ? rapid3Manager : null);
 
-  if (otherManager?.loaded.value
+  if (otherRapid?.loaded.value
     || (isRapid3 && rapid3Manager?.started && rapid3Manager.datatype !== datatype)) {
     window.location.reload();
     return;
@@ -241,11 +251,11 @@ onMounted(() => {
   syncTaskHash();
 
   if (!manager.loaded.value) {
-    // Rapid's script couldn't load or set Rapid up, now or on an earlier page: say why, rather
-    // than leave the editor blank.
+    // The editor's script couldn't load or set the editor up, now or on an earlier page: say why,
+    // rather than leave the editor blank.
     stopLoadErrorWatch = watch(manager.loadError, (reason) => {
       if (reason) {
-        editorLoadErrorMessage.value = `Rapid could not start. ${reason}`;
+        editorLoadErrorMessage.value = `${editorName} could not start. ${reason}`;
       }
     }, { immediate: true });
     stopLoadedWatch = watch(manager.loaded, (isLoaded) => {
@@ -269,14 +279,14 @@ onMounted(() => {
 
   editorLoadErrorMessage.value = '';
   if (!manager.started) {
-    // Rapid's script finished loading after the page that added it was left, before this
-    // page opened, so no page has started Rapid.
+    // The editor's script finished loading after the page that added it was left, before this
+    // page opened, so no page has started the editor.
     void mountEditor().catch(error => handleEditorLoadFailure('initialize', error));
     return;
   }
 
   editorContainer.value.appendChild(manager.containerNode);
-  void switchRapid().catch(error => handleEditorLoadFailure('switch', error));
+  void switchEditor().catch(error => handleEditorLoadFailure('switch', error));
 });
 
 onBeforeUnmount(() => {
@@ -510,31 +520,41 @@ function syncTaskHash() {
 
 async function mountEditor() {
   if (!editorContainer.value) {
-    throw new Error('Rapid editor container is unavailable.');
+    throw new Error('Editor container is unavailable.');
   }
 
   editorContainer.value.appendChild(manager.containerNode);
-  await (isRapid3 && rapid3Manager
-    ? rapid3Manager.init(workspaceId, datatype, rapid3TaskOptions())
-    : rapidManager.init(workspaceId, project.customImagery, changesetTag));
+  if (editorKind === 'rapid3' && rapid3Manager) {
+    await rapid3Manager.init(workspaceId, datatype, taskOptions());
+  }
+  else if (editorKind === 'pathways') {
+    await pathwaysManager.init(workspaceId, taskOptions());
+  }
+  else {
+    await rapidManager.init(workspaceId, project.customImagery, changesetTag);
+  }
 }
 
-// Switches the Rapid another page started to this task's workspace.
-function switchRapid(): Promise<void> {
-  return isRapid3 && rapid3Manager
-    ? rapid3Manager.switchWorkspace(workspaceId, rapid3TaskOptions())
-    : rapidManager.switchWorkspace(workspaceId, project.customImagery, changesetTag);
+// Switches the editor another page started to this task's workspace.
+function switchEditor(): Promise<void> {
+  if (editorKind === 'rapid3' && rapid3Manager) {
+    return rapid3Manager.switchWorkspace(workspaceId, taskOptions());
+  }
+  if (editorKind === 'pathways') {
+    return pathwaysManager.switchWorkspace(workspaceId, taskOptions());
+  }
+  return rapidManager.switchWorkspace(workspaceId, project.customImagery, changesetTag);
 }
 
-function rapid3TaskOptions() {
+function taskOptions() {
   return { customImagery: project.customImagery, changesetHashtags: changesetTag };
 }
 
 function handleEditorLoadFailure(action: 'initialize' | 'switch', error: unknown) {
-  console.error(`Failed to ${action} Rapid`, error);
+  console.error(`Failed to ${action} the editor`, error);
   editorLoadErrorMessage.value = action === 'initialize'
-    ? 'Rapid could not start. Refresh the page to try again, or return to Tasks.'
-    : 'Rapid could not load this workspace. Refresh the page to try again, or return to Tasks.';
+    ? `${editorName} could not start. Refresh the page to try again, or return to Tasks.`
+    : `${editorName} could not load this workspace. Refresh the page to try again, or return to Tasks.`;
 }
 </script>
 

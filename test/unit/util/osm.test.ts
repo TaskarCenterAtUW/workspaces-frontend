@@ -228,13 +228,14 @@ describe('taskEditorRoute', () => {
 
   it('opens an OSW task in Rapid 2 when asked for the legacy editor', () => {
     expect(taskEditorRoute(99, '18', 3, 'osw', 'rapid')).toEqual({
-      path: '/workspace/99/projects/18/tasks/3/editor'
+      path: '/workspace/99/projects/18/tasks/3/editor',
+      query: { datatype: 'osw' }
     });
   });
 
-  it('opens a pathways task in Rapid 3, and a flex task in Rapid 2', () => {
+  it('opens a pathways task in Rapid 3, and a flex task in the Pathways editor, as the edit page would', () => {
     expect(taskEditorRoute(99, '18', 3, 'pathways').query).toEqual({ datatype: 'pathways', editor: 'rapid3' });
-    expect(taskEditorRoute(99, '18', 3, 'flex')).toEqual({ path: '/workspace/99/projects/18/tasks/3/editor' });
+    expect(taskEditorRoute(99, '18', 3, 'flex').query).toEqual({ datatype: 'flex' });
   });
 });
 

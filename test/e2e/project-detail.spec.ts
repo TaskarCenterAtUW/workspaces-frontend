@@ -1,6 +1,6 @@
 import { test, expect, followLink, gate, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
-import { CSS, emitRapidEvent, RAPID2_SCRIPT, RAPID3_SCRIPT } from './fake-editors';
+import { CSS, emitEditorEvent, PATHWAYS_SCRIPT, RAPID2_SCRIPT, RAPID3_SCRIPT } from './fake-editors';
 import { findColours } from './map-pixels';
 import { aWorkspace, projectGroups, USER_ID } from '../mocks/fixtures';
 
@@ -277,6 +277,7 @@ interface RecordedRequest {
 
 interface ProjectApi {
   workspaceRole: 'lead' | 'validator' | 'contributor';
+  workspaceType: 'osw' | 'pathways' | 'flex';
   /** The user's TDEI roles in the workspace's project group. */
   tdeiRoles: readonly string[];
   project: ProjectResponse;
@@ -370,6 +371,7 @@ async function stubProjectApi(page: Page, setup: ApiSetup = {}): Promise<Project
   const { failing = [], ...state } = setup;
   const api: ProjectApi = {
     workspaceRole: 'lead',
+    workspaceType: 'osw',
     tdeiRoles: [],
     project: projectResponse(),
     aoi: AOI,
@@ -399,7 +401,7 @@ async function stubProjectApi(page: Page, setup: ApiSetup = {}): Promise<Project
   });
 
   await page.route('**/workspaces/1', route =>
-    route.fulfill({ json: { ...aWorkspace, role: api.workspaceRole } })
+    route.fulfill({ json: { ...aWorkspace, role: api.workspaceRole, type: api.workspaceType } })
   );
   await page.route('**/tdei-user/project-group-roles/**', route =>
     reply(route, api, 'tdeiRoles', () => [{ ...projectGroups[0], roles: api.tdeiRoles }])
@@ -1231,8 +1233,19 @@ test.describe('project page task action editors', () => {
     await barActionMenu(page).click();
     await editorChoices(page).filter({ hasText: 'Rapid 2 (legacy)' }).click();
 
-    await expect(page).toHaveURL(editorUrl(1));
+    await expect(page).toHaveURL(editorUrl(1, '?datatype=osw'));
     expect(requestsTo(api, 'POST', `${TASKS_API_PATH}/1/lock`)).toHaveLength(1);
+  });
+
+  test('for a flex workspace, the action is a plain button that opens the task in the Pathways editor', async ({ page }) => {
+    const api = await stubProjectApi(page, { workspaceRole: 'contributor', workspaceType: 'flex', tasks: actionTasks() });
+    await openProject(page, api, '?tab=tasks');
+    await selectTask(page, 1);
+
+    await expect(barActionMenu(page)).toHaveCount(0);
+    await barAction(page).click();
+
+    await expect(page).toHaveURL(editorUrl(1, '?datatype=flex'));
   });
 
   test('a disabled action disables its menu too', async ({ page }) => {
@@ -2086,6 +2099,17 @@ test.describe('task editor page', () => {
     });
   }
 
+  test('says the Pathways editor could not start, and why, when its script can\'t load', async ({ page }) => {
+    await stubProjectApi(page);
+    await page.route('**/pathways/iD.js', route => route.abort());
+
+    await page.goto(`${PROJECT_PATH}/tasks/1/editor?datatype=flex`);
+
+    await expect(page.getByRole('alert').filter({ hasText: 'The Pathways editor could not start.' }))
+      .toHaveText('The Pathways editor could not start. The Pathways editor script failed to load. Reload the page to try again.');
+    await expect(page.getByText('Task #1', { exact: true }).first()).toBeVisible();
+  });
+
   // @test e2e: if Rapid's script finishes loading after the page that added it was left, before this page opens (e.g. while the
   //            user is back on the project page), this page starts Rapid for its task, rather than waiting for a start no page made
   test('starts Rapid for its task when its script loaded after the page that added it was left', async ({ page }) => {
@@ -2116,12 +2140,14 @@ test.describe('task editor page', () => {
       .toBe('#tm-18-2');
   });
 
-  /** Serves both Rapids' fakes (fake-editors.ts). */
+  /** Serves the editors' fakes (fake-editors.ts). */
   async function stubRapids(page: Page) {
     await page.route('**/rapid/rapid.css', CSS);
     await page.route('**/rapid/rapid.js', RAPID2_SCRIPT);
     await page.route('**/rapid3/css/rapid.css', CSS);
     await page.route('**/rapid3/js/rapid-dev.min.js', RAPID3_SCRIPT);
+    await page.route('**/pathways/iD.css', CSS);
+    await page.route('**/pathways/iD.js', PATHWAYS_SCRIPT);
   }
 
   const editorSurface = (page: Page) => page.locator('.task-editor-canvas .fake-editor');
@@ -2137,9 +2163,11 @@ test.describe('task editor page', () => {
     extent: { max_zoom: 20, polygon: [] }
   };
 
-  // @test e2e: with editor=rapid3 (and the workspace's datatype) in the query, the task opens in Rapid 3, started for the task's workspace
-  //            and datatype with the task's changeset hashtag (#tm-{projectId}-{n}) and the project's imagery; without it, in Rapid 2. Either
-  //            way the page counts Rapid's unsaved edits (it warns before leaving with any) and attaches each uploaded changeset to the task
+  // @test e2e: the query picks the editor as on the workspace edit page: with editor=rapid3 (and the workspace's datatype) the task opens
+  //            in Rapid 3, started for the task's workspace and datatype; with a datatype other than osw (flex, or pathways without
+  //            editor=rapid3 or where no Rapid 3 is deployed) in the Pathways editor; otherwise (datatype=osw, or none) in Rapid 2. Each
+  //            gets the task's changeset hashtag (#tm-{projectId}-{n}) and the project's imagery, and the page counts its unsaved edits
+  //            (it warns before leaving with any) and attaches each uploaded changeset to the task
   test('with editor=rapid3, opens the task in Rapid 3 with its changeset hashtag and the project\'s imagery', async ({ page }) => {
     await stubProjectApi(page, { project: projectResponse({ custom_imagery: COUNTY_IMAGERY }) });
     await stubRapids(page);
@@ -2184,8 +2212,50 @@ test.describe('task editor page', () => {
     await expect.poll(() => page.evaluate(() => (window as any).__schemaMerges ?? [])).toEqual(['tdei-pathways-schema']);
   });
 
-  for (const { editor, query } of [{ editor: 'Rapid 3', query: RAPID3_QUERY }, { editor: 'Rapid 2', query: '' }]) {
-    test(`in ${editor}, warns before leaving with unsaved edits and attaches each uploaded changeset to the task`, async ({ page }) => {
+  for (const { datatype, query } of [{ datatype: 'flex', query: '?datatype=flex' }, { datatype: 'pathways', query: '?datatype=pathways' }]) {
+    test(`with datatype=${datatype} and no editor=rapid3, opens the task in the Pathways editor with its hashtag and the project's imagery`, async ({ page }) => {
+      await stubProjectApi(page, { project: projectResponse({ custom_imagery: COUNTY_IMAGERY }) });
+      await stubRapids(page);
+
+      await page.goto(`${PROJECT_PATH}/tasks/1/editor${query}`);
+
+      await expect(editorSurface(page)).toHaveAttribute('aria-label', 'Pathways editor');
+      await expect(page.locator('.task-editor-canvas')).not.toHaveClass(/\brapid3\b/);
+      expect(await page.evaluate(() => {
+        const context = (window as any).__fakePathwaysContext;
+        return [context.workspaceId, context.defaultChangesetHashtags()];
+      })).toEqual([1, '#tm-18-1']);
+      expect(await page.evaluate(() => (window as any).__pathwaysBackground)).toEqual({
+        fakeSource: true,
+        id: 'county-2024',
+        name: 'County 2024',
+        description: 'Leaf-off aerials',
+        template: 'https://tiles.example/{z}/{x}/{y}.png',
+        projection: 'EPSG:3857',
+        zoomExtent: [12, 20],
+        overlay: false
+      });
+    });
+  }
+
+  test('with datatype=osw and no editor=rapid3, or no query at all, opens the task in Rapid 2', async ({ page }) => {
+    await stubProjectApi(page);
+    await stubRapids(page);
+
+    await page.goto(`${PROJECT_PATH}/tasks/1/editor?datatype=osw`);
+    await expect(editorSurface(page)).toHaveAttribute('aria-label', 'Rapid 2 editor');
+
+    await page.goto(`${PROJECT_PATH}/tasks/1/editor`);
+    await expect(editorSurface(page)).toHaveAttribute('aria-label', 'Rapid 2 editor');
+  });
+
+  const editorCases = [
+    { editor: 'Rapid 3', query: RAPID3_QUERY, changeSource: 'editor', changeEvent: 'stablechange' },
+    { editor: 'Rapid 2', query: '', changeSource: 'editor', changeEvent: 'stablechange' },
+    { editor: 'Pathways', query: '?datatype=flex', changeSource: 'history', changeEvent: 'change' }
+  ] as const;
+  for (const { editor, query, changeSource, changeEvent } of editorCases) {
+    test(`in the ${editor} editor, warns before leaving with unsaved edits and attaches each uploaded changeset to the task`, async ({ page }) => {
       const api = await stubProjectApi(page);
       await stubRapids(page);
       await page.route(`${ROUTE}/tasks/1/submit-changeset`, route => route.fulfill({
@@ -2198,14 +2268,14 @@ test.describe('task editor page', () => {
       await page.evaluate(() => {
         (window as any).__fakeChanges = { created: [{}], modified: [{}], deleted: [{}] };
       });
-      await emitRapidEvent(page, 'editor', 'stablechange');
+      await emitEditorEvent(page, changeSource, changeEvent);
       await page.getByRole('button', { name: /Go back/ }).click();
       const dialog = page.getByRole('dialog', { name: 'You have unsaved edits' });
       await expect(dialog).toContainText('You have 3 active edits that will be discarded if you leave. Are you sure?');
       await dialog.getByRole('button', { name: 'Stay on page' }).click();
       await expect(page).toHaveURL(editorUrl(1, query));
 
-      await emitRapidEvent(page, 'uploader', 'resultSuccess', { id: '777', tags: {} });
+      await emitEditorEvent(page, 'uploader', 'resultSuccess', { id: '777', tags: {} });
       await expect.poll(() => requestsTo(api, 'POST', `${TASKS_API_PATH}/1/submit-changeset`).map(request => request.body))
         .toEqual([{ osm_changeset_id: 777 }]);
     });

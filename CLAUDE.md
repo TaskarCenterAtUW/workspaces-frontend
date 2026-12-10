@@ -121,18 +121,21 @@ Don't soften assertions to make buggy code pass.
 
 ### Editor integrations
 
-Rapid 3 opens pathways workspaces, and is the default for OSW. Wherever the
-user opens the editor (the dashboard and review toolbars, the merge pages'
+Rapid 3 opens pathways workspaces, and is the default for OSW. Flex opens in
+the iD-based Pathways editor everywhere, from a plain button. Wherever the user
+opens an OSW workspace (the dashboard and review toolbars, the merge pages'
 "Inspect in Editor" and merged-workspace links, a project's task bar), a
 dropdown offers "Rapid 3 (default)" then "Rapid 2 (legacy)";
 [RapidEditorDropdown](components/RapidEditorDropdown.vue) is the reusable one.
 Opening it without a choice (`editorRoute()` / `taskEditorRoute()` in
-[util/osm.ts](util/osm.ts), e.g. after a merge) goes to Rapid 3. The edit page
-and the task editor only open Rapid 3 given `editor=rapid3`, so a bare
-`/edit?datatype=osw` or `.../tasks/{n}/editor` link is still Rapid 2. Rapid 3
-styles shared by both pages (hiding OpenStreetMap wording, GTFS labels) are in
-[assets/scss/editors.scss](assets/scss/editors.scss), keyed on the container's
-`editorContainer rapid3` classes.
+[util/osm.ts](util/osm.ts), which build the same query, e.g. after a merge)
+goes to Rapid 3. The edit page and the task editor choose alike: Rapid 3 given
+`editor=rapid3` (and a deployed Rapid 3), else Rapid 2 for `datatype=osw`, else
+the Pathways editor. The one difference is a link with no `datatype`: the edit
+page opens the Pathways editor, but the task editor opens Rapid 2, as older
+task links expect. Rapid 3 styles shared by both pages (hiding OpenStreetMap
+wording, GTFS labels) are in [assets/scss/editors.scss](assets/scss/editors.scss),
+keyed on the container's `editorContainer rapid3` classes.
 
 Both are deployed apart from this repo, to
 `wsrapid.blob.core.windows.net/editor/{dev,stage,prod}/`. A Rapid release can
@@ -151,8 +154,10 @@ run, though Rapid only logs it. CI runs it on every push as its own
 job, "Editor integrations", so a failure there with no related change of ours
 means a deployed Rapid build changed. When our code starts using another Rapid
 member, add it to the spec's path lists (`Rapid.X` names are read from the
-source). The iD-based Pathways editor isn't checked: it's only a fallback when
-no Rapid 3 URL is set.
+source). The iD-based Pathways editor (flex, and pathways where no Rapid 3 is
+deployed), at `wsrapid.blob.core.windows.net/ideditor/{dev,stage,prod}/`, isn't
+checked there; its members are faked in
+[test/e2e/fake-editors.ts](test/e2e/fake-editors.ts).
 
 ## Background imagery
 
