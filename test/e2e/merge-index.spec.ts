@@ -190,8 +190,9 @@ test.describe('workspace merge page', () => {
   });
 
   // @test e2e: merging two workspaces with no conflicts commits the merge and navigates to the
-  //            new workspace's editor, centred on the merged data (assert() the URL)
-  test('a merge with no conflicts commits and opens the new workspace', async ({ page }) => {
+  //            new workspace's editor, in Rapid 3 (the default), centred on the merged data
+  //            (assert() the URL)
+  test('a merge with no conflicts commits and opens the new workspace in Rapid 3', async ({ page }) => {
     await stubMergePage(page);
 
     // Both workspaces still hold the import untouched (version 1), so the
@@ -252,9 +253,9 @@ test.describe('workspace merge page', () => {
     await page.getByLabel(/Merge workspace/).selectOption({ index: 0 });
     await page.getByRole('button', { name: /Merge/ }).click();
 
-    // `datatype` decides which editor loads, and without it the Pathways
-    // editor loads, so the path alone would not show the right editor opened.
-    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw/);
+    // `datatype` and `editor` decide which editor loads (Rapid 3 is the
+    // default), so the path alone would not show the right editor opened.
+    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw&editor=rapid3/);
 
     // Without a position the editor opens wherever it was last left, not on
     // the merged data. The only node is at 47.6, -122.35:

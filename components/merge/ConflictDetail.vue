@@ -53,19 +53,19 @@
             >
               Delete Element
             </b-button>
-            <b-button
-              variant="outline-secondary"
+            <rapid-editor-dropdown
+              :workspace-type="workspaceType"
               size="sm"
               title="Opens workspace A in the editor for reference. The merge is not saved, so leaving discards your resolutions."
               :disabled="committing"
-              @click="emit('inspect')"
+              @open="emit('inspect', $event)"
             >
               <app-icon
                 variant="edit_location_alt"
                 size="16"
               />
               Inspect in Editor
-            </b-button>
+            </rapid-editor-dropdown>
           </div>
         </div>
 
@@ -105,7 +105,8 @@
 import type ConflictMap from '~/components/merge/ConflictMap.vue';
 import type { ResolutionState } from '~/composables/useConflictResolutions';
 import type { MergeConflict } from '~/services/merge';
-import type { OsmElementLookup } from '~/util/osm';
+import type { WorkspaceType } from '~/types/workspaces';
+import type { OsmElementLookup, RapidEditor } from '~/util/osm';
 
 interface Props {
   conflict?: MergeConflict;
@@ -117,6 +118,9 @@ interface Props {
   /** The common ancestor, which the map falls back to. */
   ancestor?: OsmElementLookup;
   committing: boolean;
+
+  /** Which editors "Inspect in Editor" offers. */
+  workspaceType: WorkspaceType;
 }
 
 defineProps<Props>();
@@ -126,7 +130,7 @@ const emit = defineEmits<{
   'drop-element': [];
   'choose-side': [side: 'a' | 'b'];
   'set-tag': [key: string, value: string];
-  'inspect': [];
+  'inspect': [editor: RapidEditor];
 }>();
 
 const conflictMapRef = useTemplateRef<InstanceType<typeof ConflictMap>>('conflictMapRef');

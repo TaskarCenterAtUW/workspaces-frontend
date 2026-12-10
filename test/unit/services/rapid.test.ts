@@ -190,6 +190,38 @@ describe('RapidManager.load', () => {
 });
 
 describe('RapidManager subscriptions', () => {
+  // @test unit: once Rapid has started, each time its edits settle (the editor's stablechange) the onStateChange callback gets the number of unsaved edits (created + modified + deleted)
+  it('reports the number of unsaved edits, counting created, modified and deleted ones', async () => {
+    let stableChangeHandler: (() => void) | undefined;
+    const manager = new RapidManager(
+      '/rapid/',
+      'https://www.openstreetmap.org/',
+      { ok: true } as TdeiAuthStore,
+      vi.fn().mockResolvedValue(undefined)
+    );
+    manager.rapidContext = {
+      initAsync: vi.fn().mockResolvedValue(undefined),
+      services: { osm: { _oauth: { authenticated: vi.fn(), fetch: vi.fn() }, userDetails: vi.fn() } },
+      systems: {
+        urlhash: { initialHashParams: new Map<string, string>() },
+        editor: {
+          changes: () => ({ created: [{}], deleted: [{}, {}], modified: [{}] }),
+          on: (_event: string, handler: () => void) => {
+            stableChangeHandler = handler;
+          }
+        },
+        uploader: { on: vi.fn() }
+      }
+    };
+    const counts: number[] = [];
+    manager.onStateChange(count => counts.push(count));
+
+    await manager.init(1763);
+    stableChangeHandler?.();
+
+    expect(counts).toEqual([4]);
+  });
+
   it('stops notifying page callbacks after their cleanup functions run', async () => {
     let stableChangeHandler: (() => void) | undefined;
     let uploadResultHandler: ((result: unknown) => void) | undefined;

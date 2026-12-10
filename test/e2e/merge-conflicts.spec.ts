@@ -308,7 +308,7 @@ test.describe('workspace merge conflicts page', () => {
     await page.getByRole('dialog', { name: 'Leave this merge?' })
       .getByRole('button', { name: 'Open Editor' }).click();
 
-    await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw#map=/);
+    await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=/);
     const inspected = editorView(page.url());
     // Node 1 is at 47.65 in A and 47.70 in B, both at -122.35.
     expect(inspected.lat).toBeCloseTo(47.675, 2);
@@ -324,11 +324,32 @@ test.describe('workspace merge conflicts page', () => {
     await page.getByRole('button', { name: 'Keep A' }).click();
     await page.getByRole('button', { name: 'Commit Merge' }).click();
 
-    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw#map=/);
+    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw&editor=rapid3#map=/);
     const committed = editorView(page.url());
     expect(committed.lat).toBeCloseTo(inspected.lat, 4);
     expect(committed.lon).toBeCloseTo(inspected.lon, 4);
     expect(committed.zoom).toBeCloseTo(inspected.zoom, 1);
+  });
+
+  // @test e2e: for an OSW workspace, "Inspect in Editor" is a dropdown: the button and "Rapid 3 (default)" open
+  //            workspace A in Rapid 3, and "Rapid 2 (legacy)" opens it in Rapid 2, each once "Open Editor"
+  //            confirms leaving the merge
+  test('"Inspect in Editor" offers Rapid 3 (default), then Rapid 2 (legacy)', async ({ page }) => {
+    const inspectIn = async (version: string) => {
+      await page.locator('.conflict-detail').getByRole('button', { name: 'Toggle dropdown' }).click();
+      await expect(page.getByRole('menuitem')).toHaveText(['Rapid 3 (default)', 'Rapid 2 (legacy)']);
+      await page.getByRole('menuitem', { name: version }).click();
+      await page.getByRole('dialog', { name: 'Leave this merge?' })
+        .getByRole('button', { name: 'Open Editor' }).click();
+    };
+
+    await startMergeWithConflict(page);
+    await inspectIn('Rapid 3 (default)');
+    await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=/);
+
+    await driveMerge(page);
+    await inspectIn('Rapid 2 (legacy)');
+    await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw#map=/);
   });
 
   // @test e2e: in a browser without WebGL2, the map's place says "The map could not be loaded." and
@@ -359,7 +380,7 @@ test.describe('workspace merge conflicts page', () => {
 
     await page.getByRole('button', { name: 'Commit Merge' }).click();
 
-    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw/);
+    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw&editor=rapid3/);
   });
 
   // @test e2e: "Commit Merge" stays disabled until every conflict is resolved (assert() the
@@ -428,9 +449,9 @@ test.describe('workspace merge conflicts page', () => {
     await expect(page.getByRole('button', { name: 'Commit Merge' })).toBeDisabled();
   });
 
-  // @test e2e: committing creates the merged workspace and navigates to its editor, without the
-  //            page saying no merge is in progress on the way out (assert() the URL and that
-  //            the notice never appears)
+  // @test e2e: committing creates the merged workspace and navigates to its editor, in Rapid 3
+  //            (the default), without the page saying no merge is in progress on the way out
+  //            (assert() the URL and that the notice never appears)
   test('committing creates the merged workspace and opens its editor', async ({ page }) => {
     await startMergeWithConflict(page);
 
@@ -453,9 +474,9 @@ test.describe('workspace merge conflicts page', () => {
     await page.getByRole('button', { name: 'Keep A' }).click();
     await page.getByRole('button', { name: 'Commit Merge' }).click();
 
-    // `datatype` decides which editor loads, and without it the Pathways
-    // editor loads, so the path alone would not show the right editor opened.
-    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw/);
+    // `datatype` and `editor` decide which editor loads (Rapid 3 is the
+    // default), so the path alone would not show the right editor opened.
+    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw&editor=rapid3/);
 
     // The URL changes before the out-in transition removes this page, and the
     // notice could appear during that transition, so read the record only

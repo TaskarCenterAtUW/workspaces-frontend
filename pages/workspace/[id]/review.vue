@@ -2,8 +2,9 @@
 // @test e2e: loading this page shows a sidebar with a list of items to review (playwright snapshot this)
 // @test e2e: clicking on an item in the sidebar shows its details in the map and its attribute differences in a panel
 on the right (playwright snapshot this)
-// @test e2e: clicking the "edit" button in the review overlay opens the editor centered on the item (playwright
-snapshot this and assert() the URL has the proper hash for the map view)
+// @test e2e: clicking the "edit" button in the review overlay opens the editor centered on the item, in Rapid 3 (the
+default) for an OSW workspace, whose dropdown also offers "Rapid 2 (legacy)" (playwright snapshot this and assert() the
+URL has the proper hash for the map view)
 // @test e2e: while the data is loading on the map a spinner appears (assert() this is true)
 // @test e2e: the "gear" menu allows filtering of the elements in the sidebar--make sure the simulated response and the
 display on the UI matches (playright snapshot or assert() this)

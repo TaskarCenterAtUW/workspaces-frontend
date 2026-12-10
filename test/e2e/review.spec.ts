@@ -464,8 +464,8 @@ test.describe('workspace review', () => {
     await expect(attributes.getByRole('row', { name: /footway = sidewalk/ })).toBeVisible();
   });
 
-  // @test e2e: clicking the "edit" button in the review overlay opens the editor centered on the item (playwright snapshot this and assert() the URL has the proper hash for the map view)
-  test('clicking edit opens the editor with a map-view hash in the URL', async ({ page }) => {
+  // @test e2e: clicking the "edit" button in the review overlay opens the editor centered on the item, in Rapid 3 (the default) for an OSW workspace, whose dropdown also offers "Rapid 2 (legacy)" (playwright snapshot this and assert() the URL has the proper hash for the map view)
+  test('clicking edit opens Rapid 3 with a map-view hash in the URL', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubReviewApis(page);
     // The editor page itself will fetch the workspace; stub already covers it.
@@ -509,7 +509,7 @@ test.describe('workspace review', () => {
     }, { timeout: 30_000 }).toBe(true);
 
     const url = new URL(page.url());
-    expect(url.searchParams.get('editor')).toBe('rapid');
+    expect(url.searchParams.get('editor')).toBe('rapid3');
     // Verify that Edit Here targets the selected feedback.
     const [zoom, lat, lon] = url.hash.slice('#map='.length).split('/').map(Number);
     expect(zoom).toBeCloseTo(18);
@@ -517,7 +517,7 @@ test.describe('workspace review', () => {
     expect(lon).toBeCloseTo(selectedFeedback.location_longitude);
   });
 
-  test('selecting Rapid 3 opens that editor at the reviewed location', async ({ page }) => {
+  test('selecting Rapid 2 (legacy) opens that editor at the reviewed location', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubReviewApis(page);
 
@@ -532,13 +532,14 @@ test.describe('workspace review', () => {
 
     const editorDropdown = page.locator('.review-editor-dropdown');
     await editorDropdown.locator('.dropdown-toggle').click();
-    await page.getByRole('menuitem', { name: 'Rapid 3 (beta)' }).click();
+    await expect(page.getByRole('menuitem')).toHaveText(['Rapid 3 (default)', 'Rapid 2 (legacy)']);
+    await page.getByRole('menuitem', { name: 'Rapid 2 (legacy)' }).click();
 
     await expect.poll(() => {
       const url = new URL(page.url());
       return url.pathname === '/workspace/1/edit'
         && url.searchParams.get('datatype') === 'osw'
-        && url.searchParams.get('editor') === 'rapid3'
+        && url.searchParams.get('editor') === 'rapid'
         && /^#map=[^/]+\/[^/]+\/[^/]+$/.test(url.hash);
     }, { timeout: 30_000 }).toBe(true);
 
@@ -1482,7 +1483,7 @@ test.describe('workspace review', () => {
 
       await page.locator('.review-toolbar').getByRole('button', { name: /Edit Here/ }).click();
 
-      await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid#map=/);
+      await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=/);
       const view = editorView(page.url());
       expect(view.lat).toBeCloseTo(47.61, 4);
       expect(view.lon).toBeCloseTo(-122.33, 4);
@@ -1511,7 +1512,7 @@ test.describe('workspace review', () => {
         // Below 576 px wide the button shows only its icon.
         await page.locator('.review-editor-dropdown').getByRole('button').first().click();
 
-        await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid#map=/);
+        await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=/);
         const view = editorView(page.url());
         expect(view.lat).toBeCloseTo(SIDEWALK_CENTER.lat, 4);
         expect(view.lon).toBeCloseTo(SIDEWALK_CENTER.lon, 4);
@@ -1617,7 +1618,7 @@ test.describe('workspace review', () => {
 
       // With no map to say where, the editor opens at the workspace's extent.
       await page.locator('.review-toolbar').getByRole('button', { name: /Edit Here/ }).click();
-      await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid#map=[\d.]+\/47\.61\d*\/-122\.33\d*$/);
+      await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=[\d.]+\/47\.61\d*\/-122\.33\d*$/);
       expect(pageErrors).toEqual([]);
     });
   });

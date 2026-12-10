@@ -4,6 +4,8 @@
 // @test unit: a script that fails to load logs "Failed to load Pathways editor script from:" with its URL, and loadError is "The Pathways editor script failed to load. Reload the page to try again."
 // @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, loadError is "The Pathways editor couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and editorContext stays unset
 // @test unit: started is false until init() is called, and true from the call on (so a page that finds the editor loaded can tell whether any page has started it)
+// @test unit: once started, each change to the editor's edit history (and each restore or reset) gives the onStateChange callback the number of unsaved edits (created + modified + deleted), and each successful upload (the uploader's resultSuccess) passes its changeset to the onUploadResult callback, without displacing the editor's own listeners; a later registration replaces the callback, and the function each returns unregisters it (unless replaced)
+// @test unit: given a task's options, init and switchWorkspace make the custom imagery (as convertToRapidImagerySource makes it, built into an iD background source) the background, and make the changeset hashtags the upload form's default; switching without hashtags clears a task's default (and the upload form's saved hashtags, if still the task's), and with no task's hashtags ever given the default is left alone
 
 import {
   BlobReader,
@@ -16,7 +18,9 @@ import { parseCsv } from '~/util/csv';
 import { pathwayIdGenerator, stopIdGenerator } from '~/services/gtfs-ids';
 import { combineLevelOutlines, isLevelArea, isPathway, stopNodes } from '~/services/pathways-levels';
 import { createEmptyGtfsDataset, createGtfsArchive } from '~/util/gtfs';
+import { convertToRapidImagerySource } from '~/util/rapid-imagery';
 import type { TdeiAuthStore, TdeiClient } from '~/services/tdei';
+import type { ImagerySource } from '~/types/imagery';
 
 const CHANGESET_FILE = 'changeset';
 
@@ -388,12 +392,25 @@ export async function buildPathwaysCsvArchive(
   return await createGtfsArchive(gtfsFiles);
 }
 
+/** What a project task's editor gives the Pathways editor (see `init` and `switchWorkspace`). */
+export interface PathwaysTaskOptions {
+  /** The project's own imagery, made the background. */
+  customImagery?: ImagerySource | null;
+
+  /** The task's changeset hashtags (e.g. "#tm-18-3"), the upload form's default. */
+  changesetHashtags?: string;
+}
+
 export class PathwaysEditorManager {
   #baseUrl: string;
   #osmUrl: string;
   #tdeiAuth: TdeiAuthStore;
   /** Whether {@link load} has added the script and stylesheet, which it does once. */
   #loadStarted = false;
+  #stateCallback: ((pendingEdits: number) => void) | null = null;
+  #uploadCallback: ((changeset: unknown) => void) | null = null;
+  /** The current task's changeset hashtags (see #setTaskHashtags). */
+  #taskHashtags: string | undefined;
 
   /** Reactive flag indicating whether the editor script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>;
@@ -422,6 +439,35 @@ export class PathwaysEditorManager {
     this.loaded = ref(false);
     this.containerNode = document.createElement('div');
     this.editorContext = null;
+  }
+
+  /**
+   * Calls `callback` with the number of unsaved edits each time the editor's
+   * edit history changes, until the returned function is called or another
+   * callback replaces it.
+   */
+  onStateChange(callback: (pendingEdits: number) => void): () => void {
+    this.#stateCallback = callback;
+
+    return () => {
+      if (this.#stateCallback === callback) {
+        this.#stateCallback = null;
+      }
+    };
+  }
+
+  /**
+   * Calls `callback` with the changeset of each successful upload, until the
+   * returned function is called or another callback replaces it.
+   */
+  onUploadResult(callback: (changeset: unknown) => void): () => void {
+    this.#uploadCallback = callback;
+
+    return () => {
+      if (this.#uploadCallback === callback) {
+        this.#uploadCallback = null;
+      }
+    };
   }
 
   /**
@@ -457,7 +503,12 @@ export class PathwaysEditorManager {
     document.body.appendChild(script);
   }
 
-  init(workspaceId: number) {
+  /**
+   * Starts the editor for a workspace.
+   *
+   * @param options - A project task's imagery and changeset hashtags.
+   */
+  init(workspaceId: number, options: PathwaysTaskOptions = {}) {
     this.started = true;
     const osmConnection = { url: this.#osmUrl, apiUrl: this.#osmUrl };
 
@@ -466,11 +517,18 @@ export class PathwaysEditorManager {
     this.editorContext.init();
     this.editorContext.connection().switch(osmConnection);
     this.#patchEditor();
+    this.#bindEditorEvents();
+    this.#applyTaskOptions(options);
 
     return Promise.resolve();
   }
 
-  switchWorkspace(workspaceId: number) {
+  /**
+   * Switches the started editor to another workspace.
+   *
+   * @param options - A project task's imagery and changeset hashtags.
+   */
+  switchWorkspace(workspaceId: number, options: PathwaysTaskOptions = {}) {
     this.editorContext.workspaceId = workspaceId;
 
     // Induce the editor to re-read the configuration from the URL hash:
@@ -480,8 +538,62 @@ export class PathwaysEditorManager {
     }));
 
     this.editorContext.reset();
+    this.#applyTaskOptions(options);
 
     return Promise.resolve();
+  }
+
+  /**
+   * Reports unsaved edits and uploads to the page's callbacks. The listeners are
+   * namespaced so they don't replace the editor's own (d3 events keep one
+   * listener per name).
+   */
+  #bindEditorEvents() {
+    const history = this.editorContext.history();
+    const reportEdits = () => {
+      if (!this.#stateCallback) {
+        return;
+      }
+      const { created, modified, deleted } = history.changes();
+      this.#stateCallback(created.length + modified.length + deleted.length);
+    };
+    history.on('change.workspaces', reportEdits);
+    history.on('restore.workspaces', reportEdits);
+    history.on('reset.workspaces', reportEdits);
+
+    this.editorContext.uploader().on('resultSuccess.workspaces', (changeset: unknown) => {
+      this.#uploadCallback?.(changeset);
+    });
+  }
+
+  #applyTaskOptions({ customImagery = null, changesetHashtags }: PathwaysTaskOptions) {
+    this.#setTaskHashtags(changesetHashtags);
+    this.#useCustomImagery(customImagery);
+  }
+
+  /**
+   * Makes a task's hashtags the upload form's default. Without them, clears a
+   * task's default, and the form's saved hashtags if they're still the task's,
+   * so later uploads outside the task don't carry them; with no task's ever
+   * given, the default is left alone.
+   */
+  #setTaskHashtags(hashtags?: string) {
+    if (hashtags || this.#taskHashtags) {
+      const prefs = window.iD.prefs;
+      if (this.#taskHashtags && prefs('hashtags') === this.#taskHashtags) {
+        prefs('hashtags', null);
+      }
+      this.editorContext.defaultChangesetHashtags(hashtags);
+    }
+    this.#taskHashtags = hashtags;
+  }
+
+  /** Makes a project's imagery the background. */
+  #useCustomImagery(customImagery: ImagerySource | null) {
+    const source = convertToRapidImagerySource(customImagery);
+    if (source) {
+      this.editorContext.background().baseLayerSource(window.iD.rendererBackgroundSource(source));
+    }
   }
 
   /**

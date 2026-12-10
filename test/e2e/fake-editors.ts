@@ -12,12 +12,39 @@
 // Once a script has loaded, the manager has created its context: the Rapid 2 fake's is
 // window.__fakeRapidContext, the Pathways fake's window.__fakePathwaysContext, and Rapid 3's
 // manager puts its own on window.rapidContext.
+//
+// The Rapid fakes record the listeners the managers add to their editor and uploader systems, and
+// the Pathways fake those on its history and uploader, so a test can play the editors' events (see
+// emitEditorEvent); each reports window.__fakeChanges (when set) as the editor's unsaved changes.
 
 import { aWorkspace, myWorkspaces } from '../mocks/fixtures';
 
 import type { Page, Route } from '@playwright/test';
 
 export const CSS = (route: Route) => route.fulfill({ body: '', contentType: 'text/css' });
+
+/**
+ * The fakes' on() for an event source: records each listener for emitEditorEvent, under its event
+ * type (iD's listeners are namespaced, e.g. 'change.workspaces'). Chainable, as iD's is.
+ */
+const RECORD_LISTENER = (source: string) =>
+  `function (event, listener) { (window.__editorListeners ||= []).push(['${source}', event.split('.')[0], listener]); return this; }`;
+
+const FAKE_CHANGES = '() => window.__fakeChanges ?? { created: [], deleted: [], modified: [] }';
+
+/**
+ * Plays an editor event to its listeners: Rapid's ('editor', 'stablechange') or the Pathways
+ * editor's ('history', 'change'), or either's ('uploader', 'resultSuccess', changeset).
+ */
+export async function emitEditorEvent(page: Page, source: 'editor' | 'history' | 'uploader', event: string, arg?: unknown) {
+  await page.evaluate(([source, event, arg]) => {
+    for (const [s, e, listener] of (window as any).__editorListeners ?? []) {
+      if (s === source && e === event) {
+        listener(arg);
+      }
+    }
+  }, [source, event, arg] as const);
+}
 
 // A fake Rapid 2 global (services/rapid.ts). `#onLoaded` does `new Rapid.Context()`
 // then sets containerNode/assetPath; `init` sets workspaceId/tdeiAuth/preauth,
@@ -43,10 +70,10 @@ export const RAPID2_SCRIPT = (route: Route) => route.fulfill({
         systems = {
           urlhash: { initialHashParams: new Map() },
           editor: {
-            changes: () => ({ created: [], deleted: [], modified: [] }),
-            on: () => {}
+            changes: ${FAKE_CHANGES},
+            on: ${RECORD_LISTENER('editor')}
           },
-          uploader: { on: () => {} }
+          uploader: { on: ${RECORD_LISTENER('uploader')} }
         };
       }
     };
@@ -68,6 +95,11 @@ export const RAPID2_SCRIPT = (route: Route) => route.fulfill({
 //                                        fake records merged assetIDs on window.__schemaMerges)
 //   - context.systems.editor / .filters (pathways level tools read the graph and wrap
 //                                        the filter methods once Rapid has started)
+//   - context.systems.editor / .uploader (the task editor's unsaved edits and uploads; the
+//                                        uploader's hashtags are the upload form's)
+//   - context.systems.imagery           (a task's custom imagery: merges are recorded on
+//                                        window.__imageryMerges, the background's id on
+//                                        window.__imagerySourceID)
 //   - context.resetAsync                (wrapped to reload a pathways workspace after resets)
 export const RAPID3_SCRIPT = (route: Route) => route.fulfill({
   contentType: 'application/javascript',
@@ -90,13 +122,18 @@ export const RAPID3_SCRIPT = (route: Route) => route.fulfill({
         systems = {
           network: { addRequestInterceptor: () => {} },
           l10n: { prependListener: () => {}, localeCode: 'en', _store: new Map() },
-          imagery: { merge: () => {}, _overlayLayers: new Set(['mapbox_locator_overlay']) },
+          imagery: {
+            merge: (input) => { (window.__imageryMerges ||= []).push(input); },
+            setSourceByID: (id) => { window.__imagerySourceID = id; },
+            _overlayLayers: new Set(['mapbox_locator_overlay'])
+          },
           // Styles merge just before the schema step in #preStart; flag it so tests
           // can tell the schema step has run.
           styles: { merge: () => { window.__stylesMerged = true; } },
           schema: { merge: (input) => { (window.__schemaMerges ||= []).push(input.assetID); } },
           editor: {
-            on: () => {},
+            on: ${RECORD_LISTENER('editor')},
+            changes: ${FAKE_CHANGES},
             staging: { graph: {
               base: { entities: new Map() },
               local: { entities: new Map() },
@@ -104,7 +141,12 @@ export const RAPID3_SCRIPT = (route: Route) => route.fulfill({
               parentWays: () => []
             } }
           },
-          filters: { isHidden: () => null, filterScene: (entities) => entities, emit: () => {} }
+          filters: { isHidden: () => null, filterScene: (entities) => entities, emit: () => {} },
+          uploader: {
+            hashtags: '',
+            on: ${RECORD_LISTENER('uploader')},
+            clearDraft() { this.hashtags = ''; }
+          }
         };
       }
     };
@@ -120,7 +162,10 @@ export const EDITOR_SCRIPT_WITH = (body: string) => (route: Route) => route.fulf
 
 // A fake Pathways (iD) global (services/pathways.ts). `#onLoaded` builds a
 // coreContext via the fluent `window.iD` API; `init` wires the connection and
-// calls `init()`; `#patchEditor` reads `connection().oauthClient.xhr`.
+// calls `init()`; `#patchEditor` reads `connection().oauthClient.xhr`. For a
+// project task, the manager listens to the history and uploader, sets the
+// default changeset hashtags (window.__fakePathwaysContext.defaultChangesetHashtags())
+// and the background (its source on window.__pathwaysBackground).
 export const PATHWAYS_SCRIPT = (route: Route) => route.fulfill({
   contentType: 'application/javascript',
   headers: { 'Access-Control-Allow-Origin': '*' }, // the app loads editor scripts with CORS
@@ -143,9 +188,29 @@ export const PATHWAYS_SCRIPT = (route: Route) => route.fulfill({
           node.innerHTML =
             '<div class="fake-editor" role="application" aria-label="Pathways editor">Pathways editor</div>';
         },
-        reset: function () {}
+        reset: function () {},
+        history: function () { return history; },
+        uploader: function () { return uploader; },
+        background: function () { return background; },
+        defaultChangesetHashtags: function (value) {
+          if (!arguments.length) return hashtags;
+          hashtags = value;
+          return ctx;
+        }
       };
-      window.iD = { coreContext: function () { window.__fakePathwaysContext = ctx; return ctx; } };
+      var hashtags;
+      var history = { on: ${RECORD_LISTENER('history')}, changes: ${FAKE_CHANGES} };
+      var uploader = { on: ${RECORD_LISTENER('uploader')} };
+      var background = { baseLayerSource: function (source) { window.__pathwaysBackground = source; return background; } };
+      var prefs = {};
+      window.iD = {
+        coreContext: function () { window.__fakePathwaysContext = ctx; return ctx; },
+        prefs: function (key, value) {
+          if (arguments.length < 2) return key in prefs ? prefs[key] : null;
+          prefs[key] = value;
+        },
+        rendererBackgroundSource: function (data) { return Object.assign({ fakeSource: true }, data); }
+      };
     })();
   `
 });

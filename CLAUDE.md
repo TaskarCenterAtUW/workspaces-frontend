@@ -121,15 +121,32 @@ Don't soften assertions to make buggy code pass.
 
 ### Editor integrations
 
-Rapid 2 (OSW) and Rapid 3 (pathways) are deployed apart from this repo, to
+Rapid 3 opens pathways workspaces, and is the default for OSW. Flex opens in
+the iD-based Pathways editor everywhere, from a plain button. Wherever the user
+opens an OSW workspace (the dashboard and review toolbars, the merge pages'
+"Inspect in Editor" and merged-workspace links, a project's task bar), a
+dropdown offers "Rapid 3 (default)" then "Rapid 2 (legacy)";
+[RapidEditorDropdown](components/RapidEditorDropdown.vue) is the reusable one.
+Opening it without a choice (`editorRoute()` / `taskEditorRoute()` in
+[util/osm.ts](util/osm.ts), which build the same query, e.g. after a merge)
+goes to Rapid 3. The edit page and the task editor choose alike: Rapid 3 given
+`editor=rapid3` (and a deployed Rapid 3), else Rapid 2 for `datatype=osw`, else
+the Pathways editor. The one difference is a link with no `datatype`: the edit
+page opens the Pathways editor, but the task editor opens Rapid 2, as older
+task links expect. Rapid 3 styles shared by both pages (hiding OpenStreetMap
+wording, GTFS labels) are in [assets/scss/editors.scss](assets/scss/editors.scss),
+keyed on the container's `editorContainer rapid3` classes.
+
+Both are deployed apart from this repo, to
 `wsrapid.blob.core.windows.net/editor/{dev,stage,prod}/`. A Rapid release can
 break us without any change here, and often quietly: many of our hooks into
 Rapid skip themselves when what they patch is gone. `npm run test:integrations`
 ([playwright.integrations.config.ts](playwright.integrations.config.ts)) opens
 our edit page with each environment's builds (a Playwright project per
-environment) on a stubbed workspace. It checks that every Rapid member our code
-uses is still there, that each hook installed (the `__gtfs*` flags), and that
-the pathways tools still work: the whole-workspace load, level views and
+environment) on a stubbed workspace. It checks that each Rapid opens an OSW
+workspace, that every Rapid member our code uses is still there, that each hook
+installed (the `__gtfs*` flags), and that the pathways tools still work: the
+whole-workspace load, level views and
 far-end fading, the station highlight, value labels, the GTFS validators,
 automatic outlines and their undo labels. Its OSM API stubs answer like the
 real API (the map call includes `bounds`), and a validator that throws fails the
@@ -137,8 +154,10 @@ run, though Rapid only logs it. CI runs it on every push as its own
 job, "Editor integrations", so a failure there with no related change of ours
 means a deployed Rapid build changed. When our code starts using another Rapid
 member, add it to the spec's path lists (`Rapid.X` names are read from the
-source). The iD-based Pathways editor isn't checked: it's only a fallback when
-no Rapid 3 URL is set.
+source). The iD-based Pathways editor (flex, and pathways where no Rapid 3 is
+deployed), at `wsrapid.blob.core.windows.net/ideditor/{dev,stage,prod}/`, isn't
+checked there; its members are faked in
+[test/e2e/fake-editors.ts](test/e2e/fake-editors.ts).
 
 ## Background imagery
 
