@@ -33,9 +33,12 @@
 //            disabled "Cannot Validate Own Mapping" on a task awaiting validation that the user mapped last, and none for a completed task
 //            or in a draft project
 // @test e2e: the action on an unlocked task locks it (POST .../tasks/{n}/lock, with a spinner and disabled meanwhile) and opens
-//            /workspace/{id}/projects/{projectId}/tasks/{n}/editor without reloading the task list first; on a task the user already holds it
-//            opens the editor with no lock request; a refused lock stays on the page with a "Task update failed" dialog showing the API's
-//            message, e.g. "User already holds a lock in this project. Existing lock: Task #3." (Close, the X and Escape dismiss it)
+//            /workspace/{id}/projects/{projectId}/tasks/{n}/editor without reloading the task list first, in Rapid 3 (the default) for an
+//            OSW workspace (?datatype=osw&editor=rapid3); on a task the user already holds it opens the editor with no lock request; a
+//            refused lock stays on the page with a "Task update failed" dialog showing the API's message, e.g. "User already holds a lock in
+//            this project. Existing lock: Task #3." (Close, the X and Escape dismiss it)
+// @test e2e: for an OSW workspace the action is a dropdown: the button and "Rapid 3 (default)" open the task in Rapid 3, and "Rapid 2
+//            (legacy)" opens it in Rapid 2 (no query), each locking an unlocked task first; a disabled action disables its menu too
 // @test e2e: the lock holder can unlock their task from the list ("Unlock task" in its lock menu, named "Locked by you", sends DELETE
 //            .../tasks/{n}/lock?force=false), and the reloaded list shows it "Not locked"; a workspace lead or project-group POC can also unlock
 //            anyone else's lock: its "Unlock task" first asks to confirm, naming who holds it ("Task #{n} is locked by {name}. Unlock it?"), and
@@ -354,6 +357,7 @@
         :show-action-button="selectedTaskAction.visible"
         :status-label="selectedTaskStatusLabel"
         :task="selectedTask"
+        :workspace-type="workspace.type"
         @action="handleSelectedTaskAction"
         @close="clearSelectedTask"
       />
@@ -392,6 +396,7 @@ import {
   resolveSelectedTaskAction
 } from '~/util/project-detail';
 import { resolveWorkspaceProjectTaskStatusLabel } from '~/util/task-status';
+import { taskEditorRoute } from '~/util/osm';
 
 import type {
   WorkspaceProjectAoiFeature,
@@ -400,6 +405,7 @@ import type {
   WorkspaceProjectDetailTab,
   WorkspaceProjectTaskListItem,
 } from '~/types/projects';
+import type { RapidEditor } from '~/util/osm';
 import type {
   ProjectWizardAreaFeature,
   ProjectWizardGeneratedTaskFeature,
@@ -674,12 +680,6 @@ function buildTabRoute(tab: WorkspaceProjectDetailTab) {
   };
 }
 
-function buildTaskEditorRoute(taskNumber: number) {
-  return {
-    path: `/workspace/${workspaceId}/projects/${projectId}/tasks/${taskNumber}/editor`,
-  };
-}
-
 type StatusDialogState = {
   message: string;
   primaryActionLabel: string;
@@ -797,7 +797,7 @@ async function handleStatusDialogPrimaryAction() {
   }
 }
 
-async function handleSelectedTaskAction() {
+async function handleSelectedTaskAction(editor: RapidEditor) {
   const taskToOpen = selectedTask.value;
 
   // A disabled action covers a task someone else holds and one the user can't validate.
@@ -813,7 +813,7 @@ async function handleSelectedTaskAction() {
     }
   }
 
-  await navigateTo(buildTaskEditorRoute(taskToOpen.taskNumber));
+  await navigateTo(taskEditorRoute(workspaceId, projectId, taskToOpen.taskNumber, workspace.type, editor));
 }
 
 async function handleActivateProject() {

@@ -34,12 +34,16 @@
       </div>
     </div>
 
-    <button
+    <!-- Opens the task in Rapid 3 (the default) or, for an OSW workspace, Rapid 2 (legacy) -->
+    <rapid-editor-dropdown
       v-if="showActionButton"
-      class="btn project-detail-task-action-primary"
-      type="button"
+      class="project-detail-task-action"
+      :workspace-type="workspaceType"
+      :variant="null"
+      button-class="project-detail-task-action-primary"
+      toggle-class="project-detail-task-action-toggle"
       :disabled="actionDisabled"
-      @click="$emit('action')"
+      @open="$emit('action', $event)"
     >
       <app-spinner
         v-if="busy"
@@ -48,12 +52,14 @@
       <template v-else>
         {{ actionLabel }}
       </template>
-    </button>
+    </rapid-editor-dropdown>
   </section>
 </template>
 
 <script setup lang="ts">
 import type { WorkspaceProjectTaskListItem } from '~/types/projects';
+import type { WorkspaceType } from '~/types/workspaces';
+import type { RapidEditor } from '~/util/osm';
 
 interface Props {
   actionDisabled: boolean;
@@ -62,12 +68,13 @@ interface Props {
   showActionButton: boolean;
   statusLabel: string;
   task: WorkspaceProjectTaskListItem;
+  workspaceType: WorkspaceType;
 }
 
 defineProps<Props>();
 
 defineEmits<{
-  action: [];
+  action: [editor: RapidEditor];
   close: [];
 }>();
 </script>
@@ -167,10 +174,11 @@ defineEmits<{
   background: #aae8cd;
 }
 
-.project-detail-task-action-primary {
-  min-width: 11.5rem;
+// The action's buttons are inside the editor dropdown, so reached with :deep(). Bootstrap's
+// button group squares off the corners where its two buttons meet.
+.project-detail-task-action-bar :deep(.project-detail-task-action-primary),
+.project-detail-task-action-bar :deep(.project-detail-task-action-toggle) {
   min-height: 3.35rem;
-  padding-inline: 1.5rem;
   color: #ffffff;
   font-size: 1rem;
   font-weight: 700;
@@ -179,14 +187,26 @@ defineEmits<{
   border-radius: 0.55rem;
 }
 
-.project-detail-task-action-primary:hover:not(:disabled),
-.project-detail-task-action-primary:focus-visible:not(:disabled) {
+.project-detail-task-action-bar :deep(.project-detail-task-action-primary) {
+  min-width: 11.5rem;
+  padding-inline: 1.5rem;
+}
+
+.project-detail-task-action-bar :deep(.project-detail-task-action-toggle) {
+  border-left-color: rgba(255, 255, 255, 0.35);
+}
+
+.project-detail-task-action-bar :deep(.project-detail-task-action-primary:hover:not(:disabled)),
+.project-detail-task-action-bar :deep(.project-detail-task-action-primary:focus-visible:not(:disabled)),
+.project-detail-task-action-bar :deep(.project-detail-task-action-toggle:hover:not(:disabled)),
+.project-detail-task-action-bar :deep(.project-detail-task-action-toggle:focus-visible:not(:disabled)) {
   color: #ffffff;
   background: #421178;
   border-color: #421178;
 }
 
-.project-detail-task-action-primary:disabled {
+.project-detail-task-action-bar :deep(.project-detail-task-action-primary:disabled),
+.project-detail-task-action-bar :deep(.project-detail-task-action-toggle:disabled) {
   opacity: 0.62;
 }
 
@@ -230,8 +250,12 @@ defineEmits<{
     padding: 1rem;
   }
 
-  .project-detail-task-action-primary {
+  .project-detail-task-action {
     width: 100%;
+  }
+
+  .project-detail-task-action-bar :deep(.project-detail-task-action-primary) {
+    flex: 1;
   }
 }
 </style>

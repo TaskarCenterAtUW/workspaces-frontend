@@ -13,6 +13,11 @@
 //            the rest of the page still there, rather than the editor staying blank
 // @test e2e: if Rapid's script finishes loading after the page that added it was left, before this page opens (e.g. while the
 //            user is back on the project page), this page starts Rapid for its task, rather than waiting for a start no page made
+// @test e2e: with editor=rapid3 (and the workspace's datatype) in the query, the task opens in Rapid 3, started for the task's workspace
+//            and datatype with the task's changeset hashtag (#tm-{projectId}-{n}) and the project's imagery; without it, in Rapid 2. Either
+//            way the page counts Rapid's unsaved edits (it warns before leaving with any) and attaches each uploaded changeset to the task
+// @test e2e: Rapid 2 and Rapid 3 can't share a page, so opening a task in one after the other has loaded reloads the page, as does
+//            opening a task in Rapid 3 after it was started for another datatype
 
 <template>
   <app-page
@@ -24,9 +29,11 @@
       class="task-editor-shell"
       :class="isSidebarOpen ? 'task-editor-shell-sidebar-open' : 'task-editor-shell-sidebar-closed'"
     >
+      <!-- editorContainer and its modifiers style the editor inside (assets/scss/editors.scss) -->
       <div
         ref="editorContainer"
-        class="task-editor-canvas"
+        class="task-editor-canvas editorContainer"
+        :class="{ 'rapid3': isRapid3, 'gtfs-pathways': isRapid3 && datatype === 'pathways' }"
       />
 
       <task-editor-sidebar
@@ -82,7 +89,11 @@ const workspaceId = Number(route.params.id);
 const projectId = String(route.params.projectId);
 const taskId = String(route.params.taskId);
 const editorContainer = ref<HTMLDivElement | null>(null);
-const manager = rapidManager;
+// editor=rapid3 opens the task in Rapid 3 (the default from the project page), where it's deployed;
+// otherwise it opens in Rapid 2.
+const datatype = typeof route.query.datatype === 'string' ? route.query.datatype : undefined;
+const isRapid3 = route.query.editor === 'rapid3' && Boolean(rapid3Manager);
+const manager = isRapid3 && rapid3Manager ? rapid3Manager : rapidManager;
 const pendingEditCount = ref(0);
 const isSidebarOpen = ref(true);
 const hasActiveEdits = computed(() => pendingEditCount.value > 0);
@@ -203,10 +214,10 @@ onMounted(() => {
     isSidebarOpen.value = false;
   }
 
-  stopStateChangeListener = manager.onStateChange((state) => {
+  stopStateChangeListener = manager.onStateChange((state: unknown) => {
     pendingEditCount.value = normalizePendingEditCount(state);
   });
-  stopUploadResultListener = manager.onUploadResult((result) => {
+  stopUploadResultListener = manager.onUploadResult((result: unknown) => {
     const nextChangesetId = extractChangesetId(result);
 
     if (nextChangesetId === null) {
@@ -216,11 +227,13 @@ onMounted(() => {
     void attachUploadedChangeset(nextChangesetId);
   });
 
-  // Rapid 2 and Rapid 3 both expose a global `Rapid` namespace. Even though this page
-  // now always uses RapidManager, we still hard-reload if Rapid 3 was initialized first.
-  const otherManager = rapid3Manager;
+  // Rapid 2 and Rapid 3 both define the global `Rapid`, so only one can be loaded: reload to
+  // swap. Rapid 3's schema changes are per datatype and can't be undone, so a Rapid 3 started
+  // for another datatype can't be reused either.
+  const otherManager = isRapid3 ? rapidManager : rapid3Manager;
 
-  if (otherManager?.loaded.value) {
+  if (otherManager?.loaded.value
+    || (isRapid3 && rapid3Manager?.started && rapid3Manager.datatype !== datatype)) {
     window.location.reload();
     return;
   }
@@ -263,8 +276,7 @@ onMounted(() => {
   }
 
   editorContainer.value.appendChild(manager.containerNode);
-  void manager.switchWorkspace(workspaceId, project.customImagery, changesetTag)
-    .catch(error => handleEditorLoadFailure('switch', error));
+  void switchRapid().catch(error => handleEditorLoadFailure('switch', error));
 });
 
 onBeforeUnmount(() => {
@@ -502,7 +514,20 @@ async function mountEditor() {
   }
 
   editorContainer.value.appendChild(manager.containerNode);
-  await manager.init(workspaceId, project.customImagery, changesetTag);
+  await (isRapid3 && rapid3Manager
+    ? rapid3Manager.init(workspaceId, datatype, rapid3TaskOptions())
+    : rapidManager.init(workspaceId, project.customImagery, changesetTag));
+}
+
+// Switches the Rapid another page started to this task's workspace.
+function switchRapid(): Promise<void> {
+  return isRapid3 && rapid3Manager
+    ? rapid3Manager.switchWorkspace(workspaceId, rapid3TaskOptions())
+    : rapidManager.switchWorkspace(workspaceId, project.customImagery, changesetTag);
+}
+
+function rapid3TaskOptions() {
+  return { customImagery: project.customImagery, changesetHashtags: changesetTag };
 }
 
 function handleEditorLoadFailure(action: 'initialize' | 'switch', error: unknown) {

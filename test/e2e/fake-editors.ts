@@ -12,12 +12,33 @@
 // Once a script has loaded, the manager has created its context: the Rapid 2 fake's is
 // window.__fakeRapidContext, the Pathways fake's window.__fakePathwaysContext, and Rapid 3's
 // manager puts its own on window.rapidContext.
+//
+// Both Rapid fakes record the listeners the managers add to their editor and uploader systems,
+// so a test can play Rapid's events (see emitRapidEvent), and report window.__fakeChanges (when
+// set) as the editor's unsaved changes.
 
 import { aWorkspace, myWorkspaces } from '../mocks/fixtures';
 
 import type { Page, Route } from '@playwright/test';
 
 export const CSS = (route: Route) => route.fulfill({ body: '', contentType: 'text/css' });
+
+/** The Rapid fakes' editor.on / uploader.on: records each listener for emitRapidEvent. */
+const RECORD_LISTENER = (system: string) =>
+  `(event, listener) => { (window.__rapidListeners ||= []).push(['${system}', event, listener]); }`;
+
+const FAKE_CHANGES = '() => window.__fakeChanges ?? { created: [], deleted: [], modified: [] }';
+
+/** Plays a Rapid event, e.g. ('editor', 'stablechange') or ('uploader', 'resultSuccess', changeset), to its listeners. */
+export async function emitRapidEvent(page: Page, system: 'editor' | 'uploader', event: string, arg?: unknown) {
+  await page.evaluate(([system, event, arg]) => {
+    for (const [s, e, listener] of (window as any).__rapidListeners ?? []) {
+      if (s === system && e === event) {
+        listener(arg);
+      }
+    }
+  }, [system, event, arg] as const);
+}
 
 // A fake Rapid 2 global (services/rapid.ts). `#onLoaded` does `new Rapid.Context()`
 // then sets containerNode/assetPath; `init` sets workspaceId/tdeiAuth/preauth,
@@ -43,10 +64,10 @@ export const RAPID2_SCRIPT = (route: Route) => route.fulfill({
         systems = {
           urlhash: { initialHashParams: new Map() },
           editor: {
-            changes: () => ({ created: [], deleted: [], modified: [] }),
-            on: () => {}
+            changes: ${FAKE_CHANGES},
+            on: ${RECORD_LISTENER('editor')}
           },
-          uploader: { on: () => {} }
+          uploader: { on: ${RECORD_LISTENER('uploader')} }
         };
       }
     };
@@ -68,6 +89,11 @@ export const RAPID2_SCRIPT = (route: Route) => route.fulfill({
 //                                        fake records merged assetIDs on window.__schemaMerges)
 //   - context.systems.editor / .filters (pathways level tools read the graph and wrap
 //                                        the filter methods once Rapid has started)
+//   - context.systems.editor / .uploader (the task editor's unsaved edits and uploads; the
+//                                        uploader's hashtags are the upload form's)
+//   - context.systems.imagery           (a task's custom imagery: merges are recorded on
+//                                        window.__imageryMerges, the background's id on
+//                                        window.__imagerySourceID)
 //   - context.resetAsync                (wrapped to reload a pathways workspace after resets)
 export const RAPID3_SCRIPT = (route: Route) => route.fulfill({
   contentType: 'application/javascript',
@@ -90,13 +116,18 @@ export const RAPID3_SCRIPT = (route: Route) => route.fulfill({
         systems = {
           network: { addRequestInterceptor: () => {} },
           l10n: { prependListener: () => {}, localeCode: 'en', _store: new Map() },
-          imagery: { merge: () => {}, _overlayLayers: new Set(['mapbox_locator_overlay']) },
+          imagery: {
+            merge: (input) => { (window.__imageryMerges ||= []).push(input); },
+            setSourceByID: (id) => { window.__imagerySourceID = id; },
+            _overlayLayers: new Set(['mapbox_locator_overlay'])
+          },
           // Styles merge just before the schema step in #preStart; flag it so tests
           // can tell the schema step has run.
           styles: { merge: () => { window.__stylesMerged = true; } },
           schema: { merge: (input) => { (window.__schemaMerges ||= []).push(input.assetID); } },
           editor: {
-            on: () => {},
+            on: ${RECORD_LISTENER('editor')},
+            changes: ${FAKE_CHANGES},
             staging: { graph: {
               base: { entities: new Map() },
               local: { entities: new Map() },
@@ -104,7 +135,12 @@ export const RAPID3_SCRIPT = (route: Route) => route.fulfill({
               parentWays: () => []
             } }
           },
-          filters: { isHidden: () => null, filterScene: (entities) => entities, emit: () => {} }
+          filters: { isHidden: () => null, filterScene: (entities) => entities, emit: () => {} },
+          uploader: {
+            hashtags: '',
+            on: ${RECORD_LISTENER('uploader')},
+            clearDraft() { this.hashtags = ''; }
+          }
         };
       }
     };
