@@ -2,8 +2,9 @@
 // @test e2e: loading this page shows a sidebar with a list of items to review (playwright snapshot this)
 // @test e2e: clicking on an item in the sidebar shows its details in the map and its attribute differences in a panel
 on the right (playwright snapshot this)
-// @test e2e: clicking the "edit" button in the review overlay opens the editor centered on the item (playwright
-snapshot this and assert() the URL has the proper hash for the map view)
+// @test e2e: clicking the "edit" button in the review overlay opens the editor centered on the item, in Rapid 3 (the
+default) for an OSW workspace, whose dropdown also offers "Rapid 2 (legacy)" (playwright snapshot this and assert() the
+URL has the proper hash for the map view)
 // @test e2e: while the data is loading on the map a spinner appears (assert() this is true)
 // @test e2e: the "gear" menu allows filtering of the elements in the sidebar--make sure the simulated response and the
 display on the UI matches (playright snapshot or assert() this)
@@ -528,7 +529,9 @@ async function openEditor(editor: 'rapid' | 'rapid3' = 'rapid') {
     return;
   }
 
-  const { lat, lon, zoom } = map.value.getLatLonZoom();
+  // Until the map has shown an item it has no view, and the editor then starts
+  // at the workspace's extent.
+  const view = map.value.getLatLonZoom();
   const datatype = reviewList.workspace?.type;
   // OSW opens the chosen Rapid; pathways opens in Rapid 3, as from the dashboard.
   const editorQuery = datatype === 'osw'
@@ -536,11 +539,15 @@ async function openEditor(editor: 'rapid' | 'rapid3' = 'rapid') {
     : (datatype === 'pathways' && rapid3Manager ? { editor: 'rapid3' } : {});
   // A fixme's element opens selected in the editor.
   const selected = currentItem.value?.elementRef;
+  const hash = [
+    view && `map=${view.zoom}/${view.lat}/${view.lon}`,
+    selected && `id=${selected}`
+  ].filter(Boolean).join('&');
 
   await navigateTo({
     path: `/workspace/${workspaceId}/edit`,
     query: { datatype, ...editorQuery },
-    hash: `#map=${zoom}/${lat}/${lon}${selected ? `&id=${selected}` : ''}`,
+    hash: hash && `#${hash}`,
   });
 }
 </script>

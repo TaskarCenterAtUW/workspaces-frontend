@@ -1,3 +1,12 @@
+// Test outline (PathwaysEditorManager) → generated in test/unit/services/pathways-editor.test.ts
+// @test unit: load() adds <link rel="stylesheet" type="text/css" href="<base>iD.css"> to the head and an async, crossorigin="anonymous" <script src="<base>iD.js"> to the body (<base> = the base URL), only once: a later call adds nothing, whether the script is still loading or has loaded
+// @test unit: when the script loads, one iD context is created (iD.coreContext()) and embedded (embed(true)) with the manager's container node and <base> as its asset path, without setting the document title; it becomes editorContext, and only then does loaded turn true
+// @test unit: a script that fails to load logs "Failed to load Pathways editor script from:" with its URL, and loadError is "The Pathways editor script failed to load. Reload the page to try again."
+// @test unit: a script that loads without defining iD logs "Pathways editor script loaded without defining iD:" with its URL, and loadError is "Pathways editor script was not loaded."; if creating or embedding the context throws, loadError is "The Pathways editor couldn't be set up. Reload the page to try again." and the same error is rethrown (left uncaught, so Sentry reports it as an issue); either way loaded stays false and editorContext stays unset
+// @test unit: started is false until init() is called, and true from the call on (so a page that finds the editor loaded can tell whether any page has started it)
+// @test unit: once started, each change to the editor's edit history (and each restore or reset) gives the onStateChange callback the number of unsaved edits (created + modified + deleted), and each successful upload (the uploader's resultSuccess) passes its changeset to the onUploadResult callback, without displacing the editor's own listeners; a later registration replaces the callback, and the function each returns unregisters it (unless replaced)
+// @test unit: given a task's options, init and switchWorkspace make the custom imagery (as convertToRapidImagerySource makes it, built into an iD background source) the background, and make the changeset hashtags the upload form's default; switching without hashtags clears a task's default (and the upload form's saved hashtags, if still the task's), and with no task's hashtags ever given the default is left alone
+
 import {
   BlobReader,
   BlobWriter,
@@ -9,8 +18,9 @@ import { parseCsv } from '~/util/csv';
 import { pathwayIdGenerator, stopIdGenerator } from '~/services/gtfs-ids';
 import { combineLevelOutlines, isLevelArea, isPathway, stopNodes } from '~/services/pathways-levels';
 import { createEmptyGtfsDataset, createGtfsArchive } from '~/util/gtfs';
-import * as xml from '~/util/xml';
+import { convertToRapidImagerySource } from '~/util/rapid-imagery';
 import type { TdeiAuthStore, TdeiClient } from '~/services/tdei';
+import type { ImagerySource } from '~/types/imagery';
 
 const CHANGESET_FILE = 'changeset';
 
@@ -63,59 +73,6 @@ export async function openTdeiPathwaysArchive(
   const map = new Map(await Promise.all(filePromises));
 
   return map;
-}
-
-export function pathways2osc(changesetId: number, dataset: Map<string, any[]>) {
-  const oscDoc = xml.parse(
-    '<osmChange version="0.6"><create /><modify /><delete /></osmChange>'
-  );
-  const createNode = oscDoc.firstChild!.firstChild!;
-  const stopNodeIdMap = new Map();
-  let currentId = -1;
-
-  for (const stop of dataset.get('stops.txt') ?? []) {
-    const node = xml.makeNode(oscDoc, 'node', {
-      id: currentId,
-      changeset: changesetId,
-      version: 1,
-      lat: stop.stop_lat.trim(),
-      lon: stop.stop_lon.trim()
-    });
-
-    for (const [k, v] of Object.entries(stop)) {
-      if (k !== 'stop_lat' && k !== 'stop_lon') {
-        node.appendChild(xml.makeNode(oscDoc, 'tag', { k, v }));
-      }
-    }
-
-    stopNodeIdMap.set(stop.stop_id, currentId);
-    createNode.appendChild(node);
-    currentId--;
-  }
-
-  for (const pathway of dataset.get('pathways.txt') ?? []) {
-    const way = xml.makeNode(oscDoc, 'way', {
-      id: currentId,
-      changeset: changesetId,
-      version: 1
-    });
-
-    way.appendChild(xml.makeNode(oscDoc, 'nd', {
-      ref: stopNodeIdMap.get(pathway.from_stop_id)
-    }));
-    way.appendChild(xml.makeNode(oscDoc, 'nd', {
-      ref: stopNodeIdMap.get(pathway.to_stop_id)
-    }));
-
-    for (const [k, v] of Object.entries(pathway)) {
-      way.appendChild(xml.makeNode(oscDoc, 'tag', { k, v }));
-    }
-
-    createNode.appendChild(way);
-    currentId--;
-  }
-
-  return xml.serialize(oscDoc);
 }
 
 // The stops.txt and pathways.txt columns from the GTFS reference, in spec order.
@@ -435,13 +392,38 @@ export async function buildPathwaysCsvArchive(
   return await createGtfsArchive(gtfsFiles);
 }
 
+/** What a project task's editor gives the Pathways editor (see `init` and `switchWorkspace`). */
+export interface PathwaysTaskOptions {
+  /** The project's own imagery, made the background. */
+  customImagery?: ImagerySource | null;
+
+  /** The task's changeset hashtags (e.g. "#tm-18-3"), the upload form's default. */
+  changesetHashtags?: string;
+}
+
 export class PathwaysEditorManager {
   #baseUrl: string;
   #osmUrl: string;
   #tdeiAuth: TdeiAuthStore;
+  /** Whether {@link load} has added the script and stylesheet, which it does once. */
+  #loadStarted = false;
+  #stateCallback: ((pendingEdits: number) => void) | null = null;
+  #uploadCallback: ((changeset: unknown) => void) | null = null;
+  /** The current task's changeset hashtags (see #setTaskHashtags). */
+  #taskHashtags: string | undefined;
 
   /** Reactive flag indicating whether the editor script has loaded and is ready. */
   loaded: ReturnType<typeof ref<boolean>>;
+
+  /**
+   * Whether {@link init} has been called, so the editor has started. The script can finish
+   * loading after the page that added it was left, before the next page waits for it; then no
+   * page has started the editor, and the page that finds it {@link loaded} has to.
+   */
+  started = false;
+
+  /** Why the editor can't start, when its script couldn't load or set it up (for the edit page to show); undefined otherwise. */
+  loadError = ref<string>();
 
   /** The DOM element that the editor mounts into. */
   containerNode: HTMLDivElement;
@@ -459,10 +441,48 @@ export class PathwaysEditorManager {
     this.editorContext = null;
   }
 
+  /**
+   * Calls `callback` with the number of unsaved edits each time the editor's
+   * edit history changes, until the returned function is called or another
+   * callback replaces it.
+   */
+  onStateChange(callback: (pendingEdits: number) => void): () => void {
+    this.#stateCallback = callback;
+
+    return () => {
+      if (this.#stateCallback === callback) {
+        this.#stateCallback = null;
+      }
+    };
+  }
+
+  /**
+   * Calls `callback` with the changeset of each successful upload, until the
+   * returned function is called or another callback replaces it.
+   */
+  onUploadResult(callback: (changeset: unknown) => void): () => void {
+    this.#uploadCallback = callback;
+
+    return () => {
+      if (this.#uploadCallback === callback) {
+        this.#uploadCallback = null;
+      }
+    };
+  }
+
+  /**
+   * Adds the editor's script and stylesheet to the document, once: later calls
+   * do nothing, including while the script is still loading (a second copy
+   * would replace the context that `init` is starting), so a returning page
+   * waits on the same load. If the script fails to load, the failure is logged
+   * and {@link loadError} says so, as it does when the editor can't be set up
+   * from it.
+   */
   load() {
-    if (this.loaded.value) {
-      return
+    if (this.#loadStarted) {
+      return;
     }
+    this.#loadStarted = true;
 
     const style = document.createElement('link');
     style.setAttribute('href', this.#baseUrl + 'iD.css');
@@ -475,11 +495,21 @@ export class PathwaysEditorManager {
     // Loaded with CORS so the editor's errors reach Sentry with their details (wsrapid serves `Access-Control-Allow-Origin: *`)
     script.crossOrigin = 'anonymous';
     script.async = true;
-    script.onload = this.#onLoaded.bind(this);
+    script.onload = () => this.#onLoaded(script.src);
+    script.onerror = (e) => {
+      console.error('Failed to load Pathways editor script from:', script.src, e);
+      this.loadError.value = 'The Pathways editor script failed to load. Reload the page to try again.';
+    };
     document.body.appendChild(script);
   }
 
-  init(workspaceId: number) {
+  /**
+   * Starts the editor for a workspace.
+   *
+   * @param options - A project task's imagery and changeset hashtags.
+   */
+  init(workspaceId: number, options: PathwaysTaskOptions = {}) {
+    this.started = true;
     const osmConnection = { url: this.#osmUrl, apiUrl: this.#osmUrl };
 
     this.editorContext.workspaceId = workspaceId;
@@ -487,11 +517,18 @@ export class PathwaysEditorManager {
     this.editorContext.init();
     this.editorContext.connection().switch(osmConnection);
     this.#patchEditor();
+    this.#bindEditorEvents();
+    this.#applyTaskOptions(options);
 
     return Promise.resolve();
   }
 
-  switchWorkspace(workspaceId: number) {
+  /**
+   * Switches the started editor to another workspace.
+   *
+   * @param options - A project task's imagery and changeset hashtags.
+   */
+  switchWorkspace(workspaceId: number, options: PathwaysTaskOptions = {}) {
     this.editorContext.workspaceId = workspaceId;
 
     // Induce the editor to re-read the configuration from the URL hash:
@@ -501,20 +538,97 @@ export class PathwaysEditorManager {
     }));
 
     this.editorContext.reset();
+    this.#applyTaskOptions(options);
 
     return Promise.resolve();
   }
 
-  #onLoaded() {
-    this.loaded.value = true;
+  /**
+   * Reports unsaved edits and uploads to the page's callbacks. The listeners are
+   * namespaced so they don't replace the editor's own (d3 events keep one
+   * listener per name).
+   */
+  #bindEditorEvents() {
+    const history = this.editorContext.history();
+    const reportEdits = () => {
+      if (!this.#stateCallback) {
+        return;
+      }
+      const { created, modified, deleted } = history.changes();
+      this.#stateCallback(created.length + modified.length + deleted.length);
+    };
+    history.on('change.workspaces', reportEdits);
+    history.on('restore.workspaces', reportEdits);
+    history.on('reset.workspaces', reportEdits);
 
-    this.editorContext = window.iD.coreContext();
-    this.editorContext.embed(true);
-    this.editorContext.containerNode(this.containerNode);
-    this.editorContext.assetPath(this.#baseUrl);
-    this.editorContext.setsDocumentTitle(false);
+    this.editorContext.uploader().on('resultSuccess.workspaces', (changeset: unknown) => {
+      this.#uploadCallback?.(changeset);
+    });
+  }
 
+  #applyTaskOptions({ customImagery = null, changesetHashtags }: PathwaysTaskOptions) {
+    this.#setTaskHashtags(changesetHashtags);
+    this.#useCustomImagery(customImagery);
+  }
+
+  /**
+   * Makes a task's hashtags the upload form's default. Without them, clears a
+   * task's default, and the form's saved hashtags if they're still the task's,
+   * so later uploads outside the task don't carry them; with no task's ever
+   * given, the default is left alone.
+   */
+  #setTaskHashtags(hashtags?: string) {
+    if (hashtags || this.#taskHashtags) {
+      const prefs = window.iD.prefs;
+      if (this.#taskHashtags && prefs('hashtags') === this.#taskHashtags) {
+        prefs('hashtags', null);
+      }
+      this.editorContext.defaultChangesetHashtags(hashtags);
+    }
+    this.#taskHashtags = hashtags;
+  }
+
+  /** Makes a project's imagery the background. */
+  #useCustomImagery(customImagery: ImagerySource | null) {
+    const source = convertToRapidImagerySource(customImagery);
+    if (source) {
+      this.editorContext.background().baseLayerSource(window.iD.rendererBackgroundSource(source));
+    }
+  }
+
+  /**
+   * Script onload handler: creates and embeds the editor's iD context, then
+   * sets {@link loaded}. If the script at `src` didn't define `iD`, logs that
+   * and sets {@link loadError} instead; if setting the editor up throws, sets
+   * {@link loadError} and rethrows. Either way the page says so rather than
+   * waiting for the editor forever.
+   */
+  #onLoaded(src: string) {
+    if (!window.iD) {
+      console.error('Pathways editor script loaded without defining iD:', src);
+      this.loadError.value = 'Pathways editor script was not loaded.';
+      return;
+    }
+
+    let context;
+    try {
+      context = window.iD.coreContext();
+      context.embed(true);
+      context.containerNode(this.containerNode);
+      context.assetPath(this.#baseUrl);
+      context.setsDocumentTitle(false);
+    }
+    catch (err) {
+      this.loadError.value = 'The Pathways editor couldn\'t be set up. Reload the page to try again.';
+      // Left uncaught so it reaches Sentry as an issue, with the editor's details
+      // (a console.error would only reach its logs).
+      throw err;
+    }
+
+    this.editorContext = context;
     console.info('Pathways editor loaded', window.iD);
+    // Tell the page the editor is loaded only after its context is ready.
+    this.loaded.value = true;
   }
 
   #patchEditor() {

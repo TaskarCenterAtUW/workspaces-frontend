@@ -43,10 +43,21 @@
       <textarea
         :value="details.description"
         class="form-control project-wizard-textarea"
+        :class="{ 'is-invalid': descriptionError }"
         :rows="descriptionField?.rows ?? 4"
         :placeholder="descriptionField?.placeholder ?? ''"
+        :aria-describedby="descriptionError ? 'project-wizard-description-error' : undefined"
+        :aria-invalid="Boolean(descriptionError)"
         @input="emit('update:field', 'description', ($event.target as HTMLTextAreaElement).value)"
       />
+      <p
+        v-if="descriptionError"
+        id="project-wizard-description-error"
+        class="project-wizard-field-error"
+        role="alert"
+      >
+        {{ descriptionError }}
+      </p>
     </label>
 
     <label class="project-wizard-field">
@@ -93,6 +104,7 @@ import type {
 } from '~/types/project-wizard';
 
 interface Props {
+  descriptionError: string | null;
   details: ProjectWizardDetailsDraft;
   imageryError: string | null;
   imageryValidating: boolean;

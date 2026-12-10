@@ -1,6 +1,6 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
-import { aWorkspace } from '../mocks/fixtures';
+import { aWorkspace, projectGroups, TEST_API_BASE } from '../mocks/fixtures';
 
 // Real e2e spec generated from the @test outline in pages/workspace/[id]/settings.vue.
 //
@@ -16,7 +16,8 @@ import { aWorkspace } from '../mocks/fixtures';
 // provide('workspace', ...). The panels additionally fetch on load:
 //   - Apps.vue: await getLongFormQuestSettings(1)  -> GET workspaces/1/quests/long/settings
 //   - Imagery.vue: onMounted getImagerySettings(1) -> GET workspaces/1/imagery/settings
-// All of these must be stubbed or the page 500s.
+// All of these must be stubbed or the page 500s. The navbar also loads the
+// user's TDEI project groups (useUserCapabilities), stubbed for every test below.
 //
 // CONVENTION: tests are written to the @test outline (intended behavior), not to
 // the current code. Where the implementation diverges the test is left to FAIL
@@ -96,6 +97,13 @@ async function stubSettings(page: Page) {
     route.fulfill({ json: imagerySchema })
   );
 }
+
+// The navbar's TDEI project-groups request (useUserCapabilities), on every page.
+test.beforeEach(async ({ page }) => {
+  await page.route(`${TEST_API_BASE}tdei-user/project-group-roles/**`, route =>
+    route.fulfill({ json: projectGroups })
+  );
+});
 
 // vue3-toastify renders each toast as role="alert" with a variant class.
 function successToast(page: Page) {
@@ -178,8 +186,7 @@ test.describe('workspace settings', () => {
     await page.route('**/workspaces/1', (route) => {
       const req = route.request();
       if (req.method() === 'GET') {
-        // Apps.vue binds the checkbox with :true-value="1"; seed externalAppAccess
-        // as 1 (published) so it renders checked, matching the true-value.
+        // Published (externalAppAccess 1), so the switch starts checked.
         // overrideConflicts seeded true; this test doesn't touch the "During
         // conflicts" radios, so the value should pass through unchanged.
         return route.fulfill({ json: { ...aWorkspace, externalAppAccess: 1, overrideConflicts: true } });
@@ -201,7 +208,7 @@ test.describe('workspace settings', () => {
 
     const apps = page.locator('form.card', { hasText: 'External Apps' });
     const publish = apps.getByLabel(/Publish this workspace/i);
-    // externalAppAccess === 1 (published, matching true-value), so it starts checked.
+    // externalAppAccess 1 (published), so it starts checked.
     await expect(publish).toBeChecked();
 
     await publish.uncheck();
@@ -504,10 +511,16 @@ test.describe('workspace settings', () => {
     await general.getByRole('button', { name: 'Rename' }).click();
     await expect(successToast(page)).toBeVisible();
 
-    // External apps save (PATCH workspaces/1 + PATCH quests/long/settings).
+    // External apps save (PATCH quests/long/settings, then PATCH workspaces/1).
+    // aWorkspace is published, and Save sends the quest settings only while
+    // Publish is on, so leave it on.
     const apps = page.locator('form.card', { hasText: 'External Apps' });
-    await apps.getByLabel(/Publish this workspace/i).uncheck();
     await apps.getByRole('button', { name: 'Save' }).click();
+    await expect.poll(() => contract.calls
+      .filter(call => call.method === 'PATCH')
+      .map(call => call.recordedPath)
+      .sort()
+    ).toEqual(['workspaces/1', 'workspaces/1', 'workspaces/1/quests/long/settings']);
 
     // Imagery save (PATCH imagery/settings -> ImagerySettingsPatch { definition }).
     const imagery = page.locator('form.card', { hasText: 'Custom Imagery' });
@@ -515,5 +528,125 @@ test.describe('workspace settings', () => {
     await imagery.getByRole('button', { name: 'Save' }).click();
 
     await expect.poll(() => contract.violations()).toEqual([]);
+  });
+});
+
+// --- from components/settings/panel/Apps.vue ---------------------------------
+test.describe('external apps panel', () => {
+  // @test e2e: dragging a file over "JSON Quest Definition" shows the dashed drop highlight,
+  //            which clears when the drag leaves or the file is dropped
+  test('highlights "JSON Quest Definition" while a file is dragged over it', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubSettings(page);
+    // Published, with a JSON quest definition, so the field is shown and enabled.
+    await page.route('**/workspaces/1', (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({ json: { ...aWorkspace, externalAppAccess: 1 } });
+      }
+      return route.fallback();
+    });
+    await page.route('**/workspaces/1/quests/long/settings', (route) => {
+      if (route.request().method() === 'GET') {
+        return route.fulfill({ json: { ...emptyQuestSettings, type: 'JSON', definition: '{}' } });
+      }
+      return route.fallback();
+    });
+
+    await page.goto('/workspace/1/settings');
+
+    const apps = page.locator('form.card', { hasText: 'External Apps' });
+    const field = apps.getByLabel('JSON Quest Definition');
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+
+    const dataTransfer = await page.evaluateHandle(() => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File(['{"quests":[]}'], 'quests.json', { type: 'application/json' }));
+      return transfer;
+    });
+
+    await field.dispatchEvent('dragover', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'dashed');
+
+    await field.dispatchEvent('dragleave', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+
+    await field.dispatchEvent('dragover', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'dashed');
+
+    await field.dispatchEvent('drop', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+    await expect(field).toHaveValue('{\n  "quests": []\n}');
+  });
+
+  // @test e2e: when its settings can't be loaded, the settings page still shows General, Custom Imagery
+  //            and Delete, and External Apps shows "External app settings couldn't be loaded." with
+  //            "Try again" and no Save; "Try again" loads the settings
+  test('keeps the settings page working when the External Apps settings can\'t be loaded', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubSettings(page);
+    let questSettingsAvailable = false;
+    await page.route('**/workspaces/1/quests/long/settings', (route) => {
+      if (route.request().method() === 'GET') {
+        return questSettingsAvailable
+          ? route.fulfill({ json: emptyQuestSettings })
+          : route.fulfill({ status: 503, body: 'Service Unavailable' });
+      }
+      return route.fallback();
+    });
+
+    await page.goto('/workspace/1/settings');
+
+    const apps = page.locator('form.card', { hasText: 'External Apps' });
+    await expect(apps.getByRole('alert')).toContainText('External app settings couldn\'t be loaded.');
+    await expect(apps.getByRole('button', { name: 'Save' })).toHaveCount(0);
+    await expect(apps.getByLabel(/Publish this workspace/i)).toHaveCount(0);
+
+    await expect(page.locator('section.card').first().getByLabel('Workspace Title')).toHaveValue(aWorkspace.title);
+    await expect(page.locator('form.card', { hasText: 'Custom Imagery' }).getByLabel('Imagery JSON Definition')).toBeEnabled();
+    await expect(page.locator('div.card', { hasText: 'Delete Workspace' }).getByRole('button', { name: /^I understand/ })).toBeEnabled();
+
+    questSettingsAvailable = true;
+    await apps.getByRole('button', { name: 'Try again' }).click();
+
+    await expect(apps.getByLabel(/Publish this workspace/i)).toBeChecked();
+    await expect(apps.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await expect(apps.getByRole('alert')).toHaveCount(0);
+  });
+});
+
+// --- from components/settings/panel/Imagery.vue ------------------------------
+test.describe('custom imagery panel', () => {
+  // @test e2e: dragging a file over "Imagery JSON Definition" shows the dashed drop highlight,
+  //            which clears when the drag leaves or the file is dropped
+  test('highlights "Imagery JSON Definition" while a file is dragged over it', async ({ page }) => {
+    await seedAuthenticatedSession(page);
+    await stubSettings(page);
+
+    await page.goto('/workspace/1/settings');
+
+    const imagery = page.locator('form.card', { hasText: 'Custom Imagery' });
+    const field = imagery.getByLabel('Imagery JSON Definition');
+    await expect(field).toBeEnabled();
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+
+    const dataTransfer = await page.evaluateHandle((definition) => {
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([JSON.stringify(definition)], 'imagery.json', { type: 'application/json' }));
+      return transfer;
+    }, validImageryDef);
+
+    await field.dispatchEvent('dragover', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'dashed');
+
+    await field.dispatchEvent('dragleave', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+
+    await field.dispatchEvent('dragover', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'dashed');
+
+    await field.dispatchEvent('drop', { dataTransfer });
+    await expect(field).toHaveCSS('border-top-style', 'solid');
+    await expect(field).toHaveValue(JSON.stringify(validImageryDef, null, 2));
   });
 });

@@ -29,14 +29,6 @@
             "type": "textarea"
           }
         ]
-      },
-      "map": {
-        "center": [-122.3321, 47.6062],
-        "zoom": 7.7,
-        "features": {
-          "type": "FeatureCollection",
-          "features": []
-        }
       }
     },
     {
@@ -53,43 +45,19 @@
         "resetLabel": "Reset",
         "uploadWarningThresholdSquareKilometers": 5000,
         "uploadWarningText": "Project area is higher than 5000 squared kilometers."
-      },
-      "map": {
-        "center": [-122.3321, 47.6062],
-        "zoom": 8.55,
-        "features": {
-          "type": "FeatureCollection",
-          "features": []
-        }
       }
     },
     {
       "step": "settings",
       "title": "Settings",
       "description": "Configure project settings.",
-      "nextLabel": "Next",
-      "map": {
-        "center": [-122.335, 47.61],
-        "zoom": 9.7,
-        "features": {
-          "type": "FeatureCollection",
-          "features": []
-        }
-      }
+      "nextLabel": "Next"
     },
     {
       "step": "review",
       "title": "Review",
       "description": "Review project details and create the project.",
-      "nextLabel": "Create Project",
-      "map": {
-        "center": [-122.334, 47.606],
-        "zoom": 8.9,
-        "features": {
-          "type": "FeatureCollection",
-          "features": []
-        }
-      }
+      "nextLabel": "Create Project"
     }
   ]
 }

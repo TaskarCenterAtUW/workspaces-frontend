@@ -10,8 +10,8 @@ vi.mock('~/services/index', () => ({
   workspaceProjectsClient: {
     submitWorkspaceProjectTask,
     submitWorkspaceProjectTaskChangeset,
-    unlockWorkspaceProjectTask,
-  },
+    unlockWorkspaceProjectTask
+  }
 }));
 
 describe('useTaskEditorSubmission', () => {
@@ -33,14 +33,14 @@ describe('useTaskEditorSubmission', () => {
       projectId: '39',
       reviewFeedbackIsIncomplete: ref(false),
       taskNumber: 2,
-      workspaceId: 1763,
+      workspaceId: 1763
     });
 
     await submission.submitTask();
 
     expect(submitWorkspaceProjectTask).toHaveBeenCalledWith(1763, '39', 2, {
       done: true,
-      feedback: undefined,
+      feedback: undefined
     });
     expect(onFinished).toHaveBeenCalledWith(false);
   });
@@ -57,7 +57,7 @@ describe('useTaskEditorSubmission', () => {
       projectId: '39',
       reviewFeedbackIsIncomplete: ref(false),
       taskNumber: 2,
-      workspaceId: 1763,
+      workspaceId: 1763
     });
 
     await submission.releaseTask();

@@ -31,7 +31,7 @@ export const tdeiClient = new TdeiClient(tdeiApiUrl, tdeiAuth);
 export const tdeiUserClient = new TdeiUserClient(tdeiUserApiUrl, tdeiClient);
 tdeiClient.restartAutoAuthRefresh();
 
-export const osmClient = new OsmApiClient(osmWebUrl, osmApiUrl, tdeiClient);
+export const osmClient = new OsmApiClient(osmApiUrl, tdeiClient);
 export const workspacesClient = new WorkspacesClient(apiUrl, tdeiClient, osmClient);
 export const workspaceProjectsClient = new WorkspaceProjectsClient(
   apiUrl,

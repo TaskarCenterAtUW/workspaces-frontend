@@ -1,5 +1,6 @@
 import { test, expect, seedAuthenticatedSession, seedProjectGroupSelection } from './fixtures';
 import { recordContract } from './contract';
+import { findColours } from './map-pixels';
 import {
   aWorkspace,
   myWorkspaces,
@@ -12,11 +13,8 @@ import {
 // Generated from the @test outline in pages/dashboard.vue.
 //
 // dashboard.vue does a top-level `await` on getMyWorkspaces() +
-// getMyProjectGroups(), so BOTH must be stubbed or the page 500s. The two
-// empty-state tests below are fully implemented. The remaining outlines need a
-// selected-workspace render path (toolbar + maplibre map + details table) and
-// are scaffolded as test.fixme with the specific blocker noted — flip each to a
-// real test as the supporting stubs are built.
+// getMyProjectGroups(), so BOTH must be stubbed or the page 500s. The outlines
+// for a selected workspace (its details, map and toolbar) are at the end.
 
 const EMPTY = (route: import('@playwright/test').Route) => route.fulfill({ json: [] });
 
@@ -118,9 +116,8 @@ test.describe('dashboard', () => {
   });
 
   // @test e2e: validate that all the API calls used on this page match the Swagger spec
-  // Use the empty case so no workspace is auto-selected and the maplibre map
-  // never mounts (WebGL is unreliable headless). The recorder still sees the
-  // workspaces API call (GET workspaces/mine) and validates its response shape.
+  // The empty case: no workspace is auto-selected, so the only workspaces API
+  // call is GET workspaces/mine, whose response shape the recorder validates.
   // (The populated WorkspaceResponse shape is also asserted at the unit level.)
   test('makes no API calls that violate the OpenAPI spec', async ({ page }) => {
     await seedAuthenticatedSession(page);
@@ -350,10 +347,10 @@ test.describe('dashboard', () => {
             [46.3678626, -120.2938718],
             [46.3896327, -120.2938718],
             [46.3896327, -120.3228517],
-            [46.3678626, -120.3228517],
-          ]],
-        },
-      }],
+            [46.3678626, -120.3228517]
+          ]]
+        }
+      }]
     };
     let bboxRequestCount = 0;
 
@@ -363,8 +360,8 @@ test.describe('dashboard', () => {
     await page.route('**/workspaces/1', route => route.fulfill({
       json: {
         ...aWorkspace,
-        tdeiMetadata: { metadata: { dataset_detail: { dataset_area: reversedDatasetArea } } },
-      },
+        tdeiMetadata: { metadata: { dataset_detail: { dataset_area: reversedDatasetArea } } }
+      }
     }));
     await page.route('**/project-group-roles/**', route => route.fulfill({ json: projectGroups }));
     await page.route('**/workspaces/1/bbox', (route) => {
@@ -382,7 +379,7 @@ test.describe('dashboard', () => {
     // A broad default dataset area, as an empty workspace's TDEI metadata may carry.
     const broadDatasetArea = {
       type: 'Polygon',
-      coordinates: [[[-170, -60], [170, -60], [170, 75], [-170, 75], [-170, -60]]],
+      coordinates: [[[-170, -60], [170, -60], [170, 75], [-170, 75], [-170, -60]]]
     };
 
     await seedAuthenticatedSession(page);
@@ -391,8 +388,8 @@ test.describe('dashboard', () => {
     await page.route('**/workspaces/1', route => route.fulfill({
       json: {
         ...aWorkspace,
-        tdeiMetadata: { metadata: { dataset_detail: { dataset_area: broadDatasetArea } } },
-      },
+        tdeiMetadata: { metadata: { dataset_detail: { dataset_area: broadDatasetArea } } }
+      }
     }));
     await page.route('**/project-group-roles/**', route => route.fulfill({ json: projectGroups }));
     await page.route('**/workspaces/1/bbox', route => route.fulfill({ status: 204 }));
@@ -530,35 +527,217 @@ test.describe('dashboard', () => {
       page.getByText('From File', { exact: true })
     ).toBeVisible();
   });
-  // @test e2e: clicking on a dataset updates the metadata panel on the right and shows the data extent in the map
-  // BLOCKED: needs the details panel + maplibre map to render. The map calls
-  // getWorkspaceBbox (OSM API) and inits maplibre-gl, which requires WebGL in
-  // the headless browser. Stub the bbox empty to skip map init, or run with a
-  // GPU-enabled context, before implementing.
-  test.fixme('selecting a dataset updates the metadata panel and map extent', async () => {});
+  // A selected workspace: its details, its map, and its toolbar's buttons.
+  test.describe('a selected workspace', () => {
+    // Two workspaces with data in different places, so the map's view shows
+    // which one it is showing.
+    const SEATTLE = { min_lon: -122.36, min_lat: 47.6, max_lon: -122.32, max_lat: 47.62 };
+    const TACOMA = { min_lon: -122.46, min_lat: 47.24, max_lon: -122.42, max_lat: 47.26 };
+    const workspaces = [
+      { ...aWorkspace, id: 1, title: 'Seattle Sidewalks' },
+      {
+        ...aWorkspace,
+        id: 3,
+        title: 'Tacoma Sidewalks',
+        createdAt: '2026-01-01T00:00:00.000Z',
+        createdByName: 'Grace Hopper',
+        tdeiRecordId: '44444444-4444-4444-8444-444444444444'
+      }
+    ];
 
-  // @test e2e: clicking the edit button redirects to the RapID editor
-  // BLOCKED: edit navigates to an EXTERNAL RapID URL (VITE_RAPID_URL). Intercept
-  // the navigation (page.on('popup') / route the external host) to assert it.
-  test.fixme('clicking edit redirects to the RapID editor', async () => {});
+    // The workspace area's outline, as the dashboard map draws it.
+    const AREA_LINE = '#3388ff';
 
-  // @test e2e: the edit button shows two RapID editor versions in a dropdown (playwright snapshot this)
-  // BLOCKED: requires a selected workspace (see map blocker) and rapid3Manager
-  // configured so the split dropdown renders. Then snapshot the open dropdown.
-  test.fixme('edit split-button shows Rapid 2 / Rapid 3 options (snapshot)', async () => {});
+    // The default editor's link (Rapid 3), which opens the editor at the map's view.
+    const rapid3Link = (page: import('@playwright/test').Page) =>
+      page.locator('.dashboard-editor-dropdown .dropdown-menu a', { hasText: 'Rapid 3 (default)' });
 
-  // @test e2e: the "review" button opens the changeset editor, with simulated API responses (playwright snapshot this)
-  // BLOCKED: review opens the changeset editor (own maplibre + changeset/adiff
-  // API calls). Needs the changeset fixtures + map handling before snapshotting.
-  test.fixme('review button opens the changeset editor (snapshot)', async () => {});
+    /** The view in a link's #map=zoom/lat/lon hash, once the map has fitted the area. */
+    async function linkedView(link: import('@playwright/test').Locator) {
+      await expect(link).toHaveAttribute('href', /#map=/);
+      const [zoom, lat, lon] = (await link.getAttribute('href'))!.split('#map=')[1]!.split('/').map(Number);
+      return { zoom: zoom!, lat: lat!, lon: lon! };
+    }
 
-  // @test e2e: the "export" button opens the export screen
-  // BLOCKED: needs a selected workspace rendered (map blocker) so the toolbar is
-  // present; then assert navigation to /workspace/{id}/export.
-  test.fixme('export button opens the export screen', async () => {});
+    test.beforeEach(async ({ page }) => {
+      // Relative times ("10 days ago") are from this moment. It is set before
+      // the session is seeded, whose token then expires a day after it.
+      await page.clock.setFixedTime(new Date('2026-06-20T12:00:00.000Z'));
+      await seedAuthenticatedSession(page);
+      await seedProjectGroupSelection(page, { id: PROJECT_GROUP_ID, name: 'Puget Sound' });
+      await page.route(`${TEST_API_BASE}workspaces/mine`, route => route.fulfill({ json: workspaces }));
+      for (const workspace of workspaces) {
+        await page.route(`${TEST_API_BASE}workspaces/${workspace.id}`, route => route.fulfill({ json: workspace }));
+      }
+      await page.route(`${TEST_API_BASE}workspaces/1/bbox`, route => route.fulfill({ json: SEATTLE }));
+      await page.route(`${TEST_API_BASE}workspaces/3/bbox`, route => route.fulfill({ json: TACOMA }));
+      await page.route(`${TEST_API_BASE}tdei-user/project-group-roles/**`, route => route.fulfill({ json: projectGroups }));
+    });
 
-  // @test e2e: the "settings" button opens the settings screen
-  // BLOCKED: same selected-workspace requirement; assert navigation to
-  // /workspace/{id}/settings.
-  test.fixme('settings button opens the settings screen', async () => {});
+    // @test e2e: clicking on a dataset updates the metadata panel on the right and shows the data extent in the map
+    test('selecting a dataset updates the metadata panel and map extent', async ({ page }) => {
+      await page.goto('/dashboard?workspace=1');
+
+      const details = page.locator('.dashboard-workspace-details');
+      const title = details.locator('.dashboard-workspace-title-text');
+      const information = details.locator('.workspace-information');
+      const item = (label: string) => information.locator('.workspace-information-item', { hasText: label }).locator('dd');
+      const map = details.locator('.workspace-map-surface');
+      await expect(title).toHaveText('Seattle Sidewalks');
+      await expect(information.locator('.workspace-information-id strong')).toHaveText('1');
+      await expect(item('Created By')).toHaveText('Ada Lovelace');
+      await expect(item('From TDEI Dataset ID')).toHaveText('N/A');
+
+      // The details are to the right of the list of datasets.
+      const listBounds = await page.locator('.dashboard-workspace-list').boundingBox();
+      const detailsBounds = await details.boundingBox();
+      expect(detailsBounds!.x).toBeGreaterThanOrEqual(listBounds!.x + listBounds!.width);
+
+      // The map is fitted to Seattle's data, and outlines it.
+      await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Toggle dropdown' }).click();
+      const seattle = await linkedView(rapid3Link(page));
+      expect(seattle.lat).toBeCloseTo(47.61, 2);
+      expect(seattle.lon).toBeCloseTo(-122.34, 2);
+      await page.keyboard.press('Escape');
+      await expect(map).toBeVisible();
+      await expect.poll(async () => (await findColours(map, { line: AREA_LINE })).line.count).toBeGreaterThan(100);
+
+      await page.getByRole('button', { name: 'Select workspace Tacoma Sidewalks, ID 3', exact: true }).click();
+
+      await expect(title).toHaveText('Tacoma Sidewalks');
+      await expect(information.locator('.workspace-information-id strong')).toHaveText('3');
+      await expect(item('Created By')).toHaveText('Grace Hopper');
+      await expect(item('From TDEI Dataset ID')).toHaveText('44444444-4444-4444-8444-444444444444');
+
+      // The map moves to Tacoma's data, and outlines that.
+      await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Toggle dropdown' }).click();
+      await expect.poll(async () => (await linkedView(rapid3Link(page))).lat).toBeCloseTo(47.25, 2);
+      expect((await linkedView(rapid3Link(page))).lon).toBeCloseTo(-122.44, 2);
+      await page.keyboard.press('Escape');
+      await expect.poll(async () => (await findColours(map, { line: AREA_LINE })).line.count).toBeGreaterThan(100);
+    });
+
+    // @test e2e: clicking the edit button redirects to the RapID editor, in Rapid 3 (the default) for an OSW workspace
+    test('clicking edit redirects to the RapID editor, in Rapid 3', async ({ page }) => {
+      await page.goto('/dashboard?workspace=1');
+      // The button opens the editor where the map shows the workspace's data.
+      await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Toggle dropdown' }).click();
+      await linkedView(rapid3Link(page));
+      await page.keyboard.press('Escape');
+      const rapid3Loaded = page.waitForRequest('**/rapid3/js/rapid-dev.min.js');
+
+      await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Rapid Editor', exact: true }).click();
+
+      await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=[\d.]+\/47\.61\d*\/-122\.34\d*$/);
+      await rapid3Loaded;
+    });
+
+    // @test e2e: the edit button shows two RapID editor versions in a dropdown, "Rapid 3 (default)" then "Rapid 2 (legacy)" (playwright snapshot this)
+    test('edit split-button shows Rapid 3 (default) / Rapid 2 (legacy) options (snapshot)', async ({ page }) => {
+      await page.goto('/dashboard?workspace=1');
+
+      await page.locator('.dashboard-editor-dropdown').getByRole('button', { name: 'Toggle dropdown' }).click();
+
+      const menu = page.locator('.dashboard-editor-dropdown .dropdown-menu');
+      await expect(menu).toBeVisible();
+      await expect(menu.getByRole('menuitem')).toHaveText(['Rapid 3 (default)', 'Rapid 2 (legacy)']);
+      // Each opens the editor at the map's view, which the snapshot leaves out.
+      await expect(menu).toMatchAriaSnapshot(`
+        - menu "Rapid Editor":
+          - menuitem "Rapid 3 (default)"
+          - menuitem "Rapid 2 (legacy)"
+      `);
+      await expect(menu.getByRole('menuitem', { name: 'Rapid 3 (default)' }))
+        .toHaveAttribute('href', /^\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=/);
+      await expect(menu.getByRole('menuitem', { name: 'Rapid 2 (legacy)' }))
+        .toHaveAttribute('href', /^\/workspace\/1\/edit\?datatype=osw#map=/);
+    });
+
+    // @test e2e: the "review" button opens the changeset editor, with simulated API responses (playwright snapshot this)
+    test('review button opens the changeset editor (snapshot)', async ({ page }) => {
+      await page.route('**/osm/api/0.6/changesets.json**', route => route.fulfill({
+        json: {
+          changesets: [{
+            id: 4242,
+            created_at: '2026-06-10T10:00:00.000Z',
+            closed_at: '2026-06-10T10:05:00.000Z',
+            open: false,
+            user: 'mapper_jane',
+            uid: 7,
+            min_lat: 47.6,
+            min_lon: -122.34,
+            max_lat: 47.61,
+            max_lon: -122.33,
+            comments_count: 0,
+            changes_count: 1,
+            tags: { comment: 'Added sidewalk segments downtown' }
+          }]
+        }
+      }));
+      await page.route('**/osm/api/0.6/notes/search.json**', route =>
+        route.fulfill({ json: { type: 'FeatureCollection', features: [] } })
+      );
+      await page.route('**/osm/api/0.6/changeset/*/download**', route => route.fulfill({
+        contentType: 'application/xml',
+        body: '<osmChange version="0.6"><create><node id="-1" lat="47.605" lon="-122.335" version="1" changeset="4242"/></create></osmChange>'
+      }));
+      await page.route(`${TEST_API_BASE}workspaces/1/fixmes`, EMPTY);
+      await page.route(`${TEST_API_BASE}workspaces/1/teams`, EMPTY);
+      await page.goto('/dashboard?workspace=1');
+
+      await page.getByRole('button', { name: /More workspace actions/ }).click();
+      await page.getByRole('menuitem', { name: /Review/ }).click();
+
+      await expect(page).toHaveURL('/workspace/1/review');
+      const sidebar = page.locator('.review-sidebar');
+      await expect(sidebar.locator('.review-item')).toHaveCount(1);
+      await expect(sidebar).toMatchAriaSnapshot();
+    });
+
+    // @test e2e: the "export" button opens the export screen
+    test('export button opens the export screen', async ({ page }) => {
+      await page.goto('/dashboard?workspace=1');
+
+      await page.getByRole('button', { name: /More workspace actions/ }).click();
+      // Export waits for the map to have found the workspace's data.
+      const exportItem = page.getByRole('menuitem', { name: /Export/ });
+      await expect(exportItem).toBeEnabled();
+      await exportItem.click();
+
+      await expect(page).toHaveURL('/workspace/1/export');
+      await expect(page.getByRole('heading', { name: 'Export Workspace' })).toBeVisible();
+    });
+
+    // @test e2e: the "settings" button opens the settings screen
+    test('settings button opens the settings screen', async ({ page }) => {
+      // What the settings panels load.
+      await page.route(`${TEST_API_BASE}workspaces/1/quests/long/settings`, route => route.fulfill({
+        json: {
+          workspace_id: 1,
+          type: 'NONE',
+          definition: null,
+          url: null,
+          modified_at: '2026-01-15T12:00:00.000Z',
+          modified_by: aWorkspace.createdBy,
+          modified_by_name: 'Ada Lovelace'
+        }
+      }));
+      await page.route(`${TEST_API_BASE}workspaces/1/imagery/settings`, route => route.fulfill({
+        json: {
+          workspace_id: 1,
+          definition: null,
+          modifiedAt: '2026-01-15T12:00:00.000Z',
+          modifiedBy: aWorkspace.createdBy,
+          modifiedByName: 'Ada Lovelace'
+        }
+      }));
+      await page.goto('/dashboard?workspace=1');
+
+      await page.getByRole('button', { name: /More workspace actions/ }).click();
+      await page.getByRole('menuitem', { name: /Settings/ }).click();
+
+      await expect(page).toHaveURL('/workspace/1/settings');
+      await expect(page.getByRole('heading', { name: 'Workspace Settings' })).toBeVisible();
+    });
+  });
 });

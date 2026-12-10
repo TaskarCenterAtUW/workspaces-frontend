@@ -26,15 +26,15 @@ export default defineVitestConfig({
     include: ['test/unit/**/*.{test,spec}.ts'],
     coverage: {
       provider: 'v8',
-      // text -> printed to the CI log; json-summary -> parsed into the GitHub
-      // run summary; html -> browsable artifact; json -> coverage-final.json,
-      // merged with the Playwright e2e coverage by `npm run coverage:combine`.
-      reporter: ['text', 'text-summary', 'json-summary', 'json', 'html'],
+      // text -> printed to the CI log; html -> browsable unit-only report;
+      // lcovonly -> coverage/lcov.info, which `npm run coverage:combine` merges
+      // by line with the Playwright e2e coverage (scripts/merge-coverage.mjs).
+      reporter: ['text', 'text-summary', 'json-summary', 'json', 'html', 'lcovonly'],
       reportsDirectory: './coverage',
-      // Scope to the code the unit suite actually exercises. Pages/components are
-      // covered by the Playwright e2e suite (not instrumented here), so including
-      // them would report a misleadingly low unit-coverage number.
-      include: ['services/**', 'util/**']
+      // The code unit tests exercise. Components, composables and app/ (the
+      // router options) count too: their unit tests add to the e2e coverage in
+      // the combined report. Pages are left to the e2e suite.
+      include: ['services/**', 'util/**', 'composables/**', 'components/**', 'app/**']
     }
   }
 });

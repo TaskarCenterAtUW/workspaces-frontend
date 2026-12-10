@@ -1,0 +1,8 @@
+- region "Selected task actions":
+  - button " Close"
+  - text: Selected Task
+  - strong: "Task #3"
+  - text: Current Status
+  - strong: Mapping
+  - button "Task Locked" [disabled]
+  - button "Toggle dropdown" [disabled]

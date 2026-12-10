@@ -82,8 +82,16 @@
       <client-only fallback-tag="div">
         <project-wizard-rich-text-editor
           v-model="instructionsModel"
+          aria-label="Instructions"
         />
       </client-only>
+      <p
+        v-if="instructionsError"
+        class="project-wizard-field-error"
+        role="alert"
+      >
+        {{ instructionsError }}
+      </p>
     </section>
   </section>
 </template>
@@ -96,6 +104,7 @@ import type {
 
 interface Props {
   instructions: string;
+  instructionsError: string | null;
   lockTimeoutHours: number;
   reviewRequired: boolean;
   selectedValidators: ProjectWizardWorkspaceUser[];
@@ -174,6 +183,12 @@ function onReviewRequiredChange(event: Event) {
 .project-wizard-settings-section {
   display: grid;
   gap: 0.8rem;
+}
+
+.project-wizard-field-error {
+  margin: 0;
+  color: #c7393a;
+  font-size: 0.85rem;
 }
 
 .project-wizard-settings-row {

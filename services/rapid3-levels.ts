@@ -158,39 +158,69 @@ export function referencePaths(geojson: any): { role?: string; color: number; co
 /** The state of the reference drawing for the level being shown (see `Rapid3LevelTools.referenceDrawing`). */
 export type ReferenceDrawingStatus = 'loading' | 'shown' | 'hidden' | 'failed';
 
-/** The active level tools' far-end check, read by the wrapped OSM layer render. */
+/** The active level tools' far-end check, read by the wrapped point style. */
 const farEndHook: { isFarEnd?: (entityId: string) => boolean } = {};
 
 /**
  * Fades stops that are outside the current view (another level or station) but
  * still drawn as the far end of a connection that is in it. Rapid styles points
- * by their tags alone, so this wraps the OSM layer's render: after each frame,
- * matching point features get a lower container opacity, and points faded
- * before are restored. Installed once per page.
+ * by their tags alone, so this wraps the style setter of its point features:
+ * when the OSM layer styles a far end, its marker and icon get FAR_END_ALPHA
+ * opacity. Changing the view marks the OSM layer dirty (`#redraw`), which styles
+ * every point again, so stops fade and come back as the view changes.
+ * Installed once per page.
+ *
+ * (The style is what every Rapid 3 build draws a point's opacity from. From
+ * 3.0.0-pre.5 points are drawn in batches, so a point's own container opacity,
+ * which this used to set, no longer shows.)
  */
 export function installFarEndFading() {
-  const proto = typeof Rapid === 'undefined' ? undefined : Rapid.PixiLayerOsm?.prototype;
-  if (!proto?.render || proto.__gtfsFarEndFading) return;
+  const proto = typeof Rapid === 'undefined' ? undefined : Rapid.PixiFeaturePoint?.prototype;
+  const style = proto && findAccessor(proto, 'style');
+  if (!style?.get || !style.set || proto.__gtfsFarEndFading) return;
   proto.__gtfsFarEndFading = true;
 
-  const render = proto.render;
-  const faded = new WeakSet<object>();
-  proto.render = function (this: any, ...args: unknown[]) {
-    const result = render.apply(this, args);
-    const isFarEnd = farEndHook.isFarEnd;
-    for (const feature of this.features?.values?.() ?? []) {
-      if (feature.type !== 'Point' || !feature.container) continue;
-      const id = feature.data?.id;
-      if (isFarEnd && id && isFarEnd(id)) {
-        feature.container.alpha = FAR_END_ALPHA;
-        faded.add(feature);
-      } else if (faded.has(feature)) {
-        feature.container.alpha = 1;
-        faded.delete(feature);
-      }
+  Object.defineProperty(proto, 'style', {
+    configurable: true,
+    get: style.get,
+    set(this: any, props: any) {
+      const id = this.layer?.id === 'osm' ? this.data?.id : undefined;
+      style.set!.call(this, id && farEndHook.isFarEnd?.(id) ? fadedStyle(props) : props);
     }
-    return result;
-  };
+  });
+}
+
+/** A point style with its marker and icon at FAR_END_ALPHA of their opacity. */
+function fadedStyle(props: any): any {
+  const fade = (part: any) => ({ ...part, opacity: (part?.opacity ?? 1) * FAR_END_ALPHA });
+  return { ...props, marker: fade(props?.marker), icon: fade(props?.icon) };
+}
+
+/**
+ * Props for Rapid's `editor.commit()`: the edit's undo label, and what's
+ * selected after it (`selectedIDs` before Rapid 3.0.0-pre.5, `selectionAfter`
+ * from then on; each build ignores the other's).
+ */
+export function commitProps(annotation: string, selected: string[]) {
+  return { annotation, selectedIDs: selected, selectionAfter: selected };
+}
+
+/**
+ * The undo label of the edit that Undo would undo, to keep it when our
+ * follow-up changes are appended to that edit. Rapid 3.0.0-pre.5 replaced
+ * `getUndoAnnotation()` with `getUndoEdit()`.
+ */
+export function undoLabel(editor: any): string | undefined {
+  return editor.getUndoAnnotation?.() ?? editor.getUndoEdit?.()?.label;
+}
+
+/** A property's getter and setter, from the object or the nearest prototype that has them. */
+function findAccessor(object: object, name: string): PropertyDescriptor | undefined {
+  for (let proto: object | null = object; proto; proto = Object.getPrototypeOf(proto)) {
+    const descriptor = Object.getOwnPropertyDescriptor(proto, name);
+    if (descriptor) return descriptor;
+  }
+  return undefined;
 }
 
 /** Every entity in a Rapid graph: loaded data plus local edits (minus local deletions). */
@@ -657,10 +687,7 @@ export class Rapid3LevelTools {
     this.#assigningStopIds = true;
     try {
       editor.perform(...actions);
-      editor.commitAppend({
-        annotation: editor.getUndoAnnotation?.() ?? 'Set stop_id',
-        selectedIDs: this.#context.selectedIDs?.() ?? []
-      });
+      editor.commitAppend(commitProps(undoLabel(editor) ?? 'Set stop_id', this.#context.selectedIDs?.() ?? []));
     } finally {
       this.#assigningStopIds = false;
     }
@@ -961,7 +988,7 @@ export class Rapid3LevelTools {
 
     const editor = this.#context.systems.editor;
     editor.perform(...this.#refitActions(plan));
-    editor.commit({ annotation: `Refit level ${plan.levelId}'s outline to its stops`, selectedIDs: [areaId] });
+    editor.commit(commitProps(`Refit level ${plan.levelId}'s outline to its stops`, [areaId]));
     this.refresh();
     return true;
   }
@@ -1044,10 +1071,7 @@ export class Rapid3LevelTools {
     this.#autoRefitting = true;
     try {
       editor.perform(...actions);
-      editor.commitAppend({
-        annotation: editor.getUndoAnnotation?.() ?? 'Refit level outlines',
-        selectedIDs: this.#context.selectedIDs?.() ?? []
-      });
+      editor.commitAppend(commitProps(undoLabel(editor) ?? 'Refit level outlines', this.#context.selectedIDs?.() ?? []));
     } finally {
       this.#autoRefitting = false;
     }
@@ -1081,10 +1105,10 @@ export class Rapid3LevelTools {
 
     const editor = this.#context.systems.editor;
     editor.perform(...actions);
-    editor.commit({
-      annotation: toOutline.length === 1 ? `Outlined level ${toOutline[0]}` : `Outlined ${toOutline.length} levels`,
-      selectedIDs: wayIds
-    });
+    editor.commit(commitProps(
+      toOutline.length === 1 ? `Outlined level ${toOutline[0]}` : `Outlined ${toOutline.length} levels`,
+      wayIds
+    ));
     this.refresh();
     if (wayIds.length === 1) {
       this.#selectEntities(wayIds);
@@ -1103,10 +1127,10 @@ export class Rapid3LevelTools {
 
     const editor = this.#context.systems.editor;
     editor.perform(...actions);
-    editor.commit({
-      annotation: outlined.length === 1 ? `Outlined level ${outlined[0]}` : `Outlined ${outlined.length} levels`,
-      selectedIDs: this.#context.selectedIDs?.() ?? []
-    });
+    editor.commit(commitProps(
+      outlined.length === 1 ? `Outlined level ${outlined[0]}` : `Outlined ${outlined.length} levels`,
+      this.#context.selectedIDs?.() ?? []
+    ));
     this.refresh();
     return outlined.length;
   }
@@ -1225,7 +1249,7 @@ export class Rapid3LevelTools {
 
     const editor = this.#context.systems.editor;
     editor.perform(Rapid.actionChangeTags(areaId, { ...area.tags, level_id: levelId }));
-    editor.commit({ annotation: `Set level_id ${levelId}`, selectedIDs: [areaId] });
+    editor.commit(commitProps(`Set level_id ${levelId}`, [areaId]));
     return levelId;
   }
 
@@ -1270,7 +1294,7 @@ export class Rapid3LevelTools {
 
     const editor = this.#context.systems.editor;
     editor.perform(...actions);
-    editor.commit({ annotation, selectedIDs: [] });
+    editor.commit(commitProps(annotation, []));
     this.refresh(); // show the new order now, not after the batched refresh
   }
 
@@ -1338,10 +1362,10 @@ export class Rapid3LevelTools {
 
     const editor = this.#context.systems.editor;
     editor.perform(...actions);
-    editor.commit({
-      annotation: actions.length === 1 ? `Set level ${levelId}` : `Set level ${levelId} on ${actions.length} stops`,
-      selectedIDs: stopIds
-    });
+    editor.commit(commitProps(
+      actions.length === 1 ? `Set level ${levelId}` : `Set level ${levelId} on ${actions.length} stops`,
+      stopIds
+    ));
   }
 
   /** Whether a stop is drawn only as the far end of a connection in the current view. */

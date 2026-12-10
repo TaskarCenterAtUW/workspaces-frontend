@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   authSessionState,
   cancelSessionReauthentication,
-  SessionRecoveryCancelledError,
+  SessionRecoveryCancelledError
 } from '~/services/auth-session';
 import { TdeiAuthStore, TdeiClient, TdeiUserClient } from '~/services/tdei';
 import { createGtfsArchive } from '~/util/gtfs';
@@ -53,7 +53,7 @@ describe('TdeiClient session recovery', () => {
           access_token: accessToken('user-2'),
           refresh_token: 'new-refresh-token',
           expires_in: 3_600,
-          refresh_expires_in: 7_200,
+          refresh_expires_in: 7_200
         });
       })
     );
@@ -66,7 +66,7 @@ describe('TdeiClient session recovery', () => {
     const responses = await Promise.all([
       client.sendProtectedRequest(send),
       client.sendProtectedRequest(send),
-      client.sendProtectedRequest(send),
+      client.sendProtectedRequest(send)
     ]);
 
     expect(refreshCalls).toBe(1);
@@ -114,7 +114,7 @@ describe('TdeiClient session recovery', () => {
           access_token: accessToken('user-2'),
           refresh_token: 'new-refresh-token',
           expires_in: 3_600,
-          refresh_expires_in: 7_200,
+          refresh_expires_in: 7_200
         });
       })
     );
@@ -288,6 +288,52 @@ describe('TdeiUserClient', () => {
     await client.getMyProjectGroups();
 
     expect(authorization).toBe(`Bearer ${auth.accessToken}`);
+    tdeiClient.logout();
+  });
+
+  // @test unit: TdeiUserClient.getMyProjectGroups GETs project-group-roles/<auth subject> with page_size, page_no, sort_by (and searchText when given) and resolves with the user's project groups as { tdei_project_group_id, name (the API's project_group_name), roles ([] when absent) }, or [] when the response can't be read
+  it('resolves with the user\'s project groups', async () => {
+    const tdeiClient = new TdeiClient(TDEI_API_URL, authenticatedStore());
+    const client = new TdeiUserClient(TDEI_USER_API_URL, tdeiClient);
+    const urls: string[] = [];
+
+    server.use(
+      http.get(`${TDEI_USER_API_URL}project-group-roles/:subject`, ({ request }) => {
+        urls.push(request.url);
+        return HttpResponse.json([
+          { tdei_project_group_id: 'pg-1', project_group_name: 'Puget Sound', roles: ['poc'] },
+          { tdei_project_group_id: 'pg-2', project_group_name: 'Eastside' }
+        ], { headers: { 'X-Total-Count': '2' } });
+      })
+    );
+
+    await expect(client.getMyProjectGroups(1, '', 10000)).resolves.toEqual([
+      { tdei_project_group_id: 'pg-1', name: 'Puget Sound', roles: ['poc'] },
+      { tdei_project_group_id: 'pg-2', name: 'Eastside', roles: [] }
+    ]);
+    await client.getMyProjectGroups(2, 'puget & co', 5, 'created_at');
+
+    expect(urls).toEqual([
+      `${TDEI_USER_API_URL}project-group-roles/user-1?page_size=10000&page_no=1&sort_by=name`,
+      `${TDEI_USER_API_URL}project-group-roles/user-1?page_size=5&page_no=2&sort_by=created_at&searchText=puget%20%26%20co`
+    ]);
+    tdeiClient.logout();
+  });
+
+  it('resolves with no project groups when the response can\'t be read', async () => {
+    const tdeiClient = new TdeiClient(TDEI_API_URL, authenticatedStore());
+    const client = new TdeiUserClient(TDEI_USER_API_URL, tdeiClient);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+    server.use(
+      http.get(`${TDEI_USER_API_URL}project-group-roles/:subject`, () =>
+        new HttpResponse('not json', { headers: { 'Content-Type': 'application/json' } })
+      )
+    );
+
+    await expect(client.getMyProjectGroups()).resolves.toEqual([]);
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
     tdeiClient.logout();
   });
 });

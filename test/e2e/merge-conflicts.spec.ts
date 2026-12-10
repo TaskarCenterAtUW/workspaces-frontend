@@ -1,5 +1,6 @@
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
+import { findColours } from './map-pixels';
 import { mergeWorkspaceA, mergeWorkspaceB, projectGroups } from '../mocks/fixtures';
 
 import type { Page } from '@playwright/test';
@@ -27,12 +28,12 @@ const BBOX = { min_lon: -122.4, min_lat: 47.6, max_lon: -122.3, max_lat: 47.7 };
 
 // Version 2 marks an element edited since the import, which is version 1. The
 // three-way merge treats a version-1 element as untouched on that side.
-function editedNode(id: number, lat: number, tags: Record<string, string> = {}) {
+function editedNode(id: number, lat: number, tags: Record<string, string> = {}, lon = -122.35) {
   return {
     id,
     type: 'node',
     lat,
-    lon: -122.35,
+    lon,
     version: 2,
     changeset: 1,
     timestamp: '2026-01-01T00:00:00Z',
@@ -132,6 +133,54 @@ async function startMergeWithConflict(page: Page) {
   await driveMerge(page);
 }
 
+// The ancestor of a merge with a second conflict: node 2 as well, a crossing.
+const TWO_NODE_ANCESTOR_OSC = `<osmChange version="0.6"><create>
+  <node id="1" lat="47.60" lon="-122.35" version="1" changeset="1"
+        timestamp="2026-01-01T00:00:00Z" user="tester" uid="7">
+    <tag k="highway" v="footway"/>
+  </node>
+  <node id="2" lat="47.60" lon="-122.31" version="1" changeset="1"
+        timestamp="2026-01-01T00:00:00Z" user="tester" uid="7">
+    <tag k="highway" v="crossing"/>
+  </node>
+</create></osmChange>`;
+
+// Layered over stubConflictingMerge: both sides also moved node 2, but east and
+// west of each other rather than north and south as node 1, and disagree on
+// its crossing tag. Two conflicts, then, the second with a tag difference.
+async function stubSecondConflict(page: Page) {
+  await page.route('**/osm/**/map.json**', (route) => {
+    const inB = route.request().headers()['x-workspace'] === '2';
+    const elements = inB
+      ? [
+          editedNode(1, 47.70, { highway: 'footway' }),
+          editedNode(2, 47.62, { highway: 'crossing', crossing: 'unmarked' }, -122.30)
+        ]
+      : [
+          editedNode(1, 47.65, { highway: 'footway', surface: 'asphalt' }),
+          editedNode(2, 47.62, { highway: 'crossing', crossing: 'marked' }, -122.32)
+        ];
+
+    return route.fulfill({ json: { elements } });
+  });
+  await page.route('**/osm/**/changeset/1/download**', route =>
+    route.fulfill({ body: TWO_NODE_ANCESTOR_OSC, contentType: 'application/xml' })
+  );
+}
+
+// The conflict map draws side A in red and side B in blue.
+const SIDES = { a: '#dc3545', b: '#0d6efd' };
+
+// A Bing imagery tile at zoom 10 or more, as the map requests only once it has
+// been fitted to a conflict: the quadkey has a digit per zoom level.
+const FITTED_TILE = /tiles\/a[0-3]{10,}\.jpeg/;
+
+/** The view in an editor URL's #map=zoom/lat/lon hash. */
+function editorView(url: string) {
+  const [zoom, lat, lon] = new URL(url).hash.slice('#map='.length).split('/').map(Number);
+  return { zoom: zoom!, lat: lat!, lon: lon! };
+}
+
 test.describe('workspace merge conflicts page', () => {
   test.beforeEach(async ({ page }) => {
     await seedAuthenticatedSession(page);
@@ -212,11 +261,127 @@ test.describe('workspace merge conflicts page', () => {
 
   // @test e2e: clicking a conflict in the sidebar shows its two versions on the map and its tag
   //            differences in the table below (playwright snapshot this)
-  // BLOCKED: asserting the two versions needs the maplibre canvas, which requires WebGL in the
-  // headless browser, and the fixture yields a single conflict so there is no second item to
-  // click. Give the merge two conflicting elements and either run with a GPU-enabled context or
-  // assert only the tag table, before implementing.
-  test.fixme('clicking a conflict shows both versions and its tag differences', async () => {});
+  // Only the canvas shows the versions, so the test finds A's red dot and B's
+  // blue one in it, and tells the conflicts apart by how the two dots lie.
+  test('clicking a conflict shows both versions and its tag differences', async ({ page }) => {
+    // The map then jumps from one conflict to the next instead of flying.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await stubConflictingMerge(page);
+    await stubSecondConflict(page);
+    await driveMerge(page);
+
+    const map = page.locator('.conflict-map');
+    // The legend's swatches are red and blue too.
+    const mask = [map.locator('.conflict-map-legend')];
+    await expect(page.getByText(/2 of 2 conflicts require resolution/)).toBeVisible();
+
+    // Node 1, selected first, moved north in B: A's dot is below B's.
+    await expect.poll(async () => {
+      const { a, b } = await findColours(map, SIDES, { mask });
+      return a.count > 50 && b.count > 50 && a.y - b.y > 0.1 && Math.abs(a.x - b.x) < 0.05;
+    }, { timeout: 15_000 }).toBe(true);
+
+    await page.locator('.conflicts-sidebar .conflict-item', { hasText: 'node 2' }).click();
+
+    // Node 2 moved east in B: A's dot is left of B's.
+    await expect.poll(async () => {
+      const { a, b } = await findColours(map, SIDES, { mask });
+      return a.count > 50 && b.count > 50 && b.x - a.x > 0.1 && Math.abs(a.y - b.y) < 0.05;
+    }, { timeout: 15_000 }).toBe(true);
+
+    const tagTable = page.locator('.conflict-detail .table-responsive');
+    // The crossing tag each side set differently is a row of its own.
+    await expect(tagTable.getByRole('row', { name: /crossing marked unmarked/ })).toBeVisible();
+    await expect(tagTable).toMatchAriaSnapshot();
+  });
+
+  // @test e2e: after a merge with a conflict, "Inspect in Editor" then "Open Editor" opens
+  //            workspace A's editor with a #map= hash centered between the conflict's A and B
+  //            positions, and committing the merge opens the merged workspace's editor at that
+  //            same view (components/merge/ConflictMap.vue)
+  test('the editor opens where the map shows the conflict', async ({ page }) => {
+    let fitted = page.waitForRequest(FITTED_TILE);
+    await startMergeWithConflict(page);
+    await fitted;
+
+    await page.getByRole('button', { name: 'Inspect in Editor' }).click();
+    await page.getByRole('dialog', { name: 'Leave this merge?' })
+      .getByRole('button', { name: 'Open Editor' }).click();
+
+    await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=/);
+    const inspected = editorView(page.url());
+    // Node 1 is at 47.65 in A and 47.70 in B, both at -122.35.
+    expect(inspected.lat).toBeCloseTo(47.675, 2);
+    expect(inspected.lon).toBeCloseTo(-122.35, 2);
+    expect(inspected.zoom).toBeGreaterThan(10);
+    expect(inspected.zoom).toBeLessThanOrEqual(18);
+
+    // The same merge again, committed this time.
+    fitted = page.waitForRequest(FITTED_TILE);
+    await driveMerge(page);
+    await fitted;
+    await stubCommit(page);
+    await page.getByRole('button', { name: 'Keep A' }).click();
+    await page.getByRole('button', { name: 'Commit Merge' }).click();
+
+    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw&editor=rapid3#map=/);
+    const committed = editorView(page.url());
+    expect(committed.lat).toBeCloseTo(inspected.lat, 4);
+    expect(committed.lon).toBeCloseTo(inspected.lon, 4);
+    expect(committed.zoom).toBeCloseTo(inspected.zoom, 1);
+  });
+
+  // @test e2e: for an OSW workspace, "Inspect in Editor" is a dropdown: the button and "Rapid 3 (default)" open
+  //            workspace A in Rapid 3, and "Rapid 2 (legacy)" opens it in Rapid 2, each once "Open Editor"
+  //            confirms leaving the merge
+  test('"Inspect in Editor" offers Rapid 3 (default), then Rapid 2 (legacy)', async ({ page }) => {
+    const inspectIn = async (version: string) => {
+      await page.locator('.conflict-detail').getByRole('button', { name: 'Toggle dropdown' }).click();
+      await expect(page.getByRole('menuitem')).toHaveText(['Rapid 3 (default)', 'Rapid 2 (legacy)']);
+      await page.getByRole('menuitem', { name: version }).click();
+      await page.getByRole('dialog', { name: 'Leave this merge?' })
+        .getByRole('button', { name: 'Open Editor' }).click();
+    };
+
+    await startMergeWithConflict(page);
+    await inspectIn('Rapid 3 (default)');
+    await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw&editor=rapid3#map=/);
+
+    await driveMerge(page);
+    await inspectIn('Rapid 2 (legacy)');
+    await expect(page).toHaveURL(/\/workspace\/1\/edit\?datatype=osw#map=/);
+  });
+
+  // @test e2e: in a browser without WebGL2, the map's place says "The map could not be loaded." and
+  //            the rest of the conflicts page keeps working: the conflict can be resolved and the
+  //            merge committed (components/merge/ConflictMap.vue)
+  test('without WebGL2 the map says it could not be loaded, and the merge can still be resolved and committed', async ({ page }) => {
+    await page.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: Parameters<typeof getContext>) {
+        return args[0] === 'webgl2' ? null : getContext.apply(this, args);
+      } as typeof getContext;
+    });
+    const pageErrors: string[] = [];
+    page.on('pageerror', error => pageErrors.push(error.message));
+
+    await startMergeWithConflict(page);
+
+    const mapPane = page.locator('.conflict-map-container');
+    await expect(mapPane.getByText('The map could not be loaded.')).toBeVisible();
+    // The legend names the map's colours, so it goes with the map.
+    await expect(mapPane.locator('.conflict-map-legend')).toHaveCount(0);
+    await expect(page.locator('.conflicts-sidebar').getByText('node 1')).toBeVisible();
+
+    await stubCommit(page);
+    await page.getByRole('button', { name: 'Keep A' }).click();
+    await expect(page.getByText('All conflicts resolved.')).toBeVisible();
+    expect(pageErrors).toEqual([]);
+
+    await page.getByRole('button', { name: 'Commit Merge' }).click();
+
+    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw&editor=rapid3/);
+  });
 
   // @test e2e: "Commit Merge" stays disabled until every conflict is resolved (assert() the
   //            disabled state)
@@ -284,9 +449,9 @@ test.describe('workspace merge conflicts page', () => {
     await expect(page.getByRole('button', { name: 'Commit Merge' })).toBeDisabled();
   });
 
-  // @test e2e: committing creates the merged workspace and navigates to its editor, without the
-  //            page saying no merge is in progress on the way out (assert() the URL and that
-  //            the notice never appears)
+  // @test e2e: committing creates the merged workspace and navigates to its editor, in Rapid 3
+  //            (the default), without the page saying no merge is in progress on the way out
+  //            (assert() the URL and that the notice never appears)
   test('committing creates the merged workspace and opens its editor', async ({ page }) => {
     await startMergeWithConflict(page);
 
@@ -309,9 +474,9 @@ test.describe('workspace merge conflicts page', () => {
     await page.getByRole('button', { name: 'Keep A' }).click();
     await page.getByRole('button', { name: 'Commit Merge' }).click();
 
-    // `datatype` decides which editor loads, and without it the Pathways
-    // editor loads, so the path alone would not show the right editor opened.
-    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw/);
+    // `datatype` and `editor` decide which editor loads (Rapid 3 is the
+    // default), so the path alone would not show the right editor opened.
+    await expect(page).toHaveURL(/\/workspace\/99\/edit\?datatype=osw&editor=rapid3/);
 
     // The URL changes before the out-in transition removes this page, and the
     // notice could appear during that transition, so read the record only

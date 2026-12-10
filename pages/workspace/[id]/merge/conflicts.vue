@@ -12,8 +12,10 @@ table below (playwright snapshot this)
 // @test e2e: a delete-versus-edit conflict offers "Delete Element" instead of a plain A/B choice, and choosing it
 removes the element from the merge (assert() the button set)
 // @test e2e: "Commit Merge" stays disabled until every conflict is resolved (assert() the disabled state)
-// @test e2e: committing creates the merged workspace and navigates to its editor, without the page saying no merge
-is in progress on the way out (assert() the URL and that the notice never appears)
+// @test e2e: committing creates the merged workspace and navigates to its editor, in Rapid 3 (the default), without
+the page saying no merge is in progress on the way out (assert() the URL and that the notice never appears)
+// @test e2e: for an OSW workspace, "Inspect in Editor" is a dropdown: the button and "Rapid 3 (default)" open
+workspace A in Rapid 3, and "Rapid 2 (legacy)" opens it in Rapid 2, each once "Open Editor" confirms leaving the merge
 // @test e2e: a failing commit shows an error toast and re-enables the button rather than failing silently (assert()
 the toast text)
 // @test e2e: a non-owner sees the commit controls disabled with an explanation (assert() the disabled state)
@@ -50,6 +52,7 @@ the toast text)
         :lookup="mergeResult?.elements"
         :ancestor="mergeResult?.ancestor"
         :committing="committing"
+        :workspace-type="workspace.type"
         @keep-side="keepSide(selectedIndex, $event)"
         @drop-element="dropElement(selectedIndex)"
         @choose-side="chooseSide(selectedIndex, $event)"
@@ -69,9 +72,14 @@ the toast text)
     >
       The merge finished and created workspace {{ mergedWorkspaceId }}, but opening its
       editor failed.
-      <b-link :to="editorRoute(mergedWorkspaceId, workspace.type)">
+      <rapid-editor-dropdown
+        :workspace-type="workspace.type"
+        :route="editor => editorRoute(mergedWorkspaceId!, workspace.type, undefined, editor)"
+        variant="link"
+        inline
+      >
         Open the merged workspace
-      </b-link>
+      </rapid-editor-dropdown>
       or <b-link to="/dashboard">return to the dashboard</b-link>.
     </b-alert>
   </section>
@@ -103,6 +111,7 @@ import { editorRoute, mapHash } from '~/util/osm';
 
 import type ConflictDetail from '~/components/merge/ConflictDetail.vue';
 import type { MergeConflict } from '~/services/merge';
+import type { RapidEditor } from '~/util/osm';
 
 import 'vue3-toastify/dist/index.css';
 
@@ -161,7 +170,7 @@ const resolvedFlags = computed(() => conflicts.map((_, i) => isResolved(i)));
  * The merge only exists in memory, so leaving for workspace A's editor is a
  * one-way trip: confirm before throwing away the resolutions made so far.
  */
-async function openEditor() {
+async function openEditor(editor: RapidEditor) {
   const merge = mergeResult.value;
 
   if (!merge) {
@@ -187,7 +196,7 @@ async function openEditor() {
 
   const view = conflictDetailRef.value?.getLatLonZoom();
 
-  await leaveMerge(editorRoute(merge.workspaceIdA, merge.type, view && mapHash(view)));
+  await leaveMerge(editorRoute(merge.workspaceIdA, merge.type, view && mapHash(view), editor));
 }
 
 async function cancelMerge() {

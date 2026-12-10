@@ -12,7 +12,7 @@ disabled (assert() this)
 // @test e2e: the form warns that the merged workspace will not be linked to a TDEI dataset, and for a GTFS Pathways
 workspace that it then cannot be exported to TDEI (assert() the warning text for each type)
 // @test e2e: merging two workspaces with no conflicts commits the merge and navigates to the new workspace's editor,
-centred on the merged data (assert() the URL)
+in Rapid 3 (the default), centred on the merged data (assert() the URL)
 // @test e2e: merging two workspaces with conflicts navigates to the conflicts page instead of committing (assert()
 the URL)
 // @test e2e: a failing merge shows an error toast and re-enables the Merge button rather than failing silently
@@ -47,9 +47,14 @@ the URL)
         >
           The merge finished and created workspace {{ mergedWorkspaceId }}, but opening its
           editor failed.
-          <b-link :to="editorRoute(mergedWorkspaceId, workspace.type)">
+          <rapid-editor-dropdown
+            :workspace-type="workspace.type"
+            :route="editor => editorRoute(mergedWorkspaceId!, workspace.type, undefined, editor)"
+            variant="link"
+            inline
+          >
             Open the merged workspace
-          </b-link>
+          </rapid-editor-dropdown>
           or <b-link to="/dashboard">return to the dashboard</b-link>.
         </b-alert>
 
@@ -209,7 +214,7 @@ const isLead = computed(() => workspace.role === 'lead');
 
 const merger = workspaceMergerFactory.getThreeWayMerger(workspace);
 
-const [workspaces, { items: myProjectGroups }] = await Promise.all([
+const [workspaces, myProjectGroups] = await Promise.all([
   merger.getMergeTargets(),
   tdeiUserClient.getMyProjectGroups(1, '', 10000)
 ]);
