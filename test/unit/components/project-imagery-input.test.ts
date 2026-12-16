@@ -78,6 +78,42 @@ describe('project imagery workspace options', () => {
     expect(JSON.parse(emitted[0]![0] as string)).toEqual(sources[1]);
   });
 
+  it('selects an equivalent definition regardless of property order', async () => {
+    const reordered = {
+      url: sources[0]!.url,
+      type: sources[0]!.type,
+      name: sources[0]!.name,
+      id: sources[0]!.id,
+      icon: sources[0]!.icon,
+      extent: {
+        polygon: sources[0]!.extent.polygon,
+        max_zoom: sources[0]!.extent.max_zoom
+      },
+      description: sources[0]!.description,
+      attribution: {
+        url: sources[0]!.attribution.url,
+        text: sources[0]!.attribution.text,
+        required: sources[0]!.attribution.required
+      }
+    };
+    const wrapper = mountInput(JSON.stringify([reordered]));
+    await flushPromises();
+
+    expect((wrapper.findAll('input[type="radio"]')[0]!.element as HTMLInputElement).checked).toBe(true);
+  });
+
+  it('clears the selection when any nested field differs', async () => {
+    const changed = {
+      ...sources[0]!,
+      attribution: { ...sources[0]!.attribution, required: false }
+    };
+    const wrapper = mountInput(JSON.stringify(changed));
+    await flushPromises();
+
+    expect(wrapper.findAll('input[type="radio"]')
+      .every(radio => !(radio.element as HTMLInputElement).checked)).toBe(true);
+  });
+
   it('keeps manual entry available when workspace imagery cannot be loaded', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     getImagerySettings.mockRejectedValue(new Error('Unavailable'));

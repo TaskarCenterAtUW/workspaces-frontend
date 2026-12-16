@@ -140,11 +140,7 @@ const selectedSourceIndex = computed(() => {
   const current = parseSelectedSource(props.modelValue);
   if (!current) return -1;
 
-  return sources.value.findIndex(source =>
-    source.id === current.id
-    && source.name === current.name
-    && source.url === current.url
-  );
+  return sources.value.findIndex(source => jsonValuesEqual(source, current));
 });
 
 onMounted(loadWorkspaceImagery);
@@ -178,6 +174,30 @@ function parseSelectedSource(value: string): Partial<ImagerySource> | null {
   catch {
     return null;
   }
+}
+
+function jsonValuesEqual(left: unknown, right: unknown): boolean {
+  if (Object.is(left, right)) return true;
+
+  if (Array.isArray(left) || Array.isArray(right)) {
+    return Array.isArray(left)
+      && Array.isArray(right)
+      && left.length === right.length
+      && left.every((value, index) => jsonValuesEqual(value, right[index]));
+  }
+
+  if (left === null || right === null || typeof left !== 'object' || typeof right !== 'object') {
+    return false;
+  }
+
+  const leftRecord = left as Record<string, unknown>;
+  const rightRecord = right as Record<string, unknown>;
+  const leftKeys = Object.keys(leftRecord);
+  const rightKeys = Object.keys(rightRecord);
+
+  return leftKeys.length === rightKeys.length
+    && leftKeys.every(key => Object.hasOwn(rightRecord, key)
+      && jsonValuesEqual(leftRecord[key], rightRecord[key]));
 }
 
 function selectSource(source: ImagerySource) {
