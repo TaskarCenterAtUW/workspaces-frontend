@@ -126,7 +126,7 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   placeholder: 'Paste a custom imagery object or array. The first array entry will be used.',
-  rows: 8,
+  rows: 8
 });
 const emit = defineEmits<{
   'update:modelValue': [value: string];
