@@ -60,34 +60,19 @@
       </p>
     </label>
 
-    <label class="project-wizard-field">
+    <div class="project-wizard-field">
       <span class="project-wizard-label">{{ imageryUrlField?.label }}</span>
-      <textarea
-        :value="details.imageryUrl"
-        class="form-control project-wizard-textarea project-wizard-textarea-code"
-        :class="{ 'is-invalid': imageryError }"
+      <project-imagery-input
+        id="project-wizard-custom-imagery"
+        :model-value="details.imageryUrl"
+        :workspace-id="workspaceId"
+        :error="imageryError"
+        :validating="imageryValidating"
         :rows="imageryUrlField?.rows ?? 8"
         :placeholder="imageryUrlField?.placeholder ?? ''"
-        :aria-describedby="imageryError ? 'project-wizard-imagery-error' : undefined"
-        :aria-invalid="Boolean(imageryError)"
-        @input="emit('update:field', 'imageryUrl', ($event.target as HTMLTextAreaElement).value)"
+        @update:model-value="emit('update:field', 'imageryUrl', $event)"
       />
-      <p
-        v-if="imageryError"
-        id="project-wizard-imagery-error"
-        class="project-wizard-field-error"
-        role="alert"
-      >
-        {{ imageryError }}
-      </p>
-      <p
-        v-else-if="imageryValidating"
-        class="project-wizard-field-help"
-        aria-live="polite"
-      >
-        Validating custom imagery...
-      </p>
-    </label>
+    </div>
   </section>
 </template>
 
@@ -111,6 +96,7 @@ interface Props {
   nameAvailabilityMessage: string;
   nameAvailabilityStatus: ProjectWizardNameAvailabilityStatus;
   step: ProjectWizardDetailsStepDefinition;
+  workspaceId: number;
 }
 
 const props = defineProps<Props>();
