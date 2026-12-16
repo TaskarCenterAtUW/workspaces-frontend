@@ -56,10 +56,16 @@ describe('parseProjectWizardCustomImagery', () => {
     expect(parseProjectWizardCustomImagery('  \n\t ')).toBeNull();
   });
 
-  it('returns the parsed object for a JSON object', () => {
+  it('returns a JSON object unchanged', () => {
     expect(parseProjectWizardCustomImagery(JSON.stringify(imagery))).toEqual(imagery);
     expect(parseProjectWizardCustomImagery(`\n  ${JSON.stringify(imagery, null, 2)}  \n`)).toEqual(imagery);
     expect(parseProjectWizardCustomImagery('{}')).toEqual({});
+  });
+
+  it('uses only the first object in an array', () => {
+    expect(parseProjectWizardCustomImagery(JSON.stringify([imagery]))).toEqual(imagery);
+    expect(parseProjectWizardCustomImagery(JSON.stringify([imagery, { ...imagery, id: 'second' }])))
+      .toEqual(imagery);
   });
 
   it('throws "Custom imagery is not valid JSON." for malformed JSON', () => {
@@ -68,10 +74,18 @@ describe('parseProjectWizardCustomImagery', () => {
     }
   });
 
-  it('throws "Custom imagery must be a single JSON object." for JSON that isn\'t a single object', () => {
-    for (const value of ['[]', JSON.stringify([imagery]), 'null', '42', '"text"', 'true']) {
+  it('requires at least one JSON object', () => {
+    for (const value of [
+      '[]',
+      '[null]',
+      '[42]',
+      'null',
+      '42',
+      '"text"',
+      'true'
+    ]) {
       expect(() => parseProjectWizardCustomImagery(value))
-        .toThrow(new Error('Custom imagery must be a single JSON object.'));
+        .toThrow(new Error('Custom imagery must contain at least one JSON object.'));
     }
   });
 });
@@ -105,6 +119,14 @@ describe('buildProjectWizardCreatePayload', () => {
       aoi: areaFeature().geometry,
       role_assignments: []
     });
+  });
+
+  it('sends only the first entry from a custom imagery array', () => {
+    const payload = buildProjectWizardCreatePayload(draftWith((draft) => {
+      draft.details.imageryUrl = JSON.stringify([imagery, { ...imagery, id: 'second' }]);
+    }));
+
+    expect(payload.custom_imagery).toEqual(imagery);
   });
 
   it('sends the AOI\'s geometry rather than the Feature', () => {

@@ -206,7 +206,7 @@
                   class="form-control project-edit-textarea project-edit-json-textarea"
                   :class="{ 'is-invalid': imageryError }"
                   rows="26"
-                  placeholder="Paste one custom imagery JSON object."
+                  placeholder="Paste a custom imagery object or array. The first array entry will be used."
                   :aria-describedby="imageryError ? 'project-edit-custom-imagery-error' : undefined"
                   :aria-invalid="Boolean(imageryError)"
                 />

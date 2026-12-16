@@ -6,8 +6,7 @@ import { server } from '../../mocks/server';
 
 const SCHEMA_URL = 'http://api.test/imagery-schema.json';
 
-// The imagery list schema: an array of imagery sources. Custom imagery is a
-// single source, so it only validates once it is wrapped in a one-item list.
+// The shared ASR/project imagery schema is an array of imagery sources.
 const imagerySchema = {
   $schema: 'http://json-schema.org/draft-07/schema#',
   type: 'array',
@@ -69,21 +68,37 @@ describe('validateProjectCustomImagery malformed input', () => {
     }
   });
 
-  it('rejects JSON that isn\'t a single object', async () => {
+  it('rejects JSON without a selectable object', async () => {
     serveSchema();
 
-    for (const customImagery of ['[]', JSON.stringify([imagery]), 'null', '42', '"text"', 'true']) {
+    for (const customImagery of [
+      '[]',
+      '[null]',
+      '[42]',
+      'null',
+      '42',
+      '"text"',
+      'true'
+    ]) {
       await expect(validateProjectCustomImagery(customImagery, SCHEMA_URL, ref<object>()))
-        .resolves.toEqual({ data: null, error: 'Custom imagery must be a single JSON object.' });
+        .resolves.toEqual({ data: null, error: 'Custom imagery must contain at least one JSON object.' });
     }
   });
 });
 
 describe('validateProjectCustomImagery schema validation', () => {
-  it('returns the object when it matches the imagery schema as a one-item list', async () => {
+  it('returns an object after validating it as a one-item list', async () => {
     serveSchema();
 
     await expect(validateProjectCustomImagery(JSON.stringify(imagery), SCHEMA_URL, ref<object>()))
+      .resolves.toEqual({ data: imagery, error: null });
+  });
+
+  it('validates and returns only the first entry from a multi-source list', async () => {
+    serveSchema();
+    const second = { ...imagery, id: 'second-source', name: 'Second Source' };
+
+    await expect(validateProjectCustomImagery(JSON.stringify([imagery, second]), SCHEMA_URL, ref<object>()))
       .resolves.toEqual({ data: imagery, error: null });
   });
 
