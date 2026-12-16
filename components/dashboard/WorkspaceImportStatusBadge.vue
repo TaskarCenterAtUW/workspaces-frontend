@@ -64,7 +64,7 @@ interface StatusDetails {
   icon: string;
   label: string;
   title: string;
-  variant: 'neutral' | 'failed' | 'in-progress' | 'completed' | 'unknown';
+  variant: 'neutral' | 'queued' | 'failed' | 'in-progress' | 'completed' | 'unknown';
 }
 
 const props = defineProps<Props>();
@@ -79,22 +79,28 @@ const statusDetailsByStatus: Record<WorkspaceImportStatus, StatusDetails> = {
     title: 'This blank workspace is ready for new edits.',
     variant: 'neutral'
   },
+  'queued': {
+    icon: 'schedule',
+    label: 'Queued',
+    title: 'Your import is queued and will start shortly. Keep checking for updates.',
+    variant: 'queued'
+  },
   'failed': {
     icon: 'error_outline',
-    label: 'Setup failed. Select to view details',
-    title: 'We could not finish setting up this workspace. Select to view details.',
+    label: 'Failed',
+    title: 'We could not finish importing data into this workspace.',
     variant: 'failed'
   },
   'in-progress': {
     icon: 'hourglass_empty',
-    label: 'Setting up…',
-    title: 'Your workspace is being populated with data from dataset. Keep checking for updates.',
+    label: 'Importing',
+    title: 'Data is being imported into your workspace. Keep checking for updates.',
     variant: 'in-progress'
   },
   'completed': {
     icon: 'check_circle_outline',
     label: 'Ready',
-    title: 'Your dataset is loaded and the workspace is ready to use.',
+    title: 'Your data is loaded and the workspace is ready to use.',
     variant: 'completed'
   },
   'empty': {
@@ -105,12 +111,21 @@ const statusDetailsByStatus: Record<WorkspaceImportStatus, StatusDetails> = {
   }
 };
 
-const statusDetails = computed(() => (
-  props.status === null
-    ? statusDetailsByStatus.NA
-    : statusDetailsByStatus[props.status] ?? statusDetailsByStatus.failed
-));
 const clickable = computed(() => props.interactive && props.status === 'failed');
+const statusDetails = computed<StatusDetails>(() => {
+  const details = props.status === null
+    ? statusDetailsByStatus.NA
+    : statusDetailsByStatus[props.status] ?? statusDetailsByStatus.failed;
+
+  // When a failed badge can be clicked for details, say so in the label.
+  return clickable.value
+    ? {
+        ...details,
+        label: 'Failed. Select to view details',
+        title: `${details.title} Select to view details.`
+      }
+    : details;
+});
 
 // Tooltip state
 const badgeEl = useTemplateRef<HTMLElement>('badgeEl');
@@ -175,6 +190,12 @@ button.workspace-import-status-badge:focus-visible {
   color: $status-completed-text;
   background-color: $status-completed-surface;
   border-color: $status-completed-border;
+}
+
+.workspace-import-status-badge-queued {
+  color: $status-draft-text;
+  background-color: $status-draft-surface;
+  border-color: $status-draft-border;
 }
 
 .workspace-import-status-badge-in-progress {

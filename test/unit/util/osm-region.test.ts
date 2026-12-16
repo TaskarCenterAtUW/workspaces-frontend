@@ -1,0 +1,112 @@
+import { describe, expect, it } from 'vitest';
+import {
+  boundaryAreaSquareKilometers,
+  boundaryBounds,
+  boundaryCorners,
+  placeBoundary,
+  rectangleBoundary,
+  withCorners
+} from '~/util/osm-region';
+
+import type { Polygon, Position } from 'geojson';
+import type { NominatimPlace } from '~/services/nominatim';
+
+// Twice the signed area: positive for counter-clockwise rings.
+function signedArea(ring: Position[]) {
+  let total = 0;
+
+  for (let i = 0; i < ring.length - 1; i++) {
+    total += ring[i]![0]! * ring[i + 1]![1]! - ring[i + 1]![0]! * ring[i]![1]!;
+  }
+
+  return total;
+}
+
+function place(overrides: Partial<NominatimPlace> = {}): NominatimPlace {
+  return {
+    placeId: 1,
+    displayName: 'Somewhere',
+    category: 'boundary',
+    type: 'administrative',
+    bounds: [[-122.4, 47.5], [-122.2, 47.7]],
+    geometry: null,
+    ...overrides
+  };
+}
+
+describe('rectangleBoundary', () => {
+  it('builds a closed counter-clockwise ring from either pair of opposite corners', () => {
+    const a = rectangleBoundary([-122.2, 47.7], [-122.4, 47.5])!;
+    const b = rectangleBoundary([-122.4, 47.5], [-122.2, 47.7])!;
+    const ring = a.geometry.coordinates[0]!;
+
+    expect(a).toEqual(b);
+    expect(ring).toHaveLength(5);
+    expect(ring[0]).toEqual(ring[4]);
+    expect(signedArea(ring)).toBeGreaterThan(0);
+  });
+
+  it('returns null when the corners share a longitude or latitude', () => {
+    expect(rectangleBoundary([1, 1], [1, 2])).toBeNull();
+    expect(rectangleBoundary([1, 1], [2, 1])).toBeNull();
+  });
+});
+
+describe('placeBoundary', () => {
+  it('uses a Polygon outline as the boundary', () => {
+    const geometry: Polygon = { type: 'Polygon', coordinates: [[[0, 0], [1, 0], [1, 1], [0, 0]]] };
+
+    expect(placeBoundary(place({ geometry }))).toEqual({
+      boundary: { type: 'Feature', geometry, properties: {} },
+      warning: null
+    });
+  });
+
+  it('keeps only the largest part of a MultiPolygon, without holes, and says so', () => {
+    const small = [[[5, 5], [5.1, 5], [5.1, 5.1], [5, 5]]];
+    const large = [[[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]], [[0.2, 0.2], [0.3, 0.2], [0.3, 0.3], [0.2, 0.2]]];
+    const result = placeBoundary(place({ geometry: { type: 'MultiPolygon', coordinates: [small, large] } }))!;
+
+    expect(result.boundary.geometry).toEqual({ type: 'Polygon', coordinates: [large[0]] });
+    expect(result.warning).toBe('Only the largest polygon was used; 1 other polygon and 1 hole were ignored.');
+  });
+
+  it('falls back to the bounding box when there is no outline', () => {
+    expect(placeBoundary(place())).toEqual({
+      boundary: rectangleBoundary([-122.4, 47.5], [-122.2, 47.7]),
+      warning: null
+    });
+  });
+
+  it('returns null for a point-sized bounding box', () => {
+    expect(placeBoundary(place({ bounds: [[1, 1], [1, 1]] }))).toBeNull();
+  });
+});
+
+describe('corners', () => {
+  const square = rectangleBoundary([0, 0], [1, 1])!;
+
+  it('boundaryCorners leaves out the closing point', () => {
+    expect(boundaryCorners(square)).toEqual([[0, 0], [1, 0], [1, 1], [0, 1]]);
+    expect(boundaryCorners(null)).toEqual([]);
+  });
+
+  it('withCorners closes the ring again, and needs three corners', () => {
+    expect(withCorners(boundaryCorners(square))).toEqual(square);
+    expect(withCorners([[0, 0], [1, 1]])).toBeNull();
+  });
+});
+
+describe('boundary measurements', () => {
+  // About 1 km on each side near the equator.
+  const square = rectangleBoundary([0, 0], [0.009, 0.009])!;
+
+  it('boundaryBounds gives the box around the polygon', () => {
+    expect(boundaryBounds(square)).toEqual([[0, 0], [0.009, 0.009]]);
+    expect(boundaryBounds(null)).toBeNull();
+  });
+
+  it('boundaryAreaSquareKilometers is about 1 for a 1 km square', () => {
+    expect(boundaryAreaSquareKilometers(square)).toBeCloseTo(1, 1);
+  });
+});

@@ -25,63 +25,13 @@
           <p class="create-workspace-card-desc">Create an empty workspace with no data. Add your data when ready.</p>
         </div>
         <div class="card-body">
-          <label class="d-block mb-3 input-label">
-            Workspace Title
-            <input
-              v-model.trim="workspaceTitle"
-              placeholder="Enter a title for your workspace"
-              class="form-control"
-            >
-          </label>
-          <div
-            v-if="checkingTitleAvailability"
-            class="text-secondary mb-3"
-            role="status"
-          >
-            Checking workspace title availability...
-          </div>
-          <div
-            v-else-if="titleAvailable === false"
-            class="alert alert-warning mb-3"
-            role="alert"
-          >
-            A workspace with this title already exists in the selected project group.
-          </div>
-          <div
-            v-else-if="titleAvailabilityError"
-            class="alert alert-secondary mb-3"
-            role="alert"
-          >
-            Unable to check workspace title availability. You can still create this workspace.
-          </div>
-
-          <div class="mb-3">
-            <label
-              class="d-block input-label"
-              for="create_blank_project_group"
-            >
-              Project Group
-            </label>
-            <project-group-picker
-              id="create_blank_project_group"
-              v-model="projectGroupId"
-              :options="eligibleProjectGroups"
-              required
-            />
-          </div>
-
-          <div class="input-label">Dataset Type</div>
-          <dataset-type-radio
-            v-model="datasetType"
-            class="mb-3"
+          <workspace-details-fields
+            v-model:title="workspaceTitle"
+            v-model:project-group-id="projectGroupId"
+            v-model:dataset-type="datasetType"
+            v-model:valid="detailsValid"
+            id-prefix="create_blank"
           />
-          <div
-            v-if="createCheckError"
-            class="alert alert-danger py-2"
-            role="alert"
-          >
-            {{ createCheckError }}
-          </div>
 
           <div class="info-what-next-card">
             <img
@@ -145,34 +95,13 @@ const creating = reactive(new LoadingContext());
 const workspaceTitle = ref('');
 const projectGroupId = ref<string | null>(null);
 const datasetType = ref<string | null>('osw');
-const {
-  available: titleAvailable,
-  checking: checkingTitleAvailability,
-  error: titleAvailabilityError
-} = useWorkspaceTitleAvailability(workspaceTitle, projectGroupId);
+const detailsValid = ref(false);
 
-const eligibleProjectGroups = computed(() =>
-  getEligibleProjectGroupsForType(datasetType.value ?? undefined)
-);
+// Chosen before the form renders: the picker shows a group set any later only
+// after the page next re-renders.
+projectGroupId.value = getEligibleProjectGroupsForType(datasetType.value ?? undefined)[0]?.tdei_project_group_id ?? null;
 
-watch(
-  eligibleProjectGroups,
-  (groups) => {
-    if (groups.length > 0 && (!projectGroupId.value || !groups.some(g => g.tdei_project_group_id === projectGroupId.value))) {
-      projectGroupId.value = groups[0]!.tdei_project_group_id;
-    }
-  },
-  { immediate: true }
-);
-
-const { reason: createCheckError } = useWorkspaceCreateCheck(datasetType, projectGroupId);
-
-const complete = computed(() =>
-  workspaceTitle.value.trim().length > 0
-  && projectGroupId.value != null
-  && datasetType.value !== null
-  && createCheckError.value === null
-);
+const complete = computed(() => detailsValid.value);
 
 async function handleCancel() {
   await navigateTo('/dashboard');

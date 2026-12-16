@@ -26,11 +26,13 @@
           <span class="workspace-card-updated">Updated {{ updatedTime }}</span>
         </span>
 
-        <dashboard-workspace-import-status-badge
-          v-if="isImporting"
+        <!-- Wrapped: the badge renders a fragment (it teleports its tooltip), so a class on it is dropped. -->
+        <span
+          v-if="listedImportStatus"
           class="workspace-card-import-status"
-          status="in-progress"
-        />
+        >
+          <dashboard-workspace-import-status-badge :status="listedImportStatus" />
+        </span>
       </span>
 
       <span class="workspace-card-meta">
@@ -82,7 +84,7 @@ import unpinnedIcon from '~/assets/img/thumbtacks-outline.svg';
 import workspaceIcon from '~/assets/img/project.svg';
 import { formatElapsed } from '~/util/time';
 
-import type { Workspace } from '~/types/workspaces';
+import type { Workspace, WorkspaceImportStatus } from '~/types/workspaces';
 
 interface Props {
   pinned?: boolean;
@@ -102,10 +104,24 @@ const emit = defineEmits<{
 const updatedTime = computed(() => formatElapsed(
   props.workspace.updatedAt ?? props.workspace.createdAt
 ));
-const isImporting = computed(() => props.workspace.importStatus === 'in-progress');
+// Each workspace in the list shows where its import stands: Queued,
+// Importing, Ready or Failed. Blank workspaces and unknown statuses get no badge.
+const LISTED_IMPORT_STATUSES: WorkspaceImportStatus[] = ['queued', 'in-progress', 'completed', 'failed'];
+// Read out by screen readers after the name, so the status isn't only visual.
+const IMPORT_STATUS_ARIA_SUFFIXES: Partial<Record<WorkspaceImportStatus, string>> = {
+  'queued': ', import queued',
+  'in-progress': ', importing',
+  'failed': ', import failed'
+};
+
+const listedImportStatus = computed(() => {
+  const status = props.workspace.importStatus;
+
+  return status && LISTED_IMPORT_STATUSES.includes(status) ? status : null;
+});
 const workspaceAriaLabel = computed(() =>
   `Select workspace ${props.workspace.title}, ID ${props.workspace.id}${
-    isImporting.value ? ', setup in progress' : ''
+    (listedImportStatus.value && IMPORT_STATUS_ARIA_SUFFIXES[listedImportStatus.value]) ?? ''
   }`
 );
 const pinAriaLabel = computed(() =>

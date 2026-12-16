@@ -450,7 +450,7 @@ test.describe('dashboard', () => {
     await page.goto('/dashboard');
     const failedBadge = page.getByRole('button', { name: 'View import failure details' });
     await expect(failedBadge).toContainText(
-      'Setup failed. Select to view details',
+      'Failed. Select to view details',
       { timeout: 30_000 }
     );
     await failedBadge.click();
@@ -462,6 +462,47 @@ test.describe('dashboard', () => {
     await expect(dialog).toContainText('Create Changeset');
     await expect(dialog).not.toContainText('must-not-be-rendered');
   });
+  // @test e2e: the workspace list shows each import's status (Queued, Importing, Ready, Failed), and while
+  //            any import is queued or in progress the statuses are re-read every 15 seconds, so they move
+  //            on without a refresh
+  test('lists import statuses and moves a queued import on without a refresh', async ({ page }) => {
+    const base = { ...aWorkspace, tdeiProjectGroupId: PROJECT_GROUP_ID };
+    const statuses = { 501: 'queued', 502: 'in-progress', 503: 'completed', 504: 'failed' } as Record<number, string>;
+    const listed = () => Object.entries(statuses).map(([id, importStatus]) => ({
+      ...base,
+      id: Number(id),
+      title: `Import ${id}`,
+      importStatus
+    }));
+
+    await page.clock.install();
+    await seedAuthenticatedSession(page);
+    await seedProjectGroupSelection(page, { id: PROJECT_GROUP_ID, name: 'Puget Sound' });
+    await page.route('**/workspaces/mine', route => route.fulfill({ json: listed() }));
+    await page.route('**/project-group-roles/**', route => route.fulfill({ json: projectGroups }));
+    await page.route('**/workspaces/*/bbox', route => route.fulfill({ status: 204 }));
+    await page.route('**/workspaces/*/jobs', EMPTY);
+
+    await page.goto('/dashboard');
+    const card = (id: number) => page.locator('.workspace-card', { hasText: `Import ${id}` });
+
+    await expect(card(501)).toContainText('Queued', { timeout: 30_000 });
+    await expect(card(501)).toHaveAccessibleName(/, import queued$/);
+    await expect(card(502)).toContainText('Importing');
+    await expect(card(503)).toContainText('Ready');
+    await expect(card(504)).toContainText('Failed');
+
+    statuses[501] = 'in-progress';
+    await page.clock.runFor(15_000);
+    await expect(card(501)).toContainText('Importing');
+
+    statuses[501] = 'completed';
+    statuses[502] = 'completed';
+    await page.clock.runFor(15_000);
+    await expect(card(501)).toContainText('Ready');
+    await expect(card(502)).toContainText('Ready');
+  });
+
   test('navigates to Create Workspace while a large dashboard is loading', async ({ page }) => {
     await seedAuthenticatedSession(page);
 

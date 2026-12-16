@@ -1,0 +1,24 @@
+- complementary "Create from OSM Region":
+  - button " Back to workspaces"
+  - heading "Create from OSM Region" [level=1]
+  - paragraph: Choose an area on the map. We'll create an OpenSidewalks workspace and import the OpenStreetMap data inside it.
+  - region "1 Choose an area":
+    - heading "1 Choose an area" [level=2]
+    - tablist "How to choose the area":
+      - tab "Draw" [selected]
+      - tab "Search"
+      - tab "Upload"
+    - tabpanel "Draw":
+      - paragraph: Press Draw polygon, then click on the map to place its corners.
+      - button "Draw polygon"
+    - paragraph: No area selected yet.
+  - region "2 Workspace details":
+    - heading "2 Workspace details" [level=2]
+    - text: Workspace Title
+    - textbox "Workspace Title":
+      - /placeholder: Enter a title for your workspace
+    - text: Project Group
+    - combobox "Project Group": Puget Sound
+    - text: What happens next? The import runs in the background. Your workspace shows as Queued, then Importing, and is Ready once its data is in.
+  - button "Cancel"
+  - button "Create Workspace" [disabled]
