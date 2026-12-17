@@ -2212,6 +2212,31 @@ test.describe('task editor page', () => {
     await expect.poll(() => page.evaluate(() => (window as any).__schemaMerges ?? [])).toEqual(['tdei-pathways-schema']);
   });
 
+  test('collapsing the task details panel expands and resizes Rapid\'s viewport', async ({ page }) => {
+    await stubProjectApi(page);
+    await stubRapids(page);
+    await page.goto(`${PROJECT_PATH}/tasks/1/editor${RAPID3_QUERY}`);
+    await expect(editorSurface(page)).toBeVisible();
+
+    const canvas = page.locator('.task-editor-canvas');
+    const widthBefore = await canvas.evaluate(element => element.getBoundingClientRect().width);
+    await page.evaluate(() => {
+      (window as any).__editorWidthsOnResize = [];
+      window.addEventListener('resize', () => {
+        (window as any).__editorWidthsOnResize.push(
+          document.querySelector('.task-editor-canvas')?.getBoundingClientRect().width
+        );
+      });
+    });
+
+    await page.getByRole('button', { name: 'Hide task details panel' }).click();
+
+    await expect.poll(() => canvas.evaluate(element => element.getBoundingClientRect().width))
+      .toBeGreaterThan(widthBefore);
+    await expect.poll(() => page.evaluate(() => (window as any).__editorWidthsOnResize.at(-1)))
+      .toBeGreaterThan(widthBefore);
+  });
+
   for (const { datatype, query } of [{ datatype: 'flex', query: '?datatype=flex' }, { datatype: 'pathways', query: '?datatype=pathways' }]) {
     test(`with datatype=${datatype} and no editor=rapid3, opens the task in the Pathways editor with its hashtag and the project's imagery`, async ({ page }) => {
       await stubProjectApi(page, { project: projectResponse({ custom_imagery: COUNTY_IMAGERY }) });
