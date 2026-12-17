@@ -3,6 +3,9 @@ import withNuxt from './.nuxt/eslint.config.mjs'
 
 export default withNuxt(
   {
+    ignores: ['.github/modernize/.runtime/**']
+  },
+  {
     rules: {
       'vue/singleline-html-element-content-newline': 'off',
       '@stylistic/semi': 'off',

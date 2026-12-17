@@ -1085,8 +1085,9 @@ $dashboard-create-button-radius: 0.375rem;
   max-width: $dashboard-details-max-width;
   padding: $dashboard-details-padding;
   display: grid;
-  grid-template-rows: minmax(10rem, 60%) auto;
+  grid-template-rows: minmax(10rem, 1fr) auto;
   gap: $dashboard-details-gap;
+  overflow-y: auto;
 }
 
 .dashboard-map-frame {
