@@ -159,6 +159,29 @@ deployed), at `wsrapid.blob.core.windows.net/ideditor/{dev,stage,prod}/`, isn't
 checked there; its members are faked in
 [test/e2e/fake-editors.ts](test/e2e/fake-editors.ts).
 
+## Create from OSM region
+
+[pages/workspace/create/osm.vue](pages/workspace/create/osm.vue) creates an OSW
+workspace from an area chosen on a map: drawn (one tool, Draw polygon), a Nominatim
+place (outline, else bounding box), or an uploaded GeoJSON (validated by the
+project wizard's AOI parser). The boundary is always one `Polygon` (no holes,
+no `MultiPolygon`: multi-part places and uploads keep their largest part), and
+whatever its source, its corners can be dragged, added (drag a side's
+midpoint) and removed (double-click) on the map. It posts `workspaces/from-osm`, an endpoint the
+backend hasn't shipped yet; its contract is in
+[docs/osm-region-import-api.md](docs/osm-region-import-api.md). Nominatim is
+searched on submit only (its usage policy), at `VITE_NOMINATIM_URL`
+(`http://api.test/nominatim/` in e2e). Title and project group are
+[WorkspaceDetailsFields](components/WorkspaceDetailsFields.vue), shared with the
+Blank form; a page using it sets the initial project group before it renders,
+since a value the picker emits during setup never re-renders the page.
+
+Import statuses: `queued` (Queued), `in-progress` (Importing), `completed`
+(Ready), `failed` (Failed). `isImportPending()` in
+[util/workspace-jobs.ts](util/workspace-jobs.ts) covers the first two; use it
+rather than comparing to `'in-progress'`. The dashboard re-reads statuses every
+15 s while any import is pending.
+
 ## Background imagery
 
 When a workspace opens in Rapid, [util/rapid-background.ts](util/rapid-background.ts)
