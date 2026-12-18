@@ -6,6 +6,7 @@
 // @test e2e: uploading a GeoJSON boundary validates it: a valid polygon sets the boundary, an invalid file shows why
 // @test e2e: whatever the area came from, its corners can be dragged, added and removed on the map; the summary then says it was edited and shows the new area
 // @test e2e: submitting POSTs workspaces/from-osm with the title, optional description, project group and selected Polygon geometry, then lands on the dashboard with the new workspace selected and its status Queued
+// @test e2e: a polygon over 1 MB (as sent) can't be submitted: a message gives its size and the limit and says how to make it smaller, and Create Workspace stays disabled until it fits
 // @test e2e: if the API errors, an error message is shown and the form stays filled in
 
 <template>
@@ -181,6 +182,15 @@
           >
             {{ boundaryWarning }}
           </div>
+          <!-- The backend takes polygons up to 1 MB. Big outlines (a whole state, say) can go over. -->
+          <div
+            v-if="polygonSize !== null && polygonSize > MAX_POLYGON_BYTES"
+            class="alert alert-danger py-2 mt-2 mb-0"
+            role="alert"
+          >
+            This area's outline is {{ formatBytes(polygonSize) }}, over the {{ MAX_POLYGON_LABEL }} limit.
+            Make it simpler: remove corners on the map (double-click them), choose a smaller place, or draw your own polygon.
+          </div>
           <!-- The Draw tab already says this, so only show it on Search and Upload. -->
           <p
             v-if="boundary && activeTab !== 'draw'"
@@ -285,7 +295,14 @@ import infoIcon from '~/assets/img/info-icon.svg';
 import { workspacesClient } from '~/services/index';
 import { LoadingContext } from '~/services/loading';
 import { formatArea } from '~/util/area';
-import { boundaryAreaSquareKilometers, placeBoundary } from '~/util/osm-region';
+import {
+  boundaryAreaSquareKilometers,
+  formatBytes,
+  MAX_POLYGON_BYTES,
+  MAX_POLYGON_LABEL,
+  placeBoundary,
+  polygonBytes
+} from '~/util/osm-region';
 
 import type { NominatimPlace } from '~/services/nominatim';
 import type { OsmRegionBoundary, OsmRegionBoundarySource } from '~/types/workspaces';
@@ -350,7 +367,12 @@ const detailsValid = ref(false);
 projectGroupId.value = getEligibleProjectGroupsForType('osw')[0]?.tdei_project_group_id ?? null;
 
 // The Create button needs an area and a filled-in form, and stays off while saving.
-const complete = computed(() => detailsValid.value && boundary.value !== null && !creating.active);
+// The polygon's size as it would be sent; the backend's limit is 1 MB.
+const polygonSize = computed(() => boundary.value ? polygonBytes(boundary.value) : null);
+const complete = computed(() => detailsValid.value
+  && polygonSize.value !== null
+  && polygonSize.value <= MAX_POLYGON_BYTES
+  && !creating.active);
 const boundaryLabel = computed(() =>
   boundaryName.value ?? (boundarySource.value ? SOURCE_LABELS[boundarySource.value] : 'Selected area')
 );

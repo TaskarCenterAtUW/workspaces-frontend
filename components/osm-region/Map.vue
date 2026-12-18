@@ -1,6 +1,7 @@
 <!--
   Test outline → generated in test/e2e/create-osm.spec.ts
-  @test e2e: there is one drawing tool, the polygon: each click adds a corner and a double-click (or a click on the first corner) with three or more corners finishes; Escape discards an unfinished drawing
+  @test e2e: there is one drawing tool, the polygon, and it works like the project wizard's (tasking) map: each click adds a corner and a double-click with three or more corners finishes; Escape discards an unfinished drawing
+  @test e2e: the area, the drawing and the corner handles use the project wizard's look (POLYGON_EDITOR_PAINT), and the cursor is a "grab" hand when not drawing
   @test e2e: whatever the boundary came from (drawn, searched, uploaded), each corner has a handle; dragging it moves that corner, dragging the handle halfway along a side adds a corner there, and double-clicking a corner removes it while at least three remain
   @test e2e: a boundary from outside the map (a search result, an upload) is framed; one drawn or edited on the map doesn't move the camera
 -->
@@ -38,6 +39,7 @@ import { boundaryBounds, boundaryCorners, withCorners } from '~/util/osm-region'
 import {
   insertPolygonVertex,
   movePolygonVertex,
+  POLYGON_EDITOR_PAINT,
   polygonMidpoints,
   removePolygonVertex
 } from '~/services/polygon-editor';
@@ -75,15 +77,6 @@ const HANDLE_SOURCE = 'osm-region-handles';
 const CORNER_LAYER = 'osm-region-corner';
 const MIDPOINT_LAYER = 'osm-region-midpoint';
 
-// A click this close (in pixels) to the first corner closes a polygon.
-const CLOSE_POLYGON_PX = 10;
-// A polygon needs at least three corners to have any area.
-const MIN_CORNERS = 3;
-
-// TDEI brand purples (theme.scss $brand-accent and the purple used on the create cards).
-const BRAND_LINE = '#4b2e83';
-const BRAND_FILL = '#7958d2';
-
 const mapRef = useTemplateRef<HTMLDivElement>('mapRef');
 const mapReady = ref(false);
 // How many corner handles are actually on screen. The map draws new data a
@@ -108,7 +101,7 @@ let draggedCorner: number | null = null;
 
 const hint = computed(() => {
   if (props.drawing) {
-    return 'Click to add corners. Double-click, or click the first corner, to finish. Press Esc to cancel.';
+    return 'Click to add corners. Double-click the last one to finish. Press Esc to cancel.';
   }
 
   return props.boundary
@@ -220,46 +213,49 @@ function addLayers() {
   regionMap.addSource(DRAFT_SOURCE, { type: 'geojson', data: emptyCollection() });
   regionMap.addSource(HANDLE_SOURCE, { type: 'geojson', data: emptyCollection() });
 
+  // Same look as the project wizard's map (see POLYGON_EDITOR_PAINT).
   // The chosen area
   regionMap.addLayer({
     id: 'osm-region-boundary-fill',
     type: 'fill',
     source: BOUNDARY_SOURCE,
-    paint: { 'fill-color': BRAND_FILL, 'fill-opacity': 0.16 }
+    paint: POLYGON_EDITOR_PAINT.areaFill
   });
   regionMap.addLayer({
     id: 'osm-region-boundary-line',
     type: 'line',
     source: BOUNDARY_SOURCE,
-    paint: { 'line-color': BRAND_LINE, 'line-width': 3 }
+    paint: POLYGON_EDITOR_PAINT.areaLine
   });
 
-  // The shape while it's being drawn (dashed)
+  // The polygon while it's being drawn, and the guide line out to the mouse
   regionMap.addLayer({
     id: 'osm-region-draft-fill',
     type: 'fill',
     source: DRAFT_SOURCE,
     filter: ['==', ['geometry-type'], 'Polygon'],
-    paint: { 'fill-color': BRAND_FILL, 'fill-opacity': 0.12 }
+    paint: POLYGON_EDITOR_PAINT.draftFill
   });
   regionMap.addLayer({
     id: 'osm-region-draft-line',
     type: 'line',
     source: DRAFT_SOURCE,
-    filter: ['!=', ['geometry-type'], 'Point'],
-    paint: { 'line-color': BRAND_LINE, 'line-width': 2, 'line-dasharray': [2, 1.5] }
+    filter: ['==', ['geometry-type'], 'Polygon'],
+    paint: POLYGON_EDITOR_PAINT.draftLine
+  });
+  regionMap.addLayer({
+    id: 'osm-region-guide-line',
+    type: 'line',
+    source: DRAFT_SOURCE,
+    filter: ['==', ['geometry-type'], 'LineString'],
+    paint: POLYGON_EDITOR_PAINT.guideLine
   });
   regionMap.addLayer({
     id: 'osm-region-draft-vertex',
     type: 'circle',
     source: DRAFT_SOURCE,
     filter: ['==', ['geometry-type'], 'Point'],
-    paint: {
-      'circle-radius': 5,
-      'circle-color': '#ffffff',
-      'circle-stroke-color': BRAND_LINE,
-      'circle-stroke-width': 2
-    }
+    paint: POLYGON_EDITOR_PAINT.draftCorner
   });
 
   // Small faded dots halfway along each side: drag one to add a corner.
@@ -268,27 +264,16 @@ function addLayers() {
     type: 'circle',
     source: HANDLE_SOURCE,
     filter: ['==', ['get', 'kind'], 'midpoint'],
-    paint: {
-      'circle-radius': 4,
-      'circle-color': BRAND_LINE,
-      'circle-opacity': 0.45,
-      'circle-stroke-color': '#ffffff',
-      'circle-stroke-width': 1.5
-    }
+    paint: POLYGON_EDITOR_PAINT.midpoint
   });
 
-  // White dots on every corner: drag to move, double-click to remove.
+  // A dot on every corner: drag to move, double-click to remove.
   regionMap.addLayer({
     id: CORNER_LAYER,
     type: 'circle',
     source: HANDLE_SOURCE,
     filter: ['==', ['get', 'kind'], 'corner'],
-    paint: {
-      'circle-radius': 6,
-      'circle-color': '#ffffff',
-      'circle-stroke-color': BRAND_LINE,
-      'circle-stroke-width': 2.5
-    }
+    paint: POLYGON_EDITOR_PAINT.corner
   });
 }
 
@@ -343,26 +328,25 @@ function handleCollection(): FeatureCollection {
   return { type: 'FeatureCollection', features };
 }
 
-// The shape while it's being drawn: its corners, plus an outline that
-// follows the mouse so the user can see what they'll get.
+// The shape while it's being drawn, as the project wizard shows it: the
+// corners, a guide line through them out to the mouse, and once there are
+// three points, the shaded polygon the user would get.
 function draftCollection(): FeatureCollection {
   if (!props.drawing || draftCorners.length === 0) {
     return emptyCollection();
   }
 
   const features: Feature[] = draftCorners.map(corner => pointFeature(corner, {}));
+  const guide = pointer ? [...draftCorners, pointer] : [...draftCorners];
+
+  if (guide.length >= 2) {
+    features.push({ type: 'Feature', geometry: { type: 'LineString', coordinates: guide }, properties: {} });
+  }
+
   const preview = previewShape();
 
   if (preview) {
     features.push(preview);
-  }
-  else if (pointer) {
-    // Only one corner so far: just a line out to the mouse.
-    features.push({
-      type: 'Feature',
-      geometry: { type: 'LineString', coordinates: [...draftCorners, pointer] },
-      properties: {}
-    });
   }
 
   return { type: 'FeatureCollection', features };
@@ -385,12 +369,6 @@ function handleClick(event: MapMouseEvent) {
   }
 
   const point = lngLatOf(event);
-
-  // Clicking back on the first corner closes the shape.
-  if (draftCorners.length >= MIN_CORNERS && isNearFirstCorner(event)) {
-    finishPolygon();
-    return;
-  }
 
   // A double-click sends two clicks on the same spot; only keep one of them.
   const last = draftCorners[draftCorners.length - 1];
@@ -430,16 +408,6 @@ function handleKeydown(event: KeyboardEvent) {
     discardDraft();
     emit('update:drawing', false);
   }
-}
-
-function isNearFirstCorner(event: MapMouseEvent): boolean {
-  if (!regionMap || !draftCorners[0]) {
-    return false;
-  }
-
-  const firstPoint = regionMap.project(draftCorners[0]);
-
-  return Math.hypot(firstPoint.x - event.point.x, firstPoint.y - event.point.y) <= CLOSE_POLYGON_PX;
 }
 
 function finishPolygon() {
@@ -554,13 +522,13 @@ function showGrabCursor() {
   }
 }
 
-// Crosshair while drawing, the normal cursor otherwise.
+// Crosshair while drawing, otherwise a "grab" hand, as on the project wizard's map.
 function resetCursor() {
   if (!regionMap || draggedCorner !== null) {
     return;
   }
 
-  regionMap.getCanvas().style.cursor = props.drawing ? 'crosshair' : '';
+  regionMap.getCanvas().style.cursor = props.drawing ? 'crosshair' : 'grab';
 
   // Double-click finishes a polygon, so it can't also zoom while drawing.
   if (props.drawing) {

@@ -1,5 +1,6 @@
 import { test, expect, seedAuthenticatedSession, seedProjectGroupSelection } from './fixtures';
 import { recordContract } from './contract';
+import { findColours } from './map-pixels';
 import { myWorkspaces, projectGroups, PROJECT_GROUP_ID } from '../mocks/fixtures';
 
 import type { Page, Route } from '@playwright/test';
@@ -155,6 +156,31 @@ test.describe('create workspace from OSM region', () => {
     await expect(page.getByText('Dataset Type')).toHaveCount(0);
 
     await expect(page.locator('.create-osm-panel')).toMatchAriaSnapshot();
+  });
+
+  // @test e2e: the area, the drawing and the corner handles use the project wizard's look (POLYGON_EDITOR_PAINT), and the cursor is a "grab" hand when not drawing
+  test('draws and edits the area with the project wizard\'s look', async ({ page }) => {
+    await stubFlow(page);
+    await openPage(page);
+    const at = await mapBox(page);
+    const map = page.getByRole('application', { name: /Map for choosing the import area/ });
+    const canvas = page.locator('.region-map-canvas canvas');
+
+    await expect(canvas).toHaveCSS('cursor', 'grab');
+    await page.getByRole('button', { name: 'Draw polygon' }).click();
+    await expect(canvas).toHaveCSS('cursor', 'crosshair');
+    await page.keyboard.press('Escape');
+
+    await drawSquare(page, at);
+    await cornersShown(page, 4);
+    await expect(canvas).toHaveCSS('cursor', 'grab');
+
+    // The wizard's amber outline and corners are drawn; the old purple isn't.
+    const COLOURS = { outline: '#cf9830', corner: '#f4c765', purple: '#4b2e83' };
+    await expect.poll(async () => (await findColours(map, COLOURS)).outline.count).toBeGreaterThan(100);
+    const pixels = await findColours(map, COLOURS);
+    expect(pixels.corner.count).toBeGreaterThan(20);
+    expect(pixels.purple.count).toBe(0);
   });
 
   // @test e2e: Create Workspace stays disabled until there is both a boundary and a valid title and project group
@@ -423,6 +449,55 @@ test.describe('create workspace from OSM region', () => {
     await expect(selectedArea(page)).toContainText('area.geojson');
     // So does an uploaded one.
     await cornersShown(page, 4);
+  });
+
+  // @test e2e: a polygon over 1 MB (as sent) can't be submitted: a message gives its size and the limit and says how to make it smaller, and Create Workspace stays disabled until it fits
+  test('refuses a polygon over 1 MB, from a search or an upload', async ({ page }) => {
+    // A detailed outline: a ring of 32,000 corners with full-precision
+    // coordinates comes to about 1.2 MB of JSON.
+    const ring = Array.from({ length: 32_000 }, (_, i) => {
+      const angle = (i / 32_000) * 2 * Math.PI;
+      return [-122.3 + 0.05 * Math.cos(angle) + 1e-12, 47.6 + 0.05 * Math.sin(angle) + 1e-12];
+    });
+    ring.push(ring[0]!);
+    const bigCounty = {
+      place_id: 5009,
+      display_name: 'Big County, Washington, United States',
+      category: 'boundary',
+      type: 'administrative',
+      boundingbox: ['47.55', '47.65', '-122.35', '-122.25'],
+      geojson: { type: 'Polygon', coordinates: [ring] }
+    };
+    const stubs = await stubFlow(page);
+    await page.route('**/nominatim/search**', route => route.fulfill({ json: [bigCounty] }));
+    await openPage(page);
+    await fillDetails(page);
+
+    await page.getByRole('tab', { name: /Search/ }).click();
+    await page.getByRole('searchbox', { name: 'Search for a place' }).fill('Big County');
+    await page.getByRole('searchbox', { name: 'Search for a place' }).press('Enter');
+    await page.getByRole('list', { name: 'Search results' }).getByRole('button', { name: /Big County/ }).click();
+
+    await expect(selectedArea(page)).toContainText('Big County');
+    await expect(page.getByRole('alert')).toContainText(/outline is 1\.\d MB, over the 1 MB limit/);
+    await expect(createButton(page)).toBeDisabled();
+
+    // Clearing it (or choosing a smaller area) lets the form go again.
+    await selectedArea(page).getByRole('button', { name: 'Clear' }).click();
+    await expect(page.getByText(/over the 1 MB limit/)).toHaveCount(0);
+    await page.getByRole('tab', { name: /Draw/ }).click();
+    await drawSquare(page, await mapBox(page));
+    await expect(createButton(page)).toBeEnabled();
+    expect(stubs.createdBodies).toEqual([]);
+
+    // An upload over 1 MB is refused before it is read.
+    await page.getByRole('tab', { name: /Upload/ }).click();
+    await page.getByLabel('Upload a GeoJSON boundary file').setInputFiles({
+      name: 'big.geojson',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(bigCounty.geojson))
+    });
+    await expect(page.getByRole('alert')).toContainText('big.geojson is larger than 1 MB.');
   });
 
   // @test e2e: if the API errors, an error message is shown and the form stays filled in

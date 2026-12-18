@@ -1,6 +1,7 @@
 // Test outline → generated in test/unit/util/osm-region.test.ts
 // @test unit: rectangleBoundary builds a closed, counter-clockwise five-point ring from any two opposite corners, and null when they share a longitude or latitude
 // @test unit: plainAreaWarning rewrites the parser's note in plain words: how many separate areas the place or file had and that the largest is used, that gaps inside the outline are filled in, and that items that aren't areas were skipped; null stays null
+// @test unit: polygonBytes is the size in bytes (UTF-8) of the polygon as it is sent, and isPolygonTooLarge is true only above MAX_POLYGON_BYTES (1 MB)
 // @test unit: placeBoundary turns a searched place into a single Polygon: its outline when it is a Polygon, the largest part (no holes) of a MultiPolygon with a warning saying what was left out, else a rectangle of its bounding box; null for a zero-size bounding box (a point)
 // @test unit: boundaryBounds gives the polygon's [[west, south], [east, north]]
 // @test unit: boundaryCorners lists the ring's corners without the closing point; withCorners closes a list of corners back into a boundary, null below three
@@ -135,4 +136,24 @@ export function plainAreaWarning(warning: string | null, from: 'place' | 'file')
   // If the parser ever words things differently, still show its message
   // rather than nothing.
   return sentences.length > 0 ? sentences.join(' ') : warning;
+}
+
+// The backend takes a polygon of up to 1 MB, measured as the JSON we send.
+export const MAX_POLYGON_BYTES = 1024 * 1024;
+export const MAX_POLYGON_LABEL = '1 MB';
+
+// How big the polygon is once it is turned into JSON for the request.
+export function polygonBytes(boundary: OsmRegionBoundary): number {
+  return new TextEncoder().encode(JSON.stringify(boundary.geometry)).length;
+}
+
+export function isPolygonTooLarge(boundary: OsmRegionBoundary | null): boolean {
+  return boundary !== null && polygonBytes(boundary) > MAX_POLYGON_BYTES;
+}
+
+// e.g. "1.4 MB" or "820 KB", for messages.
+export function formatBytes(bytes: number): string {
+  return bytes >= 1024 * 1024
+    ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+    : `${Math.ceil(bytes / 1024)} KB`;
 }

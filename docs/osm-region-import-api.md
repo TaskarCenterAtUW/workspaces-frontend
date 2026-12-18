@@ -50,10 +50,13 @@ create an `osw` workspace in the project group, the same rule as
 The upload UI accepts one GeoJSON `Polygon`. It rejects `MultiPolygon` and
 files containing multiple Polygon geometries instead of silently selecting one.
 
-The frontend checks the selected area has an area and valid coordinates, but sets
-**no size limit**. The backend should reject an area too large to import (we
-suggest `422` with a `detail` the user can act on, e.g. "The area is larger
-than 500 km². Choose a smaller area."); the page shows that message.
+The frontend checks the selected area has an area and valid coordinates, and
+that `polygon` is at most **1 MB** (1,048,576 bytes of UTF-8 JSON, as sent).
+Larger outlines can't be submitted, and uploaded files over 1 MB are refused
+before they are read. The backend should still enforce its own limit, and
+reject an area too large to import (we suggest `422` with a `detail` the user
+can act on, e.g. "The area is larger than 500 km². Choose a smaller area.");
+the page shows that message.
 
 ### Response
 

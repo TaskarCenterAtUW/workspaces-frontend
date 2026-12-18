@@ -68,13 +68,14 @@
 <script setup lang="ts">
 import uploadIcon from '~/assets/img/upload.svg';
 import { parseProjectWizardAoiFileContent } from '~/services/project-wizard-aoi';
-import { plainAreaWarning } from '~/util/osm-region';
+import { MAX_POLYGON_BYTES, MAX_POLYGON_LABEL, plainAreaWarning } from '~/util/osm-region';
 
 import type { OsmRegionBoundary } from '~/types/workspaces';
 
 // Big enough for any sensible boundary; anything larger is probably a whole dataset.
-const MAX_UPLOAD_BYTES = 5 * 1024 * 1024;
-const maxUploadLabel = '5 MB';
+// Same as the polygon limit: a file bigger than that can't hold a polygon we can send.
+const MAX_UPLOAD_BYTES = MAX_POLYGON_BYTES;
+const maxUploadLabel = MAX_POLYGON_LABEL;
 
 const emit = defineEmits<{
   upload: [boundary: OsmRegionBoundary, fileName: string];

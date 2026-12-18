@@ -162,12 +162,15 @@ checked there; its members are faked in
 ## Create from OSM region
 
 [pages/workspace/create/osm.vue](pages/workspace/create/osm.vue) creates an OSW
-workspace from an area chosen on a map: drawn (one tool, Draw polygon), a Nominatim
+workspace from an area chosen on a map: drawn (one tool, Draw polygon, which looks and
+works like the project wizard's; both maps take their style from `POLYGON_EDITOR_PAINT`
+in [services/polygon-editor.ts](services/polygon-editor.ts)), a Nominatim
 place (outline, else bounding box), or an uploaded GeoJSON (validated by the
 project wizard's AOI parser). The boundary is always one `Polygon`; uploaded
 `MultiPolygon` and multi-polygon files are rejected, while multi-part search
 results keep their largest part. Whatever its source, its corners can be
-dragged, added (drag a side's midpoint) and removed (double-click) on the map.
+dragged, added (drag a side's midpoint) and removed (double-click) on the map. The polygon, as sent, may be at most 1 MB (`MAX_POLYGON_BYTES`
+in [util/osm-region.ts](util/osm-region.ts)); uploads over 1 MB are refused.
 The page posts the selected area's GeoJSON `Polygon` geometry (not a Feature)
 to `workspaces/from-osm`. Nominatim is
 searched on submit only (its usage policy), at `VITE_NOMINATIM_URL`

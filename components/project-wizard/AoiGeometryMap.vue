@@ -72,6 +72,7 @@ import {
   insertPolygonVertex,
   movePolygonVertex,
   polygonMidpoints,
+  POLYGON_EDITOR_PAINT,
   removePolygonVertex,
 } from '~/services/polygon-editor';
 import { createMaplibreMap } from '~/util/map-style';
@@ -307,10 +308,7 @@ function ensureLayers() {
     type: 'fill',
     source: AOI_SOURCE_ID,
     filter: ['==', ['geometry-type'], 'Polygon'],
-    paint: {
-      'fill-color': '#e8c77a',
-      'fill-opacity': 0.18,
-    },
+    paint: { ...POLYGON_EDITOR_PAINT.areaFill },
   };
 
   const aoiLineLayer: LineLayerSpecification = {
@@ -318,11 +316,7 @@ function ensureLayers() {
     type: 'line',
     source: AOI_SOURCE_ID,
     filter: ['==', ['geometry-type'], 'Polygon'],
-    paint: {
-      'line-color': '#cf9830',
-      'line-width': 3.5,
-      'line-dasharray': [2, 1.6],
-    },
+    paint: { ...POLYGON_EDITOR_PAINT.areaLine },
   };
 
   const draftPolygonFillLayer: FillLayerSpecification = {
@@ -330,10 +324,7 @@ function ensureLayers() {
     type: 'fill',
     source: DRAFT_SOURCE_ID,
     filter: ['==', ['geometry-type'], 'Polygon'],
-    paint: {
-      'fill-color': '#e8c77a',
-      'fill-opacity': 0.14,
-    },
+    paint: { ...POLYGON_EDITOR_PAINT.draftFill },
   };
 
   const draftPolygonLineLayer: LineLayerSpecification = {
@@ -341,11 +332,7 @@ function ensureLayers() {
     type: 'line',
     source: DRAFT_SOURCE_ID,
     filter: ['==', ['geometry-type'], 'Polygon'],
-    paint: {
-      'line-color': '#cf9830',
-      'line-width': 3.5,
-      'line-dasharray': [2, 1.6],
-    },
+    paint: { ...POLYGON_EDITOR_PAINT.draftLine },
   };
 
   const draftLineLayer: LineLayerSpecification = {
@@ -353,11 +340,7 @@ function ensureLayers() {
     type: 'line',
     source: DRAFT_SOURCE_ID,
     filter: ['==', ['geometry-type'], 'LineString'],
-    paint: {
-      'line-color': '#d9a43d',
-      'line-width': 2.5,
-      'line-dasharray': [2, 2],
-    },
+    paint: { ...POLYGON_EDITOR_PAINT.guideLine },
   };
 
   const draftPointLayer: CircleLayerSpecification = {
@@ -365,12 +348,7 @@ function ensureLayers() {
     type: 'circle',
     source: DRAFT_SOURCE_ID,
     filter: ['==', ['geometry-type'], 'Point'],
-    paint: {
-      'circle-radius': 5.5,
-      'circle-color': '#f4c765',
-      'circle-stroke-color': '#ffffff',
-      'circle-stroke-width': 2,
-    },
+    paint: { ...POLYGON_EDITOR_PAINT.draftCorner },
   };
 
   const vertexPointLayer: CircleLayerSpecification = {
@@ -378,12 +356,7 @@ function ensureLayers() {
     type: 'circle',
     source: VERTEX_SOURCE_ID,
     filter: ['==', ['get', 'kind'], 'corner'],
-    paint: {
-      'circle-radius': 6.5,
-      'circle-color': '#f4c765',
-      'circle-stroke-color': '#ffffff',
-      'circle-stroke-width': 2,
-    },
+    paint: { ...POLYGON_EDITOR_PAINT.corner },
   };
 
   const midpointLayer: CircleLayerSpecification = {
@@ -391,13 +364,7 @@ function ensureLayers() {
     type: 'circle',
     source: VERTEX_SOURCE_ID,
     filter: ['==', ['get', 'kind'], 'midpoint'],
-    paint: {
-      'circle-radius': 4,
-      'circle-color': '#cf9830',
-      'circle-opacity': 0.5,
-      'circle-stroke-color': '#ffffff',
-      'circle-stroke-width': 1.5,
-    },
+    paint: { ...POLYGON_EDITOR_PAINT.midpoint },
   };
 
   wizardMap.addLayer(aoiFillLayer);

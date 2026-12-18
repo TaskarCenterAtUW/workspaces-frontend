@@ -3,7 +3,10 @@ import {
   boundaryAreaSquareKilometers,
   boundaryBounds,
   boundaryCorners,
+  isPolygonTooLarge,
+  MAX_POLYGON_BYTES,
   placeBoundary,
+  polygonBytes,
   plainAreaWarning,
   rectangleBoundary,
   withCorners
@@ -138,5 +141,27 @@ describe('plainAreaWarning', () => {
 
   it('keeps a message it doesn\'t recognise rather than hiding it', () => {
     expect(plainAreaWarning('Something else happened.', 'place')).toBe('Something else happened.');
+  });
+});
+
+describe('polygon size', () => {
+  const square = rectangleBoundary([0, 0], [1, 1])!;
+
+  it('measures the polygon as the JSON we send', () => {
+    expect(polygonBytes(square)).toBe(JSON.stringify(square.geometry).length);
+    expect(isPolygonTooLarge(square)).toBe(false);
+    expect(isPolygonTooLarge(null)).toBe(false);
+  });
+
+  it('is too large only above 1 MB', () => {
+    expect(MAX_POLYGON_BYTES).toBe(1024 * 1024);
+    const corners: Position[] = Array.from({ length: 40_000 }, (_, i) => {
+      const angle = (i / 40_000) * 2 * Math.PI;
+      return [Math.cos(angle) + 1e-12, Math.sin(angle) + 1e-12];
+    });
+    const big = withCorners(corners as [number, number][])!;
+
+    expect(polygonBytes(big)).toBeGreaterThan(MAX_POLYGON_BYTES);
+    expect(isPolygonTooLarge(big)).toBe(true);
   });
 });
