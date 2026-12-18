@@ -7,8 +7,7 @@ import type { Page, Route } from '@playwright/test';
 // Generated from the @test outlines in pages/workspace/create/osm.vue and
 // components/osm-region/{Map,PlaceSearch,BoundaryUpload}.vue.
 //
-// The page creates the workspace with POST workspaces/from-osm (proposed API,
-// docs/osm-region-import-api.md), which queues an import job, then lands on the
+// The page creates the workspace with POST workspaces/from-osm, which queues an import job, then lands on the
 // dashboard with the new workspace selected and its status Queued.
 //
 // Place search goes to Nominatim, which E2E points at http://api.test/nominatim/
@@ -54,6 +53,13 @@ const spaceNeedle = {
   boundingbox: ['47.6200', '47.6210', '-122.3500', '-122.3490'],
   geojson: { type: 'Point', coordinates: [-122.3493, 47.6205] }
 };
+const pioneerSquare = {
+  place_id: 5003,
+  display_name: 'Pioneer Square, Seattle',
+  category: 'place',
+  type: 'neighbourhood',
+  boundingbox: ['47.598', '47.604', '-122.338', '-122.329']
+};
 
 interface Stubs {
   createdBodies: Record<string, unknown>[];
@@ -69,7 +75,7 @@ async function stubFlow(page: Page, createBehavior?: (route: Route) => unknown):
   await page.route('**/nominatim/search**', (route) => {
     const q = new URL(route.request().url()).searchParams.get('q') ?? '';
     stubs.searches.push(q);
-    return route.fulfill({ json: q === 'nowhere' ? [] : [capitolHill, spaceNeedle] });
+    return route.fulfill({ json: q === 'nowhere' ? [] : [capitolHill, pioneerSquare, spaceNeedle] });
   });
   await page.route('**/workspaces/from-osm', (route) => {
     stubs.createdBodies.push(route.request().postDataJSON());
@@ -93,6 +99,7 @@ async function openPage(page: Page) {
 
 async function fillDetails(page: Page) {
   await page.getByLabel('Workspace Title').fill('Capitol Hill Sidewalks');
+  await page.getByLabel('Description (optional)').fill('Downtown sidewalks');
   await page.locator('#create_osm_project_group').click();
   await page.getByText('Puget Sound').click();
 }
@@ -216,7 +223,7 @@ test.describe('create workspace from OSM region', () => {
     await page.mouse.dblclick(at(0.45, 0.15).x, at(0.45, 0.15).y);
     await cornersShown(page, 4);
 
-    // And add it back, so the polygon we send has five corners.
+    // And add it back. The request should contain all five edited corners.
     await drag(at(0.45, 0.3), at(0.45, 0.15));
     await cornersShown(page, 5);
 
@@ -224,12 +231,11 @@ test.describe('create workspace from OSM region', () => {
     await expect(page).toHaveURL(/\/dashboard/, { timeout: COLD_ROUTE_TIMEOUT });
 
     const body = stubs.createdBodies[0]!;
-    const ring = (body.boundary as { geometry: { type: string; coordinates: number[][][] } }).geometry.coordinates[0]!;
-    expect(body.boundarySource).toBe('polygon');
-    expect((body.boundary as { geometry: { type: string } }).geometry.type).toBe('Polygon');
-    // Five corners plus the closing point.
-    expect(ring).toHaveLength(6);
-    expect(ring[0]).toEqual(ring[5]);
+    const polygon = body.polygon as { type: string; coordinates: number[][][] };
+    expect(polygon.type).toBe('Polygon');
+    // Five corners plus the repeated first point that closes the ring.
+    expect(polygon.coordinates[0]).toHaveLength(6);
+    expect(polygon.coordinates[0]![0]).toEqual(polygon.coordinates[0]![5]);
   });
 
   test('a removed corner is really gone, and a triangle keeps its last three', async ({ page }) => {
@@ -276,10 +282,9 @@ test.describe('create workspace from OSM region', () => {
     await expect(selectedArea(page)).toContainText('Drawn polygon');
   });
 
-  // @test e2e: submitting POSTs workspaces/from-osm with the title, type osw, project group, boundary
-  //            (always a single Polygon) and how it was chosen, then lands on the dashboard with the
+  // @test e2e: submitting POSTs workspaces/from-osm with the title, description, project group and Polygon, then lands on the dashboard with the
   //            new workspace selected and its status Queued
-  test('sends the drawn polygon and lands on the dashboard with the import Queued', async ({ page }) => {
+  test('sends the drawn Polygon and lands on the dashboard with the import Queued', async ({ page }) => {
     const stubs = await stubFlow(page);
     await openPage(page);
     await fillDetails(page);
@@ -294,19 +299,23 @@ test.describe('create workspace from OSM region', () => {
     expect(stubs.createdBodies).toHaveLength(1);
 
     const body = stubs.createdBodies[0]!;
-    expect(body).toMatchObject({
+    expect(body).toEqual({
       title: 'Capitol Hill Sidewalks',
-      type: 'osw',
+      description: 'Downtown sidewalks',
       tdeiProjectGroupId: PROJECT_GROUP_ID,
-      boundarySource: 'polygon',
-      createdByName: 'Tester'
+      polygon: {
+        type: 'Polygon',
+        coordinates: [[
+          expect.any(Array),
+          expect.any(Array),
+          expect.any(Array),
+          expect.any(Array),
+          expect.any(Array)
+        ]]
+      }
     });
-    const geometry = (body.boundary as { geometry: { type: string; coordinates: number[][][] } }).geometry;
-    expect(geometry.type).toBe('Polygon');
-    // Four corners plus the closing point, and nothing else (no holes).
-    expect(geometry.coordinates).toHaveLength(1);
-    expect(geometry.coordinates[0]).toHaveLength(5);
-    expect(geometry.coordinates[0]![0]).toEqual(geometry.coordinates[0]![4]);
+    const ring = (body.polygon as { coordinates: number[][][] }).coordinates[0]!;
+    expect(ring[0]).toEqual(ring[4]);
 
     const item = page.getByRole('button', { name: `Select workspace Capitol Hill Sidewalks, ID ${NEW_WORKSPACE_ID}, import queued` });
     await expect(item).toHaveClass(/workspace-card-selected/, { timeout: COLD_ROUTE_TIMEOUT });
@@ -331,6 +340,7 @@ test.describe('create workspace from OSM region', () => {
     await input.press('Enter');
     const results = page.getByRole('list', { name: 'Search results' });
     await expect(results.getByRole('button')).toHaveCount(2);
+    await expect(results.getByRole('button', { name: /Space Needle/ })).toHaveCount(0);
     expect(stubs.searches).toEqual(['Capitol Hill']);
 
     await results.getByRole('button', { name: /Capitol Hill, Seattle/ }).click();
@@ -341,10 +351,11 @@ test.describe('create workspace from OSM region', () => {
 
     await createButton(page).click();
     await expect(page).toHaveURL(/\/dashboard/, { timeout: COLD_ROUTE_TIMEOUT });
-    expect(stubs.createdBodies[0]).toMatchObject({
-      boundarySource: 'search',
-      placeName: capitolHill.display_name,
-      boundary: { type: 'Feature', geometry: { type: 'Polygon', coordinates: capitolHill.geojson.coordinates } }
+    expect(stubs.createdBodies[0]).toEqual({
+      title: 'Capitol Hill Sidewalks',
+      description: 'Downtown sidewalks',
+      tdeiProjectGroupId: PROJECT_GROUP_ID,
+      polygon: capitolHill.geojson
     });
   });
 
@@ -354,10 +365,10 @@ test.describe('create workspace from OSM region', () => {
 
     await page.getByRole('tab', { name: /Search/ }).click();
     const input = page.getByRole('searchbox', { name: 'Search for a place' });
-    await input.fill('Space Needle');
+    await input.fill('Pioneer Square');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
-    await page.getByRole('button', { name: /Space Needle, Seattle/ }).click();
-    await expect(selectedArea(page)).toContainText('Space Needle, Seattle');
+    await page.getByRole('button', { name: /Pioneer Square, Seattle/ }).click();
+    await expect(selectedArea(page)).toContainText('Pioneer Square, Seattle');
 
     await input.fill('nowhere');
     await input.press('Enter');
@@ -394,6 +405,17 @@ test.describe('create workspace from OSM region', () => {
     await expect(page.getByRole('alert')).toContainText('Upload a valid JSON file containing polygon geometry.');
 
     await fileInput.setInputFiles({
+      name: 'islands.geojson',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({
+        type: 'MultiPolygon',
+        coordinates: [capitolHill.geojson.coordinates, capitolHill.geojson.coordinates]
+      }))
+    });
+    await expect(page.getByRole('alert')).toContainText('MultiPolygon boundaries are not supported');
+    await expect(page.getByText('No area selected yet.')).toBeVisible();
+
+    await fileInput.setInputFiles({
       name: 'area.geojson',
       mimeType: 'application/json',
       buffer: Buffer.from(JSON.stringify({ type: 'FeatureCollection', features: [capitolHill].map(p => ({ type: 'Feature', geometry: p.geojson, properties: {} })) }))
@@ -416,12 +438,13 @@ test.describe('create workspace from OSM region', () => {
     await expect(page.getByText(/Error creating workspace/)).toBeVisible();
     await expect(page).toHaveURL(/\/workspace\/create\/osm$/);
     await expect(page.getByLabel('Workspace Title')).toHaveValue('Capitol Hill Sidewalks');
+    await expect(page.getByLabel('Description (optional)')).toHaveValue('Downtown sidewalks');
     await expect(selectedArea(page)).toContainText('Drawn polygon');
   });
 
-  // The from-osm endpoint isn't in the vendored spec yet (the backend hasn't
-  // shipped it), so it is left out; the page's other workspaces API calls must
-  // still match (Nominatim shares the api.test host only in E2E). Drop the from-osm ignore once test/contract/openapi.json has it.
+  // The from-osm endpoint isn't in the vendored spec yet, so it is left out;
+  // the page's other workspaces API calls must still match (Nominatim shares
+  // the api.test host only in E2E). Drop the ignore once the spec includes it.
   test('its other API calls match the Swagger spec', async ({ page }) => {
     await stubFlow(page);
     const contract = recordContract(page, {

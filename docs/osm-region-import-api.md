@@ -1,9 +1,7 @@
 # Create a workspace from an OSM region: API the frontend expects
 
-**For the workspaces-backend team.** The frontend for "Create from OSM Region"
-(`/workspace/create/osm`) is built against the contract below. The endpoint
-doesn't exist yet, so until it ships the page's Create button gets an error
-from the API (and says so). Nothing else in the app depends on it.
+The frontend for "Create from OSM Region" (`/workspace/create/osm`) uses the
+contract below.
 
 ## What the user does
 
@@ -13,7 +11,7 @@ from the API (and says so). Nothing else in the app depends on it.
 2. Enters a workspace title and project group (the Blank workspace fields,
    with the same `workspaces/check` and `workspaces/check-create` calls).
 3. Submits. The frontend sends one request; the backend creates the workspace
-   and queues a job that imports the OSM data inside the boundary.
+    and queues a job that imports the OSM data inside its polygon.
 4. The dashboard lists the workspace as **Queued**, then **Importing**, then
    **Ready** or **Failed**.
 
@@ -27,30 +25,32 @@ create an `osw` workspace in the project group, the same rule as
 
 ```json
 {
-  "title": "Capitol Hill Sidewalks",
-  "type": "osw",
+  "title": "Downtown sidewalks",
+  "description": "optional",
   "tdeiProjectGroupId": "11111111-1111-1111-1111-111111111111",
-  "boundary": {
-    "type": "Feature",
-    "geometry": { "type": "Polygon", "coordinates": [[[-122.33, 47.61], [-122.30, 47.61], [-122.30, 47.64], [-122.33, 47.64], [-122.33, 47.61]]] },
-    "properties": {}
-  },
-  "boundarySource": "search",
-  "placeName": "Capitol Hill, Seattle, King County, Washington, United States",
-  "createdBy": "22222222-2222-2222-2222-222222222222",
-  "createdByName": "Tester"
+  "polygon": {
+    "type": "Polygon",
+    "coordinates": [[
+      [-122.3493, 47.6100],
+      [-122.3300, 47.6100],
+      [-122.3300, 47.6205],
+      [-122.3493, 47.6205],
+      [-122.3493, 47.6100]
+    ]]
+  }
 }
 ```
 
 | Field | Notes |
 |---|---|
-| `title`, `tdeiProjectGroupId`, `createdBy`, `createdByName` | As in `WorkspaceCreate`. |
-| `type` | Always `osw` from this page. |
-| `boundary` | A GeoJSON `Feature` whose geometry is **always a single `Polygon`**: one closed outer ring, no holes, never a `MultiPolygon`, in WGS 84 lon/lat. A search result with a multi-part outline sends its largest part; one without an outline sends its bounding box. An upload sends its largest polygon. The user may have moved, added or removed corners on the map before sending. |
-| `boundarySource` | `polygon` (drawn), `search` or `upload`; for the record only. |
-| `placeName` | Only when `boundarySource` is `search`. |
+| `title`, `tdeiProjectGroupId` | Required workspace details. |
+| `description` | Optional workspace description. Blank input is omitted from the request. |
+| `polygon` | One GeoJSON `Polygon` geometry in WGS 84 longitude/latitude. It is an object, not an array or Feature. Its `coordinates` contain arrays of `[longitude, latitude]` pairs. |
 
-The frontend checks the boundary has an area and valid coordinates, but sets
+The upload UI accepts one GeoJSON `Polygon`. It rejects `MultiPolygon` and
+files containing multiple Polygon geometries instead of silently selecting one.
+
+The frontend checks the selected area has an area and valid coordinates, but sets
 **no size limit**. The backend should reject an area too large to import (we
 suggest `422` with a `detail` the user can act on, e.g. "The area is larger
 than 500 km². Choose a smaller area."); the page shows that message.
@@ -73,8 +73,8 @@ is one:
   `PUT osm/workspaces/{id}` for this flow, unlike a blank workspace).
 - Queue a job (`job_type` starting with `workspace-import`, so the dashboard's
   failure dialog finds it via `GET workspaces/{id}/jobs`) that fetches OSM
-  data for the boundary (e.g. Overpass or a planet extract, clipped to the
-  boundary) and loads it into the workspace.
+  data for the polygon (e.g. Overpass or a planet extract) and loads it into the
+  workspace.
 - Report its progress in the workspace's `importStatus`.
 
 ## `importStatus` values

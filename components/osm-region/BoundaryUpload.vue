@@ -3,7 +3,7 @@
   @test e2e: uploading a GeoJSON polygon (via the picker or a drop) emits it as the boundary and names the file
   @test e2e: an invalid upload (not JSON, no polygon, bad coordinates) shows the validation message and emits no boundary
   @test e2e: a file over MAX_UPLOAD_BYTES is refused with a message saying so, without being read
-  @test e2e: an upload holding more than one polygon (or holes) keeps only the largest polygon's outer ring, since we accept a single polygon, and shows the warning saying what was ignored
+  @test e2e: a MultiPolygon or an upload holding more than one polygon is refused with a message asking for one Polygon
 -->
 <template>
   <div class="boundary-upload">
@@ -32,7 +32,7 @@
           alt=""
         >
         <span class="boundary-upload-copy">Choose a GeoJSON file or drop it here</span>
-        <span class="boundary-upload-meta">A .geojson or .json file with one polygon in longitude/latitude, up to {{ maxUploadLabel }}. If it has more than one, we use the largest.</span>
+        <span class="boundary-upload-meta">A .geojson or .json file with one polygon in longitude/latitude, up to {{ maxUploadLabel }}. MultiPolygons are not supported.</span>
       </button>
     </div>
 
@@ -68,6 +68,7 @@
 <script setup lang="ts">
 import uploadIcon from '~/assets/img/upload.svg';
 import { parseProjectWizardAoiFileContent } from '~/services/project-wizard-aoi';
+import { plainAreaWarning } from '~/util/osm-region';
 
 import type { OsmRegionBoundary } from '~/types/workspaces';
 
@@ -123,16 +124,73 @@ async function readBoundary(file: File) {
   }
 
   try {
-    // Same checks as a project's area upload: it must be valid GeoJSON with a
-    // real polygon in longitude/latitude. Extra polygons and holes are
-    // dropped (we only take one polygon), and the warning says so.
-    const result = parseProjectWizardAoiFileContent(await file.text());
+    const content = await file.text();
 
-    warning.value = result.warning;
+    rejectMultiplePolygons(content);
+
+    // Same coordinate and area checks as a project's area upload. Holes and
+    // unrelated non-polygon features may still be ignored with a warning.
+    const result = parseProjectWizardAoiFileContent(content);
+
+    // Say in plain words what was left out of the file, if anything.
+    warning.value = plainAreaWarning(result.warning, 'file');
     emit('upload', result.feature, file.name);
   }
   catch (e) {
     error.value = e instanceof Error ? e.message : 'The file could not be read.';
+  }
+}
+
+// The shared AOI parser deliberately chooses the largest polygon from a
+// multi-part upload. This flow must be stricter: importing its bbox would also
+// include everything between disjoint polygons, which can be unexpectedly
+// large. Count typed GeoJSON polygon geometries before normalizing the file.
+function rejectMultiplePolygons(content: string) {
+  let value: unknown;
+
+  try {
+    value = JSON.parse(content) as unknown;
+  }
+  catch {
+    return; // The shared parser supplies the standard invalid-JSON message.
+  }
+
+  let polygonCount = 0;
+  let hasMultiPolygon = false;
+  const visited = new WeakSet<object>();
+
+  function inspect(item: unknown) {
+    if (!item || typeof item !== 'object' || visited.has(item)) {
+      return;
+    }
+
+    visited.add(item);
+    const record = item as Record<string, unknown>;
+
+    if (record.type === 'MultiPolygon') {
+      hasMultiPolygon = true;
+      return;
+    }
+
+    if (record.type === 'Polygon') {
+      polygonCount += 1;
+      return;
+    }
+
+    for (const nested of Object.values(record)) {
+      if (Array.isArray(nested)) {
+        nested.forEach(inspect);
+      }
+      else {
+        inspect(nested);
+      }
+    }
+  }
+
+  inspect(value);
+
+  if (hasMultiPolygon || polygonCount > 1) {
+    throw new Error('MultiPolygon boundaries are not supported. Upload a single Polygon.');
   }
 }
 </script>

@@ -21,6 +21,13 @@ const spaceNeedle = {
   boundingbox: ['47.62', '47.621', '-122.35', '-122.349'],
   geojson: { type: 'Point', coordinates: [-122.3493, 47.6205] }
 };
+const pioneerSquare = {
+  place_id: 303,
+  display_name: 'Pioneer Square, Seattle',
+  category: 'place',
+  type: 'neighbourhood',
+  boundingbox: ['47.598', '47.604', '-122.338', '-122.329']
+};
 
 describe('NominatimClient.search', () => {
   it('sends a jsonv2 polygon search and normalizes the results', async () => {
@@ -31,7 +38,7 @@ describe('NominatimClient.search', () => {
       http.get(`${BASE}search`, ({ request }) => {
         url = new URL(request.url);
         headers = request.headers;
-        return HttpResponse.json([seattle, spaceNeedle, { place_id: 3, boundingbox: ['x'] }]);
+        return HttpResponse.json([pioneerSquare, spaceNeedle, seattle, { place_id: 3, boundingbox: ['x'] }]);
       })
     );
 
@@ -43,7 +50,7 @@ describe('NominatimClient.search', () => {
       polygon_geojson: '1',
       polygon_threshold: '0.0005',
       addressdetails: '0',
-      limit: '5'
+      limit: '20'
     });
     expect(headers?.get('authorization')).toBeNull();
     expect(results).toEqual([
@@ -56,11 +63,11 @@ describe('NominatimClient.search', () => {
         geometry: seattle.geojson
       },
       {
-        placeId: 202,
-        displayName: 'Space Needle, Seattle',
-        category: 'tourism',
-        type: 'attraction',
-        bounds: [[-122.35, 47.62], [-122.349, 47.621]],
+        placeId: 303,
+        displayName: 'Pioneer Square, Seattle',
+        category: 'place',
+        type: 'neighbourhood',
+        bounds: [[-122.338, 47.598], [-122.329, 47.604]],
         geometry: null
       }
     ]);

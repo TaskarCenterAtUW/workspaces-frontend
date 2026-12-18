@@ -35,6 +35,12 @@ import type { Feature, FeatureCollection, Point } from 'geojson';
 
 import { createMaplibreMap } from '~/util/map-style';
 import { boundaryBounds, boundaryCorners, withCorners } from '~/util/osm-region';
+import {
+  insertPolygonVertex,
+  movePolygonVertex,
+  polygonMidpoints,
+  removePolygonVertex
+} from '~/services/polygon-editor';
 
 import type { Bounds, LngLat } from '~/util/osm-region';
 import type { OsmRegionBoundary, OsmRegionBoundarySource } from '~/types/workspaces';
@@ -327,15 +333,11 @@ function handleCollection(): FeatureCollection {
   const features: Feature[] = [];
 
   corners.forEach((corner, index) => {
-    const next = corners[(index + 1) % corners.length]!;
-
     features.push(pointFeature(corner, { kind: 'corner', index }));
-    // The midpoint "belongs" to the side after this corner, so a new corner
-    // made from it goes in at index + 1.
-    features.push(pointFeature(
-      [(corner[0] + next[0]) / 2, (corner[1] + next[1]) / 2],
-      { kind: 'midpoint', index: index + 1 }
-    ));
+  });
+
+  polygonMidpoints(props.boundary).forEach(({ coordinate, insertionIndex }) => {
+    features.push(pointFeature(coordinate, { kind: 'midpoint', index: insertionIndex }));
   });
 
   return { type: 'FeatureCollection', features };
@@ -490,10 +492,9 @@ function startMidpointDrag(event: MapLayerMouseEvent | MapLayerTouchEvent) {
     return;
   }
 
-  const corners = boundaryCorners(props.boundary);
+  const edited = insertPolygonVertex(props.boundary, index, lngLatOf(event));
 
-  corners.splice(index, 0, lngLatOf(event));
-  emitEdit(corners);
+  emitEditedFeature(edited);
   startCornerDrag(event);
 }
 
@@ -509,10 +510,7 @@ function moveDraggedCorner(point: LngLat) {
     return;
   }
 
-  const corners = boundaryCorners(props.boundary);
-
-  corners[draggedCorner] = point;
-  emitEdit(corners);
+  emitEditedFeature(movePolygonVertex(props.boundary, draggedCorner, point));
 }
 
 // Let go of a corner: panning works again.
@@ -537,19 +535,10 @@ function removeCorner(event: MapLayerMouseEvent) {
   // Don't zoom in, even if we can't remove the corner.
   event.preventDefault();
 
-  const corners = boundaryCorners(props.boundary);
-
-  if (corners.length <= MIN_CORNERS) {
-    return;
-  }
-
-  corners.splice(index, 1);
-  emitEdit(corners);
+  emitEditedFeature(removePolygonVertex(props.boundary, index));
 }
 
-function emitEdit(corners: LngLat[]) {
-  const edited = withCorners(corners);
-
+function emitEditedFeature(edited: OsmRegionBoundary | null) {
   if (edited) {
     // An edit made on the map shouldn't move the camera.
     skipNextFrame = true;

@@ -68,6 +68,12 @@ import {
   getProjectWizardAoiBounds,
   getProjectWizardAoiVertices,
 } from '~/services/project-wizard-aoi';
+import {
+  insertPolygonVertex,
+  movePolygonVertex,
+  polygonMidpoints,
+  removePolygonVertex,
+} from '~/services/polygon-editor';
 import { createMaplibreMap } from '~/util/map-style';
 
 interface Props {
@@ -113,6 +119,7 @@ const DRAFT_POLYGON_LINE_ID = 'project-wizard-draft-polygon-line';
 const DRAFT_LINE_ID = 'project-wizard-draft-line';
 const DRAFT_POINT_ID = 'project-wizard-draft-point';
 const VERTEX_POINT_ID = 'project-wizard-vertex-point';
+const MIDPOINT_ID = 'project-wizard-midpoint';
 const FIT_MAX_ZOOM = 11.5;
 const VIEWPORT_CENTER_TOLERANCE = 0.0001;
 const VIEWPORT_ZOOM_TOLERANCE = 0.01;
@@ -125,7 +132,8 @@ const emptyCollection: FeatureCollection = {
   features: [],
 };
 
-type VertexFeature = Feature<Point, { vertexIndex: number }>;
+type VertexFeature = Feature<Point, { kind: 'corner'; vertexIndex: number }>;
+type MidpointFeature = Feature<Point, { kind: 'midpoint'; insertionIndex: number }>;
 
 let wizardMap: import('maplibre-gl').Map | null = null;
 // Set on unmount, so a map that arrives afterwards is removed instead of set up.
@@ -369,12 +377,26 @@ function ensureLayers() {
     id: VERTEX_POINT_ID,
     type: 'circle',
     source: VERTEX_SOURCE_ID,
-    filter: ['==', ['geometry-type'], 'Point'],
+    filter: ['==', ['get', 'kind'], 'corner'],
     paint: {
       'circle-radius': 6.5,
       'circle-color': '#f4c765',
       'circle-stroke-color': '#ffffff',
       'circle-stroke-width': 2,
+    },
+  };
+
+  const midpointLayer: CircleLayerSpecification = {
+    id: MIDPOINT_ID,
+    type: 'circle',
+    source: VERTEX_SOURCE_ID,
+    filter: ['==', ['get', 'kind'], 'midpoint'],
+    paint: {
+      'circle-radius': 4,
+      'circle-color': '#cf9830',
+      'circle-opacity': 0.5,
+      'circle-stroke-color': '#ffffff',
+      'circle-stroke-width': 1.5,
     },
   };
 
@@ -384,6 +406,7 @@ function ensureLayers() {
   wizardMap.addLayer(draftPolygonLineLayer);
   wizardMap.addLayer(draftLineLayer);
   wizardMap.addLayer(draftPointLayer);
+  wizardMap.addLayer(midpointLayer);
   wizardMap.addLayer(vertexPointLayer);
 }
 
@@ -407,8 +430,12 @@ function bindInteractionHandlers() {
   wizardMap.on('mousemove', handleMapMouseMove);
   wizardMap.on('mouseup', handlePointerRelease);
   wizardMap.on('mouseenter', VERTEX_POINT_ID, handleVertexMouseEnter);
+  wizardMap.on('mouseenter', MIDPOINT_ID, handleVertexMouseEnter);
   wizardMap.on('mouseleave', VERTEX_POINT_ID, handleVertexMouseLeave);
+  wizardMap.on('mouseleave', MIDPOINT_ID, handleVertexMouseLeave);
   wizardMap.on('mousedown', VERTEX_POINT_ID, handleVertexDragStart);
+  wizardMap.on('mousedown', MIDPOINT_ID, handleMidpointDragStart);
+  wizardMap.on('dblclick', VERTEX_POINT_ID, handleVertexDoubleClick);
 }
 
 function syncSources() {
@@ -586,10 +613,11 @@ function handleMapMouseMove(event: MapMouseEvent) {
   }
 
   if (isDraggingVertex && activeVertexIndex !== null && props.aoi) {
-    const updatedVertices = [...getProjectWizardAoiVertices(props.aoi)];
-    updatedVertices.splice(activeVertexIndex, 1, [event.lngLat.lng, event.lngLat.lat]);
-
-    const nextFeature = buildProjectWizardAoiFeatureFromVertices(updatedVertices);
+    const nextFeature = movePolygonVertex(
+      props.aoi,
+      activeVertexIndex,
+      [event.lngLat.lng, event.lngLat.lat]
+    );
     if (!nextFeature) {
       return;
     }
@@ -603,6 +631,58 @@ function handleMapMouseMove(event: MapMouseEvent) {
   if (props.drawMode && pendingVertices.length > 0) {
     previewCoordinate = [event.lngLat.lng, event.lngLat.lat];
     syncSources();
+  }
+}
+
+function handleMidpointDragStart(event: MapLayerMouseEvent) {
+  if (!wizardMap || !props.editable || props.drawMode || !props.aoi) {
+    return;
+  }
+
+  const midpoint = event.features?.[0] as MidpointFeature | undefined;
+  const insertionIndex = midpoint?.properties?.insertionIndex;
+
+  if (typeof insertionIndex !== 'number') {
+    return;
+  }
+
+  event.preventDefault();
+  const nextFeature = insertPolygonVertex(
+    props.aoi,
+    insertionIndex,
+    [event.lngLat.lng, event.lngLat.lat]
+  );
+
+  if (!nextFeature) {
+    return;
+  }
+
+  isDraggingVertex = true;
+  activeVertexIndex = insertionIndex;
+  wizardMap.dragPan.disable();
+  wizardMap.getCanvas().style.cursor = 'grabbing';
+  skipNextAoiFit = true;
+  emit('update:aoi', nextFeature);
+}
+
+function handleVertexDoubleClick(event: MapLayerMouseEvent) {
+  if (!props.editable || props.drawMode || !props.aoi) {
+    return;
+  }
+
+  event.preventDefault();
+  const vertex = event.features?.[0] as VertexFeature | undefined;
+  const vertexIndex = vertex?.properties?.vertexIndex;
+
+  if (typeof vertexIndex !== 'number') {
+    return;
+  }
+
+  const nextFeature = removePolygonVertex(props.aoi, vertexIndex);
+
+  if (nextFeature) {
+    skipNextAoiFit = true;
+    emit('update:aoi', nextFeature);
   }
 }
 
@@ -725,18 +805,29 @@ function createVertexFeatureCollection(): FeatureCollection {
     return emptyCollection;
   }
 
+  const features: Array<VertexFeature | MidpointFeature> = vertices.map((coordinate, vertexIndex) => ({
+    type: 'Feature',
+    geometry: {
+      type: 'Point',
+      coordinates: coordinate,
+    },
+    properties: {
+      kind: 'corner',
+      vertexIndex,
+    },
+  }));
+
+  if (!props.drawMode && props.aoi) {
+    features.push(...polygonMidpoints(props.aoi).map(({ coordinate, insertionIndex }) => ({
+      type: 'Feature' as const,
+      geometry: { type: 'Point' as const, coordinates: coordinate },
+      properties: { kind: 'midpoint' as const, insertionIndex },
+    })));
+  }
+
   return {
     type: 'FeatureCollection',
-    features: vertices.map((coordinate, vertexIndex) => ({
-      type: 'Feature',
-      geometry: {
-        type: 'Point',
-        coordinates: coordinate,
-      },
-      properties: {
-        vertexIndex,
-      },
-    })),
+    features,
   };
 }
 

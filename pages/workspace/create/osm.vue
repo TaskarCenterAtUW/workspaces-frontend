@@ -1,11 +1,11 @@
 // Test outline
-// @test e2e: the "from OSM region" button on Create a Workspace opens this page: a map, three ways to choose the area (Draw, Search, Upload) and the workspace title and project group fields of the Blank workspace form (playwright snapshot the panel)
+// @test e2e: the "from OSM region" button on Create a Workspace opens this page: a map, three ways to choose the area (Draw, Search, Upload), workspace details and an optional description (playwright snapshot the panel)
 // @test e2e: Create Workspace stays disabled until there is both a boundary and a valid title and project group
 // @test e2e: the Draw tab has one tool, Draw polygon; drawing on the map sets the boundary and shows its area; Clear removes it
 // @test e2e: searching runs on submit only and lists the Nominatim results; selecting one uses its polygon (or bounding box) as the boundary
 // @test e2e: uploading a GeoJSON boundary validates it: a valid polygon sets the boundary, an invalid file shows why
 // @test e2e: whatever the area came from, its corners can be dragged, added and removed on the map; the summary then says it was edited and shows the new area
-// @test e2e: submitting POSTs workspaces/from-osm with the title, type osw, project group, boundary (always a single Polygon) and how it was chosen, then lands on the dashboard with the new workspace selected and its status Queued
+// @test e2e: submitting POSTs workspaces/from-osm with the title, optional description, project group and selected Polygon geometry, then lands on the dashboard with the new workspace selected and its status Queued
 // @test e2e: if the API errors, an error message is shown and the form stays filled in
 
 <template>
@@ -211,6 +211,20 @@
             :show-dataset-type="false"
           />
 
+          <label
+            class="d-block mb-3 create-osm-input-label"
+            for="create_osm_description"
+          >
+            Description <span class="create-osm-optional">(optional)</span>
+            <textarea
+              id="create_osm_description"
+              v-model="workspaceDescription"
+              class="form-control"
+              rows="3"
+              placeholder="Describe this workspace"
+            />
+          </label>
+
           <div class="create-osm-info">
             <img
               :src="infoIcon"
@@ -325,6 +339,7 @@ const selectedPlaceId = ref<number | null>(null);
 
 // Workspace details state
 const workspaceTitle = ref('');
+const workspaceDescription = ref('');
 const projectGroupId = ref<string | null>(null);
 // An OSM import always makes an OpenSidewalks workspace, so there's no type picker.
 const datasetType = ref<string | null>('osw');
@@ -435,14 +450,14 @@ async function create() {
   let workspaceId: number;
 
   try {
+    const description = workspaceDescription.value.trim();
+
     workspaceId = await creating.wrap(workspacesClient, async client => (
       await client.createWorkspaceFromOsmRegion({
         title: workspaceTitle.value,
-        type: 'osw',
         tdeiProjectGroupId: projectGroupId.value!,
-        boundary: boundary.value!,
-        boundarySource: boundarySource.value!,
-        ...(boundarySource.value === 'search' && boundaryName.value ? { placeName: boundaryName.value } : {})
+        polygon: boundary.value!.geometry,
+        ...(description ? { description } : {})
       })
     ).workspaceId);
   }
@@ -517,6 +532,16 @@ async function create() {
   color: $text-secondary;
   font-size: 14px;
   font-weight: 500;
+}
+
+.create-osm-input-label {
+  color: $text-navy;
+  font-weight: 500;
+}
+
+.create-osm-optional {
+  color: $text-secondary;
+  font-weight: 400;
 }
 
 .create-osm-section {

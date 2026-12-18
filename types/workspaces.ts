@@ -86,19 +86,13 @@ export type OsmRegionBoundary = Feature<Polygon>;
 // Sent along just so the backend can record it.
 export type OsmRegionBoundarySource = 'polygon' | 'search' | 'upload';
 
-// What we send to POST /workspaces/from-osm (not built yet on the backend,
-// see docs/osm-region-import-api.md). The backend creates the workspace and
-// queues a job that pulls in the OSM data inside `boundary`.
+// What POST /workspaces/from-osm accepts. `polygon` is GeoJSON geometry, not a
+// Feature or an array of geometries.
 export interface WorkspaceOsmRegionCreation {
-  type: WorkspaceType;
   title: string;
+  description?: string;
   tdeiProjectGroupId: string;
-  boundary: OsmRegionBoundary;
-  boundarySource: OsmRegionBoundarySource;
-  // The place's name, only when the area came from a search.
-  placeName?: string;
-  createdBy?: string;
-  createdByName?: string;
+  polygon: Polygon;
 }
 
 export interface WorkspaceOsmRegionCreationResult {

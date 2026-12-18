@@ -18,15 +18,12 @@ const osmClient = {} as unknown as OsmApiClient;
 
 const request: WorkspaceOsmRegionCreation = {
   title: 'Downtown Seattle',
-  type: 'osw',
+  description: 'Downtown sidewalks',
   tdeiProjectGroupId: PROJECT_GROUP_ID,
-  boundary: {
-    type: 'Feature',
-    geometry: { type: 'Polygon', coordinates: [[[-122.34, 47.6], [-122.33, 47.6], [-122.33, 47.61], [-122.34, 47.6]]] },
-    properties: {}
-  },
-  boundarySource: 'search',
-  placeName: 'Seattle'
+  polygon: {
+    type: 'Polygon',
+    coordinates: [[[-122.3493, 47.61], [-122.33, 47.61], [-122.33, 47.6205], [-122.3493, 47.6205], [-122.3493, 47.61]]]
+  }
 };
 
 function makeClient() {
@@ -34,7 +31,7 @@ function makeClient() {
 }
 
 describe('WorkspacesClient.createWorkspaceFromOsmRegion', () => {
-  it('posts the region with the creator and returns the workspace and job IDs', async () => {
+  it('posts the Polygon request and returns the workspace and job IDs', async () => {
     let body: unknown;
 
     server.use(
@@ -46,7 +43,7 @@ describe('WorkspacesClient.createWorkspaceFromOsmRegion', () => {
 
     await expect(makeClient().createWorkspaceFromOsmRegion(request))
       .resolves.toEqual({ workspaceId: 42, jobId: 9 });
-    expect(body).toEqual({ ...request, createdBy: 'user-uuid', createdByName: 'Tester' });
+    expect(body).toEqual(request);
   });
 
   it('accepts an `id` and no job ID', async () => {

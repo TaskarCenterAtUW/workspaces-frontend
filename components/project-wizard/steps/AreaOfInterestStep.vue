@@ -49,7 +49,7 @@
         />
         <div>
           <strong>Area of interest captured</strong>
-          <p>{{ importedFileName ? 'The uploaded GeoJSON is active on the map.' : 'The drawn polygon is active on the map.' }}</p>
+          <p>{{ importedFileName ? 'The uploaded GeoJSON is active on the map.' : 'The drawn polygon is active on the map.' }} Drag corners to move them, drag a smaller midpoint to add one, or double-click a corner to remove it.</p>
         </div>
       </div>
 

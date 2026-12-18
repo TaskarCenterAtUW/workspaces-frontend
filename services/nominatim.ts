@@ -2,7 +2,7 @@
 // @test unit: search sends q, format=jsonv2, polygon_geojson=1, polygon_threshold=0.0005, addressdetails=0 and the limit to <base>search, with no custom headers (a simple CORS request)
 // @test unit: search trims the query and returns [] without a request for a blank one
 // @test unit: each result is normalized: numeric place id, display name, category/type, its [[west, south], [east, north]] bounds from Nominatim's [south, north, west, east] strings, and its geojson only when it is a Polygon or MultiPolygon
-// @test unit: results without a usable bounding box are dropped
+// @test unit: results without a usable bounding box and non-area kinds (attractions, buildings, roads, addresses, shops) are dropped; Polygon results rank before bbox-only results
 // @test unit: a non-OK response throws a NominatimError naming the status
 // @test unit: the abort signal passed to search reaches fetch
 
@@ -53,6 +53,16 @@ export class NominatimError extends Error {
 const POLYGON_THRESHOLD = 0.0005;
 const DEFAULT_LIMIT = 8;
 
+// This search chooses an import area, rather than a POI. Nominatim's free-text
+// endpoint otherwise mixes cities and administrative boundaries with shops,
+// buildings, roads and attractions that happen to share the same words.
+const AREA_PLACE_TYPES = new Set([
+  'borough', 'city', 'city_block', 'county', 'hamlet', 'municipality',
+  'neighbourhood', 'province', 'quarter', 'region', 'state', 'suburb',
+  'town', 'village'
+]);
+const AREA_BOUNDARY_TYPES = new Set(['administrative', 'census', 'political']);
+
 // Looks up places by name on a Nominatim server. We only search when the user
 // presses Search; Nominatim's usage policy doesn't allow search-as-you-type.
 export class NominatimClient {
@@ -64,6 +74,7 @@ export class NominatimClient {
 
   async search(query: string, options: { limit?: number; signal?: AbortSignal } = {}): Promise<NominatimPlace[]> {
     const q = query.trim();
+    const resultLimit = options.limit ?? DEFAULT_LIMIT;
 
     if (!q) {
       return [];
@@ -75,7 +86,9 @@ export class NominatimClient {
       polygon_geojson: '1',
       polygon_threshold: String(POLYGON_THRESHOLD),
       addressdetails: '0',
-      limit: String(options.limit ?? DEFAULT_LIMIT)
+      // Fetch enough candidates to survive the area-only filter, then return
+      // the smaller UI limit below.
+      limit: String(Math.max(resultLimit, 20))
     });
 
     // No custom headers on purpose: that keeps it a "simple" request, so the
@@ -90,10 +103,23 @@ export class NominatimClient {
     const body: unknown = await response.json();
 
     // Results without a usable bounding box are dropped.
-    return Array.isArray(body)
-      ? body.map(item => normalizePlace(item as NominatimRawPlace)).filter((place): place is NominatimPlace => place !== null)
-      : [];
+    if (!Array.isArray(body)) {
+      return [];
+    }
+
+    return body
+      .map(item => normalizePlace(item as NominatimRawPlace))
+      .filter((place): place is NominatimPlace => place !== null && isAreaPlace(place))
+      // Keep Nominatim's own relevance order within each group, but put real
+      // outlines before results for which we would have to use a rectangle.
+      .sort((a, b) => Number(Boolean(b.geometry)) - Number(Boolean(a.geometry)))
+      .slice(0, resultLimit);
   }
+}
+
+function isAreaPlace(place: NominatimPlace): boolean {
+  return (place.category === 'boundary' && AREA_BOUNDARY_TYPES.has(place.type))
+    || (place.category === 'place' && AREA_PLACE_TYPES.has(place.type));
 }
 
 // Turns one raw result into a NominatimPlace, or null if it has no usable box.
@@ -107,8 +133,8 @@ function normalizePlace(raw: NominatimRawPlace): NominatimPlace | null {
   return {
     placeId: Number(raw.place_id),
     displayName: typeof raw.display_name === 'string' ? raw.display_name : 'Unnamed place',
-    category: String(raw.category ?? raw.class ?? ''),
-    type: String(raw.type ?? ''),
+    category: String(raw.category ?? raw.class ?? '').toLowerCase(),
+    type: String(raw.type ?? '').toLowerCase(),
     bounds,
     geometry: parseAreaGeometry(raw.geojson)
   };

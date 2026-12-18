@@ -4,6 +4,7 @@ import {
   boundaryBounds,
   boundaryCorners,
   placeBoundary,
+  plainAreaWarning,
   rectangleBoundary,
   withCorners
 } from '~/util/osm-region';
@@ -68,7 +69,10 @@ describe('placeBoundary', () => {
     const result = placeBoundary(place({ geometry: { type: 'MultiPolygon', coordinates: [small, large] } }))!;
 
     expect(result.boundary.geometry).toEqual({ type: 'Polygon', coordinates: [large[0]] });
-    expect(result.warning).toBe('Only the largest polygon was used; 1 other polygon and 1 hole were ignored.');
+    expect(result.warning).toBe(
+      'This place is made of 2 separate areas. We\'re using the largest one. Draw or adjust the area on the map if you need the others. '
+      + 'The gap inside its outline (a lake, for example) is filled in, so it\'s included too.'
+    );
   });
 
   it('falls back to the bounding box when there is no outline', () => {
@@ -108,5 +112,31 @@ describe('boundary measurements', () => {
 
   it('boundaryAreaSquareKilometers is about 1 for a 1 km square', () => {
     expect(boundaryAreaSquareKilometers(square)).toBeCloseTo(1, 1);
+  });
+});
+
+describe('plainAreaWarning', () => {
+  it('leaves no warning as no warning', () => {
+    expect(plainAreaWarning(null, 'place')).toBeNull();
+  });
+
+  it('says how many separate areas there were and that the largest is used', () => {
+    expect(plainAreaWarning('Only the largest polygon was used; 1 other polygon was ignored.', 'place'))
+      .toBe('This place is made of 2 separate areas. We\'re using the largest one. Draw or adjust the area on the map if you need the others.');
+    expect(plainAreaWarning('Only the largest polygon was used; 2 other polygons were ignored.', 'file'))
+      .toBe('This file is made of 3 separate areas. We\'re using the largest one. Draw or adjust the area on the map if you need the others.');
+  });
+
+  it('explains filled-in gaps and skipped non-area items', () => {
+    expect(plainAreaWarning('Only the outer boundary was used; 2 holes were ignored.', 'file'))
+      .toBe('The gaps inside its outline (lakes, for example) are filled in, so they\'re included too.');
+    expect(plainAreaWarning('Only the polygon was used; 1 other feature was ignored.', 'file'))
+      .toBe('This file also had 1 item that isn\'t an area (like a point or a line), so we skipped it.');
+    expect(plainAreaWarning('Only the polygon was used; 2 other features were ignored.', 'file'))
+      .toBe('This file also had 2 items that aren\'t areas (like points or lines), so we skipped them.');
+  });
+
+  it('keeps a message it doesn\'t recognise rather than hiding it', () => {
+    expect(plainAreaWarning('Something else happened.', 'place')).toBe('Something else happened.');
   });
 });

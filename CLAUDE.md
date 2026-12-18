@@ -164,12 +164,12 @@ checked there; its members are faked in
 [pages/workspace/create/osm.vue](pages/workspace/create/osm.vue) creates an OSW
 workspace from an area chosen on a map: drawn (one tool, Draw polygon), a Nominatim
 place (outline, else bounding box), or an uploaded GeoJSON (validated by the
-project wizard's AOI parser). The boundary is always one `Polygon` (no holes,
-no `MultiPolygon`: multi-part places and uploads keep their largest part), and
-whatever its source, its corners can be dragged, added (drag a side's
-midpoint) and removed (double-click) on the map. It posts `workspaces/from-osm`, an endpoint the
-backend hasn't shipped yet; its contract is in
-[docs/osm-region-import-api.md](docs/osm-region-import-api.md). Nominatim is
+project wizard's AOI parser). The boundary is always one `Polygon`; uploaded
+`MultiPolygon` and multi-polygon files are rejected, while multi-part search
+results keep their largest part. Whatever its source, its corners can be
+dragged, added (drag a side's midpoint) and removed (double-click) on the map.
+The page posts the selected area's GeoJSON `Polygon` geometry (not a Feature)
+to `workspaces/from-osm`. Nominatim is
 searched on submit only (its usage policy), at `VITE_NOMINATIM_URL`
 (`http://api.test/nominatim/` in e2e). Title and project group are
 [WorkspaceDetailsFields](components/WorkspaceDetailsFields.vue), shared with the

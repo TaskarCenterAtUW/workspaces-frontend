@@ -241,18 +241,11 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
 
   // Creates a workspace from an area on the map. The backend makes the
   // workspace and its OSM database, then queues a job to pull in the OSM data
-  // inside the boundary. (The endpoint isn't built yet; see
-  // docs/osm-region-import-api.md.) Unlike a blank workspace there's nothing
-  // for us to clean up if it fails: the dashboard just shows the job as
-  // Queued, Importing, then Ready or Failed.
+  // inside the polygon.
   async createWorkspaceFromOsmRegion(
     workspace: WorkspaceOsmRegionCreation
   ): Promise<WorkspaceOsmRegionCreationResult> {
-    const response = await this._post('workspaces/from-osm', {
-      ...workspace,
-      createdBy: this.#tdeiClient.auth.subject,
-      createdByName: this.#tdeiClient.auth.displayName
-    });
+    const response = await this._post('workspaces/from-osm', workspace);
     const body: unknown = await response.json();
     const record = body !== null && typeof body === 'object'
       ? body as Record<string, unknown>

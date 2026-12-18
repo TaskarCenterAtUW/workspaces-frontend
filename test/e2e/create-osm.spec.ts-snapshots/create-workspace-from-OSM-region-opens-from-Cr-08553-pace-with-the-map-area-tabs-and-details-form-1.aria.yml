@@ -19,6 +19,9 @@
       - /placeholder: Enter a title for your workspace
     - text: Project Group
     - combobox "Project Group": Puget Sound
+    - text: Description (optional)
+    - textbox "Description (optional)":
+      - /placeholder: Describe this workspace
     - text: What happens next? The import runs in the background. Your workspace shows as Queued, then Importing, and is Ready once its data is in.
   - button "Cancel"
   - button "Create Workspace" [disabled]
