@@ -462,10 +462,8 @@ test.describe('dashboard', () => {
     await expect(dialog).toContainText('Create Changeset');
     await expect(dialog).not.toContainText('must-not-be-rendered');
   });
-  // @test e2e: the workspace list shows each import's status (Queued, Importing, Ready, Failed), and while
-  //            any import is queued or in progress the statuses are re-read every 15 seconds, so they move
-  //            on without a refresh
-  test('lists import statuses and moves a queued import on without a refresh', async ({ page }) => {
+  // @test e2e: the workspace list shows each import's status (Queued, Importing, Ready, Failed), and Refresh loads the latest status
+  test('lists import statuses and updates them on refresh', async ({ page }) => {
     const base = { ...aWorkspace, tdeiProjectGroupId: PROJECT_GROUP_ID };
     const statuses = { 501: 'queued', 502: 'in-progress', 503: 'completed', 504: 'failed' } as Record<number, string>;
     const listed = () => Object.entries(statuses).map(([id, importStatus]) => ({
@@ -475,7 +473,6 @@ test.describe('dashboard', () => {
       importStatus
     }));
 
-    await page.clock.install();
     await seedAuthenticatedSession(page);
     await seedProjectGroupSelection(page, { id: PROJECT_GROUP_ID, name: 'Puget Sound' });
     await page.route('**/workspaces/mine', route => route.fulfill({ json: listed() }));
@@ -493,12 +490,12 @@ test.describe('dashboard', () => {
     await expect(card(504)).toContainText('Failed');
 
     statuses[501] = 'in-progress';
-    await page.clock.runFor(15_000);
+    await page.getByRole('button', { name: 'Refresh workspace status' }).click();
     await expect(card(501)).toContainText('Importing');
 
     statuses[501] = 'completed';
     statuses[502] = 'completed';
-    await page.clock.runFor(15_000);
+    await page.getByRole('button', { name: 'Refresh workspace status' }).click();
     await expect(card(501)).toContainText('Ready');
     await expect(card(502)).toContainText('Ready');
   });

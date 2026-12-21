@@ -7,8 +7,7 @@
 // @test e2e: the "review" button opens the changeset editor, with simulated API responses (playwright snapshot this)
 // @test e2e: the "export" button opens the export screen
 // @test e2e: the "settings" button opens the settings screen
-// @test e2e: the workspace list shows each import's status (Queued, Importing, Ready, Failed), and while any import is
-//            queued or in progress the statuses are re-read every 15 seconds, so they move on without a refresh
+// @test e2e: the workspace list shows each import's status (Queued, Importing, Ready, Failed), and Refresh loads the latest status
 // @test e2e: validate that all the API calls used on this page match the Swagger spec (https://api.workspaces-stage.sidewalks.washington.edu/openapi.json)
 
 <template>
@@ -325,7 +324,7 @@ import {
 import { toast } from 'vue3-toastify';
 import 'vue3-toastify/dist/index.css';
 import { parsePositiveIntegerQuery } from '~/util/route-query';
-import { findFailedImportJob, isImportPending } from '~/util/workspace-jobs';
+import { findFailedImportJob } from '~/util/workspace-jobs';
 
 import type { Workspace, WorkspaceCenter } from '~/types/workspaces';
 import type { DashboardSelection } from '~/util/dashboard-selection';
@@ -438,47 +437,6 @@ watch(
     }
   }
 );
-
-const IMPORT_STATUS_POLL_MS = 15_000;
-const hasPendingImports = computed(() =>
-  workspaces.value.some(workspace => isImportPending(workspace.importStatus))
-);
-let importStatusTimer: ReturnType<typeof setInterval> | undefined;
-
-async function pollImportStatuses(): Promise<void> {
-  try {
-    const latest = new Map(
-      (await workspacesClient.getMyWorkspaces()).map(workspace => [workspace.id, workspace])
-    );
-
-    for (const workspace of workspaces.value) {
-      const status = latest.get(workspace.id)?.importStatus;
-
-      if (isImportPending(workspace.importStatus) && status !== undefined && status !== workspace.importStatus) {
-        workspace.importStatus = status;
-        workspace.updatedAt = latest.get(workspace.id)?.updatedAt ?? workspace.updatedAt;
-
-        if (workspace.id === currentWorkspace.value?.id) {
-          void verifyCompletedImport(workspace);
-        }
-      }
-    }
-  }
-  catch {
-    return;
-  }
-}
-
-watch(hasPendingImports, (pending) => {
-  clearInterval(importStatusTimer);
-  importStatusTimer = pending
-    ? setInterval(() => { void pollImportStatuses(); }, IMPORT_STATUS_POLL_MS)
-    : undefined;
-}, { immediate: true });
-
-onBeforeUnmount(() => {
-  clearInterval(importStatusTimer);
-});
 
 onMounted(() => {
   loadWorkspacePins();
