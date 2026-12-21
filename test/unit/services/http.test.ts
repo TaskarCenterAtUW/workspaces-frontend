@@ -38,7 +38,7 @@ describe('resolveHttpErrorMessage', () => {
       await expect(reasonFor(HttpResponse.json(body, { status: 409 }))).resolves.toBe(expected);
     });
 
-    it('joins the messages of a detail list, such as a 422\'s validation errors, with "; "', async () => {
+    it('joins a detail list and names fields in body validation errors', async () => {
       const body = {
         detail: [
           { type: 'missing', loc: ['body', 'name'], msg: 'Field required' },
@@ -48,7 +48,16 @@ describe('resolveHttpErrorMessage', () => {
       };
 
       await expect(reasonFor(HttpResponse.json(body, { status: 422 })))
-        .resolves.toBe('Field required; Input should be a valid integer; Instructions are too long');
+        .resolves.toBe('name: Field required; task_size: Input should be a valid integer; Instructions are too long');
+    });
+
+    it('formats a nested body validation location', async () => {
+      const body = {
+        detail: [{ loc: ['body', 'polygon', 'coordinates', 0], msg: 'Invalid ring', type: 'value_error' }]
+      };
+
+      await expect(reasonFor(HttpResponse.json(body, { status: 422 })))
+        .resolves.toBe('polygon.coordinates[0]: Invalid ring');
     });
 
     it('adds the task number of an existing lock', async () => {

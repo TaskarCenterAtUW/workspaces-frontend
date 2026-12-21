@@ -239,9 +239,6 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     return workspaceId;
   }
 
-  // Creates a workspace from an area on the map. The backend makes the
-  // workspace and its OSM database, then queues a job to pull in the OSM data
-  // inside the polygon.
   async createWorkspaceFromOsmRegion(
     workspace: WorkspaceOsmRegionCreation
   ): Promise<WorkspaceOsmRegionCreationResult> {
@@ -250,7 +247,6 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     const record = body !== null && typeof body === 'object'
       ? body as Record<string, unknown>
       : {};
-    // Accept either `workspaceId` or `id`, like the file upload does.
     const workspaceId = record.workspaceId ?? record.id;
 
     if (typeof workspaceId !== 'number' || !Number.isInteger(workspaceId)) {

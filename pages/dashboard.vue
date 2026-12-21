@@ -439,9 +439,6 @@ watch(
   }
 );
 
-// While any import is queued or running, check again every 15 seconds so the
-// list and map move on to Importing, Ready or Failed without a refresh. We only
-// update the statuses, so the selection, pins and map stay where they are.
 const IMPORT_STATUS_POLL_MS = 15_000;
 const hasPendingImports = computed(() =>
   workspaces.value.some(workspace => isImportPending(workspace.importStatus))
@@ -461,7 +458,6 @@ async function pollImportStatuses(): Promise<void> {
         workspace.importStatus = status;
         workspace.updatedAt = latest.get(workspace.id)?.updatedAt ?? workspace.updatedAt;
 
-        // If the open workspace just finished, double-check its job really worked.
         if (workspace.id === currentWorkspace.value?.id) {
           void verifyCompletedImport(workspace);
         }
@@ -469,11 +465,10 @@ async function pollImportStatuses(): Promise<void> {
     }
   }
   catch {
-    // Never mind, we'll try again on the next tick. (Refresh shows errors.)
+    return;
   }
 }
 
-// Start checking when an import is pending, and stop once none are.
 watch(hasPendingImports, (pending) => {
   clearInterval(importStatusTimer);
   importStatusTimer = pending

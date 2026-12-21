@@ -23,14 +23,10 @@ import type { OsmRegionBoundary } from '~/types/workspaces';
 export type LngLat = [number, number];
 export type Bounds = [[number, number], [number, number]];
 
-// Wraps one ring up as a GeoJSON polygon feature.
 function polygonFeature(ring: Position[]): Feature<Polygon> {
   return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [ring] }, properties: {} };
 }
 
-// A rectangle from two opposite corners. We use it when a searched place has
-// no outline, so its bounding box becomes the area. If the corners share a
-// line there's no area, so we return null.
 export function rectangleBoundary(a: LngLat, b: LngLat): OsmRegionBoundary | null {
   const west = Math.min(a[0], b[0]);
   const east = Math.max(a[0], b[0]);
@@ -41,31 +37,23 @@ export function rectangleBoundary(a: LngLat, b: LngLat): OsmRegionBoundary | nul
     return null;
   }
 
-  // Corners go counter-clockwise, which is what GeoJSON expects.
   return polygonFeature([[west, south], [east, south], [east, north], [west, north], [west, south]]);
 }
 
 export interface PlaceBoundary {
   boundary: OsmRegionBoundary;
-  // Set when we had to leave part of the place out (extra islands, holes).
   warning: string | null;
 }
 
-// Turns a search result into the single polygon we accept.
-// - A plain polygon outline is used as is (minus any holes).
-// - A multi-part outline (a city with islands, say) keeps its biggest part,
-//   and we tell the user what was dropped.
-// - No outline at all (a point, a road): we fall back to its bounding box.
 export function placeBoundary(place: NominatimPlace): PlaceBoundary | null {
   if (place.geometry) {
     try {
-      // Same clean-up an uploaded file gets: largest polygon, outer ring only.
       const result = normalizeProjectWizardAoiInput(place.geometry);
 
       return { boundary: result.feature, warning: plainAreaWarning(result.warning, 'place') };
     }
     catch {
-      // The outline wasn't usable, so fall through to the bounding box.
+      // Fall back to the result's bounding box.
     }
   }
 
@@ -75,38 +63,27 @@ export function placeBoundary(place: NominatimPlace): PlaceBoundary | null {
   return boundary ? { boundary, warning: null } : null;
 }
 
-// The box around the boundary, handy for zooming the map to it.
 export function boundaryBounds(boundary: OsmRegionBoundary | null): Bounds | null {
   return getProjectWizardAoiBounds(boundary);
 }
 
-// The corners the user can drag. The ring repeats its first corner at the
-// end to close itself; we leave that copy out here.
 export function boundaryCorners(boundary: OsmRegionBoundary | null): LngLat[] {
   return getProjectWizardAoiVertices(boundary);
 }
 
-// The opposite of boundaryCorners: closes a list of corners back into a
-// polygon. Fewer than three corners isn't an area, so that gives null.
 export function withCorners(corners: Position[]): OsmRegionBoundary | null {
   return buildProjectWizardAoiFeatureFromVertices(corners);
 }
 
-// Rough area of the boundary, for showing the user how big it is.
 export function boundaryAreaSquareKilometers(boundary: OsmRegionBoundary): number {
   return calculateProjectWizardAoiAreaSquareKilometers(boundary);
 }
 
-// The shared parser describes what it left out in technical terms, e.g.
-// "Only the largest polygon was used; 1 other polygon and 2 holes were ignored."
-// This turns that into something anyone can follow. `from` says whether the
-// area came from a searched place or an uploaded file, for the wording.
 export function plainAreaWarning(warning: string | null, from: 'place' | 'file'): string | null {
   if (!warning) {
     return null;
   }
 
-  // Pull the counts back out of the parser's message.
   const count = (pattern: RegExp) => Number(warning.match(pattern)?.[1] ?? 0);
   const otherPolygons = count(/(\d+) other polygons?/);
   const holes = count(/(\d+) holes?/);
@@ -133,16 +110,12 @@ export function plainAreaWarning(warning: string | null, from: 'place' | 'file')
       : `${it} also had ${otherItems} items that aren't areas (like points or lines), so we skipped them.`);
   }
 
-  // If the parser ever words things differently, still show its message
-  // rather than nothing.
   return sentences.length > 0 ? sentences.join(' ') : warning;
 }
 
-// The backend takes a polygon of up to 1 MB, measured as the JSON we send.
 export const MAX_POLYGON_BYTES = 1024 * 1024;
 export const MAX_POLYGON_LABEL = '1 MB';
 
-// How big the polygon is once it is turned into JSON for the request.
 export function polygonBytes(boundary: OsmRegionBoundary): number {
   return new TextEncoder().encode(JSON.stringify(boundary.geometry)).length;
 }
@@ -151,7 +124,6 @@ export function isPolygonTooLarge(boundary: OsmRegionBoundary | null): boolean {
   return boundary !== null && polygonBytes(boundary) > MAX_POLYGON_BYTES;
 }
 
-// e.g. "1.4 MB" or "820 KB", for messages.
 export function formatBytes(bytes: number): string {
   return bytes >= 1024 * 1024
     ? `${(bytes / (1024 * 1024)).toFixed(1)} MB`

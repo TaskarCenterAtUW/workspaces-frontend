@@ -113,20 +113,16 @@ const emit = defineEmits<{
 }>();
 
 const inputId = useId();
-// What's typed, and what we last searched for (for the "no results" message).
 const query = ref('');
 const lastQuery = ref('');
 const results = ref<NominatimPlace[]>([]);
 const searching = ref(false);
 const searched = ref(false);
 const error = ref<string | null>(null);
-// Lets us cancel a search that's still running if a new one starts.
 let controller: AbortController | null = null;
 
 onBeforeUnmount(() => controller?.abort());
 
-// Runs only when the user presses Search (or Enter). Nominatim's usage
-// policy doesn't allow searching on every keystroke.
 async function search() {
   const q = query.value.trim();
 
@@ -145,7 +141,6 @@ async function search() {
     searched.value = true;
   }
   catch (e) {
-    // A newer search replaced this one; nothing to show.
     if (e instanceof DOMException && e.name === 'AbortError') {
       return;
     }
@@ -162,7 +157,6 @@ function select(place: NominatimPlace) {
   emit('select', place);
 }
 
-// The small grey line under each result, e.g. "boundary · administrative · outline".
 function describePlace(place: NominatimPlace): string {
   const kind = [place.category, place.type]
     .filter(Boolean)

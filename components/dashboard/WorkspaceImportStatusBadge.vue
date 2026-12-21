@@ -117,7 +117,6 @@ const statusDetails = computed<StatusDetails>(() => {
     ? statusDetailsByStatus.NA
     : statusDetailsByStatus[props.status] ?? statusDetailsByStatus.failed;
 
-  // When a failed badge can be clicked for details, say so in the label.
   return clickable.value
     ? {
         ...details,

@@ -5,13 +5,6 @@ export type WorkspaceType = 'osw' | 'pathways' | 'flex';
 export type WorkspaceAppAccess = 0 | 1 | 2;
 export type WorkspaceRole = 'lead' | 'validator' | 'contributor';
 
-// Where a workspace's data import stands:
-//   queued      → waiting to start ("Queued")
-//   in-progress → running ("Importing")
-//   completed   → done ("Ready")
-//   failed      → didn't work ("Failed")
-//   NA          → a blank workspace, nothing to import
-//   empty       → the API couldn't tell us
 export type WorkspaceImportStatus = 'NA' | 'queued' | 'failed' | 'in-progress' | 'completed' | 'empty';
 
 export interface WorkspaceJobResponse {
@@ -78,16 +71,10 @@ export interface WorkspaceCreation {
   createdByName?: string;
 }
 
-// The area an OSM import covers. Always one polygon (one outer ring, no
-// holes, no multi-part shapes), in plain longitude/latitude.
 export type OsmRegionBoundary = Feature<Polygon>;
 
-// How the user picked the area: drew a polygon, searched, or uploaded a file.
-// Sent along just so the backend can record it.
 export type OsmRegionBoundarySource = 'polygon' | 'search' | 'upload';
 
-// What POST /workspaces/from-osm accepts. `polygon` is GeoJSON geometry, not a
-// Feature or an array of geometries.
 export interface WorkspaceOsmRegionCreation {
   title: string;
   description?: string;
@@ -97,7 +84,6 @@ export interface WorkspaceOsmRegionCreation {
 
 export interface WorkspaceOsmRegionCreationResult {
   workspaceId: WorkspaceId;
-  // The import job's id, if the API sends one back.
   jobId?: number;
 }
 

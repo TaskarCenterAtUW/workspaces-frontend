@@ -72,8 +72,6 @@ import { MAX_POLYGON_BYTES, MAX_POLYGON_LABEL, plainAreaWarning } from '~/util/o
 
 import type { OsmRegionBoundary } from '~/types/workspaces';
 
-// Big enough for any sensible boundary; anything larger is probably a whole dataset.
-// Same as the polygon limit: a file bigger than that can't hold a polygon we can send.
 const MAX_UPLOAD_BYTES = MAX_POLYGON_BYTES;
 const maxUploadLabel = MAX_POLYGON_LABEL;
 
@@ -82,18 +80,15 @@ const emit = defineEmits<{
 }>();
 
 const fileInput = useTemplateRef<HTMLInputElement>('fileInput');
-// True while a file is dragged over the drop area, to highlight it.
 const dragging = ref(false);
 const fileName = ref('');
 const error = ref<string | null>(null);
 const warning = ref<string | null>(null);
 
-// A file picked with the file chooser.
 function onFileChange(event: Event) {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
 
-  // Cleared so choosing the same file again (after fixing it) reads it again.
   input.value = '';
 
   if (file) {
@@ -101,7 +96,6 @@ function onFileChange(event: Event) {
   }
 }
 
-// A file dropped onto the box.
 function onDrop(event: DragEvent) {
   dragging.value = false;
 
@@ -112,8 +106,6 @@ function onDrop(event: DragEvent) {
   }
 }
 
-// Reads the file and checks it holds a usable polygon. If it does, the page
-// gets it; if not, we show what's wrong.
 async function readBoundary(file: File) {
   fileName.value = file.name;
   error.value = null;
@@ -129,11 +121,8 @@ async function readBoundary(file: File) {
 
     rejectMultiplePolygons(content);
 
-    // Same coordinate and area checks as a project's area upload. Holes and
-    // unrelated non-polygon features may still be ignored with a warning.
     const result = parseProjectWizardAoiFileContent(content);
 
-    // Say in plain words what was left out of the file, if anything.
     warning.value = plainAreaWarning(result.warning, 'file');
     emit('upload', result.feature, file.name);
   }
@@ -142,10 +131,6 @@ async function readBoundary(file: File) {
   }
 }
 
-// The shared AOI parser deliberately chooses the largest polygon from a
-// multi-part upload. This flow must be stricter: importing its bbox would also
-// include everything between disjoint polygons, which can be unexpectedly
-// large. Count typed GeoJSON polygon geometries before normalizing the file.
 function rejectMultiplePolygons(content: string) {
   let value: unknown;
 
@@ -153,7 +138,7 @@ function rejectMultiplePolygons(content: string) {
     value = JSON.parse(content) as unknown;
   }
   catch {
-    return; // The shared parser supplies the standard invalid-JSON message.
+    return;
   }
 
   let polygonCount = 0;

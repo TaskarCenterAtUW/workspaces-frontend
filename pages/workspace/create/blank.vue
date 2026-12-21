@@ -97,8 +97,6 @@ const projectGroupId = ref<string | null>(null);
 const datasetType = ref<string | null>('osw');
 const detailsValid = ref(false);
 
-// Chosen before the form renders: the picker shows a group set any later only
-// after the page next re-renders.
 projectGroupId.value = getEligibleProjectGroupsForType(datasetType.value ?? undefined)[0]?.tdei_project_group_id ?? null;
 
 const complete = computed(() => detailsValid.value);

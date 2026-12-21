@@ -16,7 +16,6 @@
       role="application"
       aria-label="Map for choosing the import area. Use the drawing tools, place search or file upload to set the boundary."
     />
-    <!-- A small hint at the top of the map so people know what to click next. -->
     <div
       v-if="hint"
       class="region-map-hint"
@@ -49,7 +48,6 @@ import type { OsmRegionBoundary, OsmRegionBoundarySource } from '~/types/workspa
 
 interface Props {
   boundary?: OsmRegionBoundary | null;
-  // True while the user is drawing a polygon (the one drawing tool).
   drawing?: boolean;
 }
 
@@ -58,15 +56,11 @@ const props = withDefaults(defineProps<Props>(), {
   drawing: false
 });
 const emit = defineEmits<{
-  // A brand new polygon was drawn.
   'update:boundary': [boundary: OsmRegionBoundary, source: OsmRegionBoundarySource];
-  // The user moved, added or removed a corner of the current shape.
   'edit': [boundary: OsmRegionBoundary];
-  // Drawing turns itself off once a polygon is finished or Esc is pressed.
   'update:drawing': [drawing: boolean];
 }>();
 
-// Before anything is chosen we show the continental US, where most TDEI data is.
 const START_CENTER: LngLat = [-98, 39];
 const START_ZOOM = 2.5;
 const FIT_MAX_ZOOM = 15;
@@ -79,24 +73,16 @@ const MIDPOINT_LAYER = 'osm-region-midpoint';
 
 const mapRef = useTemplateRef<HTMLDivElement>('mapRef');
 const mapReady = ref(false);
-// How many corner handles are actually on screen. The map draws new data a
-// frame or two after we hand it over, so this updates once it has. Tests wait
-// on it (data-corners) before grabbing a corner.
 const renderedCorners = ref(0);
 let waitingForIdle = false;
 
 let regionMap: import('maplibre-gl').Map | null = null;
-// Set when the component goes away, so a map that finishes loading late gets cleaned up.
 let disposed = false;
-// When the shape changes because of something done on the map itself
-// (drawing or dragging), we don't want the camera to jump around.
 let skipNextFrame = false;
 
-// Drawing in progress: the corners clicked so far, and where the mouse is.
 let draftCorners: LngLat[] = [];
 let pointer: LngLat | null = null;
 
-// Editing in progress: which corner is being dragged, if any.
 let draggedCorner: number | null = null;
 
 const hint = computed(() => {
@@ -116,7 +102,6 @@ onMounted(async () => {
 
   const handle = await createMaplibreMap(mapRef.value, { center: START_CENTER, zoom: START_ZOOM });
 
-  // The user may have left the page while maplibre was loading.
   if (disposed) {
     handle.map.remove();
     return;
@@ -131,12 +116,10 @@ onMounted(async () => {
 
   addLayers();
 
-  // Drawing
   regionMap.on('click', handleClick);
   regionMap.on('dblclick', handleDoubleClick);
   regionMap.on('mousemove', handleMouseMove);
 
-  // Editing corners (mouse and touch)
   regionMap.on('mousedown', CORNER_LAYER, startCornerDrag);
   regionMap.on('mousedown', MIDPOINT_LAYER, startMidpointDrag);
   regionMap.on('touchstart', CORNER_LAYER, startCornerDrag);
@@ -148,7 +131,6 @@ onMounted(async () => {
   regionMap.on('mouseleave', CORNER_LAYER, resetCursor);
   regionMap.on('mouseleave', MIDPOINT_LAYER, resetCursor);
 
-  // A drag can end outside the map, so listen on the whole window.
   window.addEventListener('mouseup', endDrag);
   window.addEventListener('touchend', endDrag);
   window.addEventListener('keydown', handleKeydown);
@@ -168,8 +150,6 @@ onBeforeUnmount(() => {
   regionMap = null;
 });
 
-// Redraw whenever the shape changes, and zoom to it if it came from
-// outside the map (a search result or an uploaded file).
 watch(() => props.boundary, () => {
   syncSources();
 
@@ -181,13 +161,11 @@ watch(() => props.boundary, () => {
   frameBoundary();
 }, { deep: true });
 
-// Turning drawing on or off throws away any half-drawn polygon.
 watch(() => props.drawing, () => {
   discardDraft();
   resetCursor();
 });
 
-// Lets the page zoom the map somewhere, e.g. to a searched place.
 function frame(bounds: Bounds) {
   regionMap?.fitBounds(bounds, { padding: 48, maxZoom: FIT_MAX_ZOOM, duration: 500 });
 }
@@ -202,8 +180,6 @@ function frameBoundary() {
   }
 }
 
-// Sets up everything we draw on the map, bottom to top:
-// the shape, the shape being drawn, then the edit handles.
 function addLayers() {
   if (!regionMap) {
     return;
@@ -213,8 +189,6 @@ function addLayers() {
   regionMap.addSource(DRAFT_SOURCE, { type: 'geojson', data: emptyCollection() });
   regionMap.addSource(HANDLE_SOURCE, { type: 'geojson', data: emptyCollection() });
 
-  // Same look as the project wizard's map (see POLYGON_EDITOR_PAINT).
-  // The chosen area
   regionMap.addLayer({
     id: 'osm-region-boundary-fill',
     type: 'fill',
@@ -228,7 +202,6 @@ function addLayers() {
     paint: POLYGON_EDITOR_PAINT.areaLine
   });
 
-  // The polygon while it's being drawn, and the guide line out to the mouse
   regionMap.addLayer({
     id: 'osm-region-draft-fill',
     type: 'fill',
@@ -258,7 +231,6 @@ function addLayers() {
     paint: POLYGON_EDITOR_PAINT.draftCorner
   });
 
-  // Small faded dots halfway along each side: drag one to add a corner.
   regionMap.addLayer({
     id: MIDPOINT_LAYER,
     type: 'circle',
@@ -267,7 +239,6 @@ function addLayers() {
     paint: POLYGON_EDITOR_PAINT.midpoint
   });
 
-  // A dot on every corner: drag to move, double-click to remove.
   regionMap.addLayer({
     id: CORNER_LAYER,
     type: 'circle',
@@ -281,7 +252,6 @@ function emptyCollection(): FeatureCollection {
   return { type: 'FeatureCollection', features: [] };
 }
 
-// Pushes the current shape, drawing and handles to the map.
 function syncSources() {
   if (!regionMap || !mapReady.value) {
     return;
@@ -293,7 +263,6 @@ function syncSources() {
   (regionMap.getSource(DRAFT_SOURCE) as GeoJSONSource | undefined)?.setData(draftCollection());
   (regionMap.getSource(HANDLE_SOURCE) as GeoJSONSource | undefined)?.setData(handleCollection());
 
-  // Once the map has finished drawing, record how many corners it shows.
   if (!waitingForIdle) {
     waitingForIdle = true;
     regionMap.once('idle', () => {
@@ -307,8 +276,6 @@ function pointFeature(coordinates: LngLat, properties: Record<string, unknown>):
   return { type: 'Feature', geometry: { type: 'Point', coordinates }, properties };
 }
 
-// The dots for editing: one on each corner, and one halfway along each side.
-// Hidden while drawing, so clicks go to the new polygon.
 function handleCollection(): FeatureCollection {
   if (props.drawing || !props.boundary) {
     return emptyCollection();
@@ -328,9 +295,6 @@ function handleCollection(): FeatureCollection {
   return { type: 'FeatureCollection', features };
 }
 
-// The shape while it's being drawn, as the project wizard shows it: the
-// corners, a guide line through them out to the mouse, and once there are
-// three points, the shaded polygon the user would get.
 function draftCollection(): FeatureCollection {
   if (!props.drawing || draftCorners.length === 0) {
     return emptyCollection();
@@ -352,7 +316,6 @@ function draftCollection(): FeatureCollection {
   return { type: 'FeatureCollection', features };
 }
 
-// The polygon as it would be if the mouse were the next corner.
 function previewShape(): OsmRegionBoundary | null {
   return pointer && draftCorners.length >= 2 ? withCorners([...draftCorners, pointer]) : null;
 }
@@ -361,8 +324,6 @@ function lngLatOf(event: MapMouseEvent | MapTouchEvent): LngLat {
   return [event.lngLat.lng, event.lngLat.lat];
 }
 
-// ---- Drawing ----
-
 function handleClick(event: MapMouseEvent) {
   if (!props.drawing) {
     return;
@@ -370,7 +331,6 @@ function handleClick(event: MapMouseEvent) {
 
   const point = lngLatOf(event);
 
-  // A double-click sends two clicks on the same spot; only keep one of them.
   const last = draftCorners[draftCorners.length - 1];
 
   if (!last || last[0] !== point[0] || last[1] !== point[1]) {
@@ -386,7 +346,6 @@ function handleDoubleClick(event: MapMouseEvent) {
     return;
   }
 
-  // Stop the map zooming in on a double-click while drawing.
   event.preventDefault();
   finishPolygon();
 }
@@ -420,7 +379,6 @@ function finishPolygon() {
   skipNextFrame = true;
   discardDraft();
   emit('update:boundary', shape, 'polygon');
-  // Turn drawing off so the next click doesn't start a new polygon by accident.
   emit('update:drawing', false);
 }
 
@@ -430,15 +388,12 @@ function discardDraft() {
   syncSources();
 }
 
-// ---- Editing corners ----
-
 function handleIndex(event: MapLayerMouseEvent | MapLayerTouchEvent): number | null {
   const index = event.features?.[0]?.properties?.index;
 
   return typeof index === 'number' ? index : null;
 }
 
-// Grab a corner: stop the map panning so the drag moves the corner instead.
 function startCornerDrag(event: MapLayerMouseEvent | MapLayerTouchEvent) {
   const index = handleIndex(event);
 
@@ -452,7 +407,6 @@ function startCornerDrag(event: MapLayerMouseEvent | MapLayerTouchEvent) {
   regionMap.getCanvas().style.cursor = 'grabbing';
 }
 
-// Grab a midpoint: it becomes a real corner right there, and we drag that.
 function startMidpointDrag(event: MapLayerMouseEvent | MapLayerTouchEvent) {
   const index = handleIndex(event);
 
@@ -481,7 +435,6 @@ function moveDraggedCorner(point: LngLat) {
   emitEditedFeature(movePolygonVertex(props.boundary, draggedCorner, point));
 }
 
-// Let go of a corner: panning works again.
 function endDrag() {
   if (draggedCorner === null || !regionMap) {
     return;
@@ -492,7 +445,6 @@ function endDrag() {
   resetCursor();
 }
 
-// Double-click a corner to delete it, as long as a real shape is left.
 function removeCorner(event: MapLayerMouseEvent) {
   const index = handleIndex(event);
 
@@ -500,7 +452,6 @@ function removeCorner(event: MapLayerMouseEvent) {
     return;
   }
 
-  // Don't zoom in, even if we can't remove the corner.
   event.preventDefault();
 
   emitEditedFeature(removePolygonVertex(props.boundary, index));
@@ -508,13 +459,10 @@ function removeCorner(event: MapLayerMouseEvent) {
 
 function emitEditedFeature(edited: OsmRegionBoundary | null) {
   if (edited) {
-    // An edit made on the map shouldn't move the camera.
     skipNextFrame = true;
     emit('edit', edited);
   }
 }
-
-// ---- Cursor ----
 
 function showGrabCursor() {
   if (regionMap && !props.drawing && draggedCorner === null) {
@@ -522,7 +470,6 @@ function showGrabCursor() {
   }
 }
 
-// Crosshair while drawing, otherwise a "grab" hand, as on the project wizard's map.
 function resetCursor() {
   if (!regionMap || draggedCorner !== null) {
     return;
@@ -530,7 +477,6 @@ function resetCursor() {
 
   regionMap.getCanvas().style.cursor = props.drawing ? 'crosshair' : 'grab';
 
-  // Double-click finishes a polygon, so it can't also zoom while drawing.
   if (props.drawing) {
     regionMap.doubleClickZoom.disable();
   }
@@ -555,7 +501,6 @@ function resetCursor() {
   inset: 0;
 }
 
-// The dark pill at the top of the map with "what to do next".
 .region-map-hint {
   position: absolute;
   top: 12px;

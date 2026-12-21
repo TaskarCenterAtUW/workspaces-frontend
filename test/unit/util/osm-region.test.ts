@@ -15,7 +15,6 @@ import {
 import type { Polygon, Position } from 'geojson';
 import type { NominatimPlace } from '~/services/nominatim';
 
-// Twice the signed area: positive for counter-clockwise rings.
 function signedArea(ring: Position[]) {
   let total = 0;
 
@@ -105,7 +104,6 @@ describe('corners', () => {
 });
 
 describe('boundary measurements', () => {
-  // About 1 km on each side near the equator.
   const square = rectangleBoundary([0, 0], [0.009, 0.009])!;
 
   it('boundaryBounds gives the box around the polygon', () => {

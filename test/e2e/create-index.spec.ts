@@ -74,7 +74,6 @@ test.describe('create landing page', () => {
     await expect(file).toHaveAttribute('href', '/workspace/create/file');
     await expect(osm).toHaveAttribute('href', '/workspace/create/osm');
 
-    // ARIA snapshot of the four-card grid (stable structure, no images).
     await expect(page.locator('.row.row-cols-1')).toMatchAriaSnapshot();
   });
 

@@ -11,7 +11,6 @@
 
 <template>
   <app-page class="create-osm-page">
-    <!-- Two columns: the form on the left, the map on the right (stacked on small screens). -->
     <div class="create-osm-layout">
       <aside
         class="create-osm-panel"
@@ -48,7 +47,6 @@
           </div>
         </header>
 
-        <!-- Step 1: pick the area by drawing, searching or uploading. -->
         <section
           class="create-osm-section"
           aria-labelledby="create-osm-area-heading"
@@ -95,9 +93,7 @@
             aria-labelledby="create-osm-tab-draw"
             class="create-osm-tabpanel"
           >
-            <!-- Changes with what the user is doing, so it's always the next step. -->
             <p class="create-osm-help">{{ drawHelp }}</p>
-            <!-- The one drawing tool. Press it to start, press it again to stop. -->
             <button
               class="btn create-osm-tool"
               :class="{ 'create-osm-tool-active': drawing }"
@@ -138,7 +134,6 @@
             <osm-region-boundary-upload @upload="onBoundaryUploaded" />
           </div>
 
-          <!-- What's selected right now, how big it is, and a way to clear it. -->
           <div
             v-if="boundary"
             class="create-osm-boundary"
@@ -174,7 +169,6 @@
           >
             No area selected yet.
           </p>
-          <!-- Shown when we had to trim a searched place down to one polygon. -->
           <div
             v-if="boundary && boundaryWarning"
             class="alert alert-warning py-2 mt-2 mb-0 create-osm-warning"
@@ -182,7 +176,6 @@
           >
             {{ boundaryWarning }}
           </div>
-          <!-- The backend takes polygons up to 1 MB. Big outlines (a whole state, say) can go over. -->
           <div
             v-if="polygonSize !== null && polygonSize > MAX_POLYGON_BYTES"
             class="alert alert-danger py-2 mt-2 mb-0"
@@ -191,7 +184,6 @@
             This area's outline is {{ formatBytes(polygonSize) }}, over the {{ MAX_POLYGON_LABEL }} limit.
             Make it simpler: remove corners on the map (double-click them), choose a smaller place, or draw your own polygon.
           </div>
-          <!-- The Draw tab already says this, so only show it on Search and Upload. -->
           <p
             v-if="boundary && activeTab !== 'draw'"
             class="create-osm-edit-tip"
@@ -200,7 +192,6 @@
           </p>
         </section>
 
-        <!-- Step 2: name the workspace and pick its project group. -->
         <section
           class="create-osm-section"
           aria-labelledby="create-osm-details-heading"
@@ -272,7 +263,6 @@
         </footer>
       </aside>
 
-      <!-- The map, where shapes are drawn and every area can be reshaped. -->
       <div class="create-osm-map">
         <osm-region-map
           ref="regionMap"
@@ -293,6 +283,7 @@ import 'vue3-toastify/dist/index.css';
 import createOsmIcon from '~/assets/img/create_osm.svg';
 import infoIcon from '~/assets/img/info-icon.svg';
 import { workspacesClient } from '~/services/index';
+import { resolveHttpErrorMessage } from '~/services/http';
 import { LoadingContext } from '~/services/loading';
 import { formatArea } from '~/util/area';
 import {
@@ -307,7 +298,6 @@ import {
 import type { NominatimPlace } from '~/services/nominatim';
 import type { OsmRegionBoundary, OsmRegionBoundarySource } from '~/types/workspaces';
 
-// The three ways to pick an area, shown as tabs.
 type AreaTab = 'draw' | 'search' | 'upload';
 
 const AREA_TABS: ReadonlyArray<{ id: AreaTab; label: string; icon: string }> = [
@@ -316,7 +306,6 @@ const AREA_TABS: ReadonlyArray<{ id: AreaTab; label: string; icon: string }> = [
   { id: 'upload', label: 'Upload', icon: 'upload_file' }
 ];
 
-// What we call the area in the summary when it has no name of its own.
 const SOURCE_LABELS: Record<OsmRegionBoundarySource, string> = {
   polygon: 'Drawn polygon',
   search: 'Search result',
@@ -331,7 +320,6 @@ const {
 
 await loadCapabilities();
 
-// Nobody without a data generator or POC role can create workspaces, so send them back.
 if (!canCreateAnyWorkspace.value) {
   await navigateTo('/dashboard');
 }
@@ -340,34 +328,23 @@ const creating = reactive(new LoadingContext());
 const regionMap = useTemplateRef<{ frame: (bounds: NominatimPlace['bounds']) => void }>('regionMap');
 const { areaUnit, selectAreaUnit } = useAreaDisplayUnit();
 
-// Area state
 const activeTab = ref<AreaTab>('draw');
-// True while the user is drawing a polygon on the map.
 const drawing = ref(false);
 const boundary = ref<OsmRegionBoundary | null>(null);
 const boundarySource = ref<OsmRegionBoundarySource | null>(null);
-// A place or file name to show instead of "Drawn polygon".
 const boundaryName = ref<string | null>(null);
-// True once the user has moved, added or removed a corner on the map.
 const boundaryEdited = ref(false);
-// Set when a searched place had to be trimmed to one polygon.
 const boundaryWarning = ref<string | null>(null);
 const selectedPlaceId = ref<number | null>(null);
 
-// Workspace details state
 const workspaceTitle = ref('');
 const workspaceDescription = ref('');
 const projectGroupId = ref<string | null>(null);
-// An OSM import always makes an OpenSidewalks workspace, so there's no type picker.
 const datasetType = ref<string | null>('osw');
 const detailsValid = ref(false);
 
-// Pick the first project group before the form shows up. If the picker sets
-// it later, the page doesn't notice and the box looks empty.
 projectGroupId.value = getEligibleProjectGroupsForType('osw')[0]?.tdei_project_group_id ?? null;
 
-// The Create button needs an area and a filled-in form, and stays off while saving.
-// The polygon's size as it would be sent; the backend's limit is 1 MB.
 const polygonSize = computed(() => boundary.value ? polygonBytes(boundary.value) : null);
 const complete = computed(() => detailsValid.value
   && polygonSize.value !== null
@@ -376,7 +353,6 @@ const complete = computed(() => detailsValid.value
 const boundaryLabel = computed(() =>
   boundaryName.value ?? (boundarySource.value ? SOURCE_LABELS[boundarySource.value] : 'Selected area')
 );
-// The line above the drawing tools: what to do next.
 const drawHelp = computed(() => {
   if (drawing.value) {
     return 'Now click on the map to place the corners. Press the button again to stop.';
@@ -395,13 +371,11 @@ const formattedArea = computed(() =>
 function selectTab(tab: AreaTab) {
   activeTab.value = tab;
 
-  // Leaving the Draw tab stops drawing, so map clicks don't add corners.
   if (tab !== 'draw') {
     drawing.value = false;
   }
 }
 
-// Every way of picking an area ends up here. A new area replaces the old one.
 function setBoundary(
   next: OsmRegionBoundary,
   source: OsmRegionBoundarySource,
@@ -423,8 +397,6 @@ function onBoundaryDrawn(next: OsmRegionBoundary, source: OsmRegionBoundarySourc
   setBoundary(next, source);
 }
 
-// A corner was dragged, added or removed. It's still the same area (same
-// name and source), just reshaped.
 function onBoundaryEdited(next: OsmRegionBoundary) {
   boundary.value = next;
   boundaryEdited.value = true;
@@ -433,7 +405,6 @@ function onBoundaryEdited(next: OsmRegionBoundary) {
 function onPlaceSelected(place: NominatimPlace) {
   const result = placeBoundary(place);
 
-  // Zoom to the place even if it has no area (a point), so the user can draw around it.
   regionMap.value?.frame(place.bounds);
 
   if (!result) {
@@ -462,8 +433,6 @@ async function handleCancel() {
   await navigateTo('/dashboard');
 }
 
-// Sends everything to the backend, which creates the workspace and queues
-// the import. Then we go to the dashboard, where it shows as Queued.
 async function create() {
   if (!complete.value || !boundary.value || !boundarySource.value) {
     return;
@@ -484,12 +453,11 @@ async function create() {
     ).workspaceId);
   }
   catch (e) {
-    // Keep everything the user entered so they can just try again.
-    toast.error(`Error creating workspace: ${e instanceof Error ? e.message : e}`);
+    const reason = await resolveHttpErrorMessage(e, 'Workspace could not be created.');
+    toast.error(`Error creating workspace: ${reason}`);
     return;
   }
 
-  // Open the dashboard with the new workspace already selected.
   await navigateTo({ path: '/dashboard', query: { workspace: String(workspaceId) } });
 }
 </script>

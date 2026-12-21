@@ -5,15 +5,6 @@ import { myWorkspaces, projectGroups, PROJECT_GROUP_ID } from '../mocks/fixtures
 
 import type { Page, Route } from '@playwright/test';
 
-// Generated from the @test outlines in pages/workspace/create/osm.vue and
-// components/osm-region/{Map,PlaceSearch,BoundaryUpload}.vue.
-//
-// The page creates the workspace with POST workspaces/from-osm, which queues an import job, then lands on the
-// dashboard with the new workspace selected and its status Queued.
-//
-// Place search goes to Nominatim, which E2E points at http://api.test/nominatim/
-// (VITE_NOMINATIM_URL in playwright.config.ts).
-
 const NEW_WORKSPACE_ID = 77;
 const COLD_ROUTE_TIMEOUT = 30_000;
 
@@ -105,7 +96,6 @@ async function fillDetails(page: Page) {
   await page.getByText('Puget Sound').click();
 }
 
-/** The map canvas, once its layers and handlers are in. */
 async function mapBox(page: Page) {
   await expect(page.locator('.region-map-canvas[data-map-ready]')).toBeVisible({ timeout: COLD_ROUTE_TIMEOUT });
   const box = await page.locator('.region-map-canvas canvas').boundingBox();
@@ -117,14 +107,11 @@ async function mapBox(page: Page) {
   return (fx: number, fy: number) => ({ x: box.x + box.width * fx, y: box.y + box.height * fy });
 }
 
-// Waits until the map shows this many corner handles, so they can be grabbed.
 const cornersShown = (page: Page, count: number) =>
   expect(page.locator(`.region-map-canvas[data-corners="${count}"]`)).toBeAttached();
 
 type At = (fx: number, fy: number) => { x: number; y: number };
 
-// Draws a four-cornered polygon with the one drawing tool: three clicks, then
-// a double-click on the last corner to finish. Corners are fractions of the map.
 async function drawSquare(page: Page, at: At, from = 0.3, to = 0.6) {
   await page.getByRole('button', { name: 'Draw polygon' }).click();
   await page.mouse.click(at(from, from).x, at(from, from).y);
@@ -152,7 +139,6 @@ test.describe('create workspace from OSM region', () => {
     await expect(page.getByRole('application', { name: /Map for choosing the import area/ })).toBeVisible();
     await expect(page.getByRole('tab', { name: /Draw/ })).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByLabel('Workspace Title')).toBeVisible();
-    // The type is fixed to OSW, so the Blank form's dataset type choice is left out.
     await expect(page.getByText('Dataset Type')).toHaveCount(0);
 
     await expect(page.locator('.create-osm-panel')).toMatchAriaSnapshot();
@@ -175,7 +161,6 @@ test.describe('create workspace from OSM region', () => {
     await cornersShown(page, 4);
     await expect(canvas).toHaveCSS('cursor', 'grab');
 
-    // The wizard's amber outline and corners are drawn; the old purple isn't.
     const COLOURS = { outline: '#cf9830', corner: '#f4c765', purple: '#4b2e83' };
     await expect.poll(async () => (await findColours(map, COLOURS)).outline.count).toBeGreaterThan(100);
     const pixels = await findColours(map, COLOURS);
@@ -194,7 +179,6 @@ test.describe('create workspace from OSM region', () => {
     await expect(createButton(page)).toBeDisabled();
 
     const at = await mapBox(page);
-    // Just the one tool: no rectangle or circle.
     await expect(page.getByRole('button', { name: 'Draw polygon' })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Rectangle' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Circle' })).toHaveCount(0);
@@ -203,7 +187,6 @@ test.describe('create workspace from OSM region', () => {
 
     await expect(selectedArea(page)).toContainText('Drawn polygon');
     await expect(selectedArea(page)).toContainText(/\d.*(km²|mi²)/);
-    // The tool turns off once the shape is done.
     await expect(page.getByRole('button', { name: 'Draw polygon' })).toHaveAttribute('aria-pressed', 'false');
     await expect(createButton(page)).toBeEnabled();
 
@@ -221,7 +204,6 @@ test.describe('create workspace from OSM region', () => {
     await fillDetails(page);
     const at = await mapBox(page);
 
-    // A square with corners at 30% and 60% of the map.
     await drawSquare(page, at);
     await expect(selectedArea(page)).toContainText('Drawn polygon');
     await expect(page.getByText('Drag a corner to move it')).toBeVisible();
@@ -235,21 +217,17 @@ test.describe('create workspace from OSM region', () => {
       await page.mouse.up();
     }
 
-    // Pull the bottom-right corner further out: the area grows and says "edited".
     await drag(at(0.6, 0.6), at(0.75, 0.75));
     await expect(selectedArea(page)).toContainText('edited');
     expect(await selectedArea(page).textContent()).not.toEqual(areaBefore);
 
-    // Drag the dot halfway along the top side upwards: that adds a fifth corner.
     await cornersShown(page, 4);
     await drag(at(0.45, 0.3), at(0.45, 0.15));
     await cornersShown(page, 5);
 
-    // Double-click the new corner to take it away again.
     await page.mouse.dblclick(at(0.45, 0.15).x, at(0.45, 0.15).y);
     await cornersShown(page, 4);
 
-    // And add it back. The request should contain all five edited corners.
     await drag(at(0.45, 0.3), at(0.45, 0.15));
     await cornersShown(page, 5);
 
@@ -259,7 +237,6 @@ test.describe('create workspace from OSM region', () => {
     const body = stubs.createdBodies[0]!;
     const polygon = body.polygon as { type: string; coordinates: number[][][] };
     expect(polygon.type).toBe('Polygon');
-    // Five corners plus the repeated first point that closes the ring.
     expect(polygon.coordinates[0]).toHaveLength(6);
     expect(polygon.coordinates[0]![0]).toEqual(polygon.coordinates[0]![5]);
   });
@@ -274,14 +251,12 @@ test.describe('create workspace from OSM region', () => {
     await cornersShown(page, 4);
     const square = await selectedArea(page).textContent();
 
-    // Removing a corner of the square leaves a triangle: half the area.
     await page.mouse.dblclick(at(0.3, 0.6).x, at(0.3, 0.6).y);
     await expect(selectedArea(page)).toContainText('edited');
     const triangle = await selectedArea(page).textContent();
     expect(triangle).not.toEqual(square);
     await cornersShown(page, 3);
 
-    // A triangle can't lose another corner.
     await page.mouse.dblclick(at(0.6, 0.6).x, at(0.6, 0.6).y);
     await page.waitForTimeout(300);
     expect(await selectedArea(page).textContent()).toEqual(triangle);
@@ -359,7 +334,6 @@ test.describe('create workspace from OSM region', () => {
     await page.getByRole('tab', { name: /Search/ }).click();
     const input = page.getByRole('searchbox', { name: 'Search for a place' });
     await input.fill('Capitol Hill');
-    // Typing alone never searches.
     await page.waitForTimeout(300);
     expect(stubs.searches).toEqual([]);
 
@@ -372,7 +346,6 @@ test.describe('create workspace from OSM region', () => {
     await results.getByRole('button', { name: /Capitol Hill, Seattle/ }).click();
     await expect(results.getByRole('button', { name: /Capitol Hill, Seattle/ })).toHaveAttribute('aria-pressed', 'true');
     await expect(selectedArea(page)).toContainText('Capitol Hill, Seattle');
-    // A searched area gets corner handles too, so it can be reshaped.
     await cornersShown(page, 4);
 
     await createButton(page).click();
@@ -447,14 +420,11 @@ test.describe('create workspace from OSM region', () => {
       buffer: Buffer.from(JSON.stringify({ type: 'FeatureCollection', features: [capitolHill].map(p => ({ type: 'Feature', geometry: p.geojson, properties: {} })) }))
     });
     await expect(selectedArea(page)).toContainText('area.geojson');
-    // So does an uploaded one.
     await cornersShown(page, 4);
   });
 
   // @test e2e: a polygon over 1 MB (as sent) can't be submitted: a message gives its size and the limit and says how to make it smaller, and Create Workspace stays disabled until it fits
   test('refuses a polygon over 1 MB, from a search or an upload', async ({ page }) => {
-    // A detailed outline: a ring of 32,000 corners with full-precision
-    // coordinates comes to about 1.2 MB of JSON.
     const ring = Array.from({ length: 32_000 }, (_, i) => {
       const angle = (i / 32_000) * 2 * Math.PI;
       return [-122.3 + 0.05 * Math.cos(angle) + 1e-12, 47.6 + 0.05 * Math.sin(angle) + 1e-12];
@@ -482,7 +452,6 @@ test.describe('create workspace from OSM region', () => {
     await expect(page.getByRole('alert')).toContainText(/outline is 1\.\d MB, over the 1 MB limit/);
     await expect(createButton(page)).toBeDisabled();
 
-    // Clearing it (or choosing a smaller area) lets the form go again.
     await selectedArea(page).getByRole('button', { name: 'Clear' }).click();
     await expect(page.getByText(/over the 1 MB limit/)).toHaveCount(0);
     await page.getByRole('tab', { name: /Draw/ }).click();
@@ -490,7 +459,6 @@ test.describe('create workspace from OSM region', () => {
     await expect(createButton(page)).toBeEnabled();
     expect(stubs.createdBodies).toEqual([]);
 
-    // An upload over 1 MB is refused before it is read.
     await page.getByRole('tab', { name: /Upload/ }).click();
     await page.getByLabel('Upload a GeoJSON boundary file').setInputFiles({
       name: 'big.geojson',
@@ -502,7 +470,10 @@ test.describe('create workspace from OSM region', () => {
 
   // @test e2e: if the API errors, an error message is shown and the form stays filled in
   test('shows an error when the API fails, keeping the form', async ({ page }) => {
-    await stubFlow(page, route => route.fulfill({ status: 500, json: { detail: 'boom' } }));
+    await stubFlow(page, route => route.fulfill({
+      status: 422,
+      json: { detail: [{ type: 'missing', loc: ['body', 'bbox'], msg: 'Field required' }] }
+    }));
     await openPage(page);
     await fillDetails(page);
     const at = await mapBox(page);
@@ -510,16 +481,13 @@ test.describe('create workspace from OSM region', () => {
 
     await createButton(page).click();
 
-    await expect(page.getByText(/Error creating workspace/)).toBeVisible();
+    await expect(page.getByText('Error creating workspace: bbox: Field required')).toBeVisible();
     await expect(page).toHaveURL(/\/workspace\/create\/osm$/);
     await expect(page.getByLabel('Workspace Title')).toHaveValue('Capitol Hill Sidewalks');
     await expect(page.getByLabel('Description (optional)')).toHaveValue('Downtown sidewalks');
     await expect(selectedArea(page)).toContainText('Drawn polygon');
   });
 
-  // The from-osm endpoint isn't in the vendored spec yet, so it is left out;
-  // the page's other workspaces API calls must still match (Nominatim shares
-  // the api.test host only in E2E). Drop the ignore once the spec includes it.
   test('its other API calls match the Swagger spec', async ({ page }) => {
     await stubFlow(page);
     const contract = recordContract(page, {

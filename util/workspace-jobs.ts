@@ -9,8 +9,6 @@ export function findFailedImportJob(jobs: WorkspaceJob[]): WorkspaceJob | undefi
     : undefined;
 }
 
-// True while an import hasn't finished yet: waiting in the queue, or running.
-// The data isn't all there yet, so the map, editors and merge wait for both.
 export function isImportPending(status: WorkspaceImportStatus | null | undefined): boolean {
   return status === 'queued' || status === 'in-progress';
 }

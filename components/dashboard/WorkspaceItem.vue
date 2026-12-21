@@ -26,7 +26,6 @@
           <span class="workspace-card-updated">Updated {{ updatedTime }}</span>
         </span>
 
-        <!-- Wrapped: the badge renders a fragment (it teleports its tooltip), so a class on it is dropped. -->
         <span
           v-if="listedImportStatus"
           class="workspace-card-import-status"
@@ -104,10 +103,7 @@ const emit = defineEmits<{
 const updatedTime = computed(() => formatElapsed(
   props.workspace.updatedAt ?? props.workspace.createdAt
 ));
-// Each workspace in the list shows where its import stands: Queued,
-// Importing, Ready or Failed. Blank workspaces and unknown statuses get no badge.
 const LISTED_IMPORT_STATUSES: WorkspaceImportStatus[] = ['queued', 'in-progress', 'completed', 'failed'];
-// Read out by screen readers after the name, so the status isn't only visual.
 const IMPORT_STATUS_ARIA_SUFFIXES: Partial<Record<WorkspaceImportStatus, string>> = {
   'queued': ', import queued',
   'in-progress': ', importing',

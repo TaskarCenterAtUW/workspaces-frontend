@@ -159,32 +159,6 @@ deployed), at `wsrapid.blob.core.windows.net/ideditor/{dev,stage,prod}/`, isn't
 checked there; its members are faked in
 [test/e2e/fake-editors.ts](test/e2e/fake-editors.ts).
 
-## Create from OSM region
-
-[pages/workspace/create/osm.vue](pages/workspace/create/osm.vue) creates an OSW
-workspace from an area chosen on a map: drawn (one tool, Draw polygon, which looks and
-works like the project wizard's; both maps take their style from `POLYGON_EDITOR_PAINT`
-in [services/polygon-editor.ts](services/polygon-editor.ts)), a Nominatim
-place (outline, else bounding box), or an uploaded GeoJSON (validated by the
-project wizard's AOI parser). The boundary is always one `Polygon`; uploaded
-`MultiPolygon` and multi-polygon files are rejected, while multi-part search
-results keep their largest part. Whatever its source, its corners can be
-dragged, added (drag a side's midpoint) and removed (double-click) on the map. The polygon, as sent, may be at most 1 MB (`MAX_POLYGON_BYTES`
-in [util/osm-region.ts](util/osm-region.ts)); uploads over 1 MB are refused.
-The page posts the selected area's GeoJSON `Polygon` geometry (not a Feature)
-to `workspaces/from-osm`. Nominatim is
-searched on submit only (its usage policy), at `VITE_NOMINATIM_URL`
-(`http://api.test/nominatim/` in e2e). Title and project group are
-[WorkspaceDetailsFields](components/WorkspaceDetailsFields.vue), shared with the
-Blank form; a page using it sets the initial project group before it renders,
-since a value the picker emits during setup never re-renders the page.
-
-Import statuses: `queued` (Queued), `in-progress` (Importing), `completed`
-(Ready), `failed` (Failed). `isImportPending()` in
-[util/workspace-jobs.ts](util/workspace-jobs.ts) covers the first two; use it
-rather than comparing to `'in-progress'`. The dashboard re-reads statuses every
-15 s while any import is pending.
-
 ## Background imagery
 
 When a workspace opens in Rapid, [util/rapid-background.ts](util/rapid-background.ts)
