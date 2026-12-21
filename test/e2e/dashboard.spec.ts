@@ -479,6 +479,9 @@ test.describe('dashboard', () => {
     await page.route('**/project-group-roles/**', route => route.fulfill({ json: projectGroups }));
     await page.route('**/workspaces/*/bbox', route => route.fulfill({ status: 204 }));
     await page.route('**/workspaces/*/jobs', EMPTY);
+    await page.route('**/workspaces/501', route => route.fulfill({
+      json: listed().find(workspace => workspace.id === 501)
+    }));
 
     await page.goto('/dashboard');
     const card = (id: number) => page.locator('.workspace-card', { hasText: `Import ${id}` });

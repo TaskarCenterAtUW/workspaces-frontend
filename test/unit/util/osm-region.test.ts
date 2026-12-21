@@ -3,6 +3,7 @@ import {
   boundaryAreaSquareKilometers,
   boundaryBounds,
   boundaryCorners,
+  boundaryHasArea,
   isPolygonTooLarge,
   MAX_POLYGON_BYTES,
   placeBoundary,
@@ -113,6 +114,12 @@ describe('boundary measurements', () => {
 
   it('boundaryAreaSquareKilometers is about 1 for a 1 km square', () => {
     expect(boundaryAreaSquareKilometers(square)).toBeCloseTo(1, 1);
+  });
+
+  it('boundaryHasArea rejects a flat boundary', () => {
+    expect(boundaryHasArea(square)).toBe(true);
+    expect(boundaryHasArea(withCorners([[0, 0], [1, 1], [2, 2]]))).toBe(false);
+    expect(boundaryHasArea(null)).toBe(false);
   });
 });
 

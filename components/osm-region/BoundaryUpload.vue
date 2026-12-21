@@ -153,21 +153,37 @@ function rejectMultiplePolygons(content: string) {
     visited.add(item);
     const record = item as Record<string, unknown>;
 
-    if (record.type === 'MultiPolygon') {
-      hasMultiPolygon = true;
-      return;
+    switch (record.type) {
+      case 'Feature':
+        inspect(record.geometry);
+        return;
+      case 'FeatureCollection':
+        inspect(record.features);
+        return;
+      case 'GeometryCollection':
+        inspect(record.geometries);
+        return;
+      case 'MultiPolygon':
+        hasMultiPolygon = true;
+        return;
+      case 'Polygon':
+        polygonCount += 1;
+        return;
+      case 'Point':
+      case 'MultiPoint':
+      case 'LineString':
+      case 'MultiLineString':
+        return;
     }
 
-    if (record.type === 'Polygon') {
-      polygonCount += 1;
-      return;
+    if ('coordinates' in record) {
+      const depth = coordinateDepth(record.coordinates);
+      hasMultiPolygon ||= depth === 3;
+      polygonCount += depth === 1 || depth === 2 ? 1 : 0;
     }
 
-    for (const nested of Object.values(record)) {
-      if (Array.isArray(nested)) {
-        nested.forEach(inspect);
-      }
-      else {
+    for (const [key, nested] of Object.entries(record)) {
+      if (key !== 'coordinates' && key !== 'properties') {
         inspect(nested);
       }
     }
@@ -178,6 +194,18 @@ function rejectMultiplePolygons(content: string) {
   if (hasMultiPolygon || polygonCount > 1) {
     throw new Error('MultiPolygon boundaries are not supported. Upload a single Polygon.');
   }
+}
+
+function coordinateDepth(value: unknown): number {
+  let depth = -1;
+  let item = value;
+
+  while (Array.isArray(item)) {
+    item = item[0];
+    depth += 1;
+  }
+
+  return typeof item === 'number' ? depth : -1;
 }
 </script>
 

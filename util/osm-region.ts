@@ -14,6 +14,7 @@ import {
   calculateProjectWizardAoiAreaSquareKilometers,
   getProjectWizardAoiBounds,
   getProjectWizardAoiVertices,
+  normalizeProjectWizardAoiFeature,
   normalizeProjectWizardAoiInput
 } from '~/services/project-wizard-aoi';
 
@@ -77,6 +78,20 @@ export function withCorners(corners: Position[]): OsmRegionBoundary | null {
 
 export function boundaryAreaSquareKilometers(boundary: OsmRegionBoundary): number {
   return calculateProjectWizardAoiAreaSquareKilometers(boundary);
+}
+
+export function boundaryHasArea(boundary: OsmRegionBoundary | null): boolean {
+  if (!boundary) {
+    return false;
+  }
+
+  try {
+    normalizeProjectWizardAoiFeature(boundary);
+    return true;
+  }
+  catch {
+    return false;
+  }
 }
 
 export function plainAreaWarning(warning: string | null, from: 'place' | 'file'): string | null {

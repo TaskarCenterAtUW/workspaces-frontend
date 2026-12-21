@@ -288,6 +288,7 @@ import { LoadingContext } from '~/services/loading';
 import { formatArea } from '~/util/area';
 import {
   boundaryAreaSquareKilometers,
+  boundaryHasArea,
   formatBytes,
   MAX_POLYGON_BYTES,
   MAX_POLYGON_LABEL,
@@ -346,9 +347,11 @@ const detailsValid = ref(false);
 projectGroupId.value = getEligibleProjectGroupsForType('osw')[0]?.tdei_project_group_id ?? null;
 
 const polygonSize = computed(() => boundary.value ? polygonBytes(boundary.value) : null);
+const boundaryArea = computed(() => boundary.value ? boundaryAreaSquareKilometers(boundary.value) : 0);
 const complete = computed(() => detailsValid.value
   && polygonSize.value !== null
   && polygonSize.value <= MAX_POLYGON_BYTES
+  && boundaryHasArea(boundary.value)
   && !creating.active);
 const boundaryLabel = computed(() =>
   boundaryName.value ?? (boundarySource.value ? SOURCE_LABELS[boundarySource.value] : 'Selected area')
@@ -364,7 +367,7 @@ const drawHelp = computed(() => {
 });
 const formattedArea = computed(() =>
   boundary.value
-    ? formatArea(boundaryAreaSquareKilometers(boundary.value), areaUnit.value)
+    ? formatArea(boundaryArea.value, areaUnit.value)
     : ''
 );
 

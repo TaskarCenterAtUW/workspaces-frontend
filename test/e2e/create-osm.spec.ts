@@ -283,6 +283,22 @@ test.describe('create workspace from OSM region', () => {
     await expect(selectedArea(page)).toContainText('Drawn polygon');
   });
 
+  test('does not submit a drawn polygon with no area', async ({ page }) => {
+    const stubs = await stubFlow(page);
+    await openPage(page);
+    await fillDetails(page);
+    const at = await mapBox(page);
+
+    await page.getByRole('button', { name: 'Draw polygon' }).click();
+    await page.mouse.click(at(0.3, 0.5).x, at(0.3, 0.5).y);
+    await page.mouse.click(at(0.45, 0.5).x, at(0.45, 0.5).y);
+    await page.mouse.dblclick(at(0.6, 0.5).x, at(0.6, 0.5).y);
+
+    await expect(selectedArea(page)).toContainText('Drawn polygon');
+    await expect(createButton(page)).toBeDisabled();
+    expect(stubs.createdBodies).toEqual([]);
+  });
+
   // @test e2e: submitting POSTs workspaces/from-osm with the title, description, project group and Polygon, then lands on the dashboard with the
   //            new workspace selected and its status Queued
   test('sends the drawn Polygon and lands on the dashboard with the import Queued', async ({ page }) => {
@@ -413,6 +429,31 @@ test.describe('create workspace from OSM region', () => {
     });
     await expect(page.getByRole('alert')).toContainText('MultiPolygon boundaries are not supported');
     await expect(page.getByText('No area selected yet.')).toBeVisible();
+
+    await fileInput.setInputFiles({
+      name: 'untyped-islands.geojson',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({
+        coordinates: [capitolHill.geojson.coordinates, capitolHill.geojson.coordinates]
+      }))
+    });
+    await expect(page.getByRole('alert')).toContainText('MultiPolygon boundaries are not supported');
+
+    await fileInput.setInputFiles({
+      name: 'feature.geojson',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify({
+        type: 'Feature',
+        geometry: capitolHill.geojson,
+        properties: {
+          previousBoundary: {
+            type: 'MultiPolygon',
+            coordinates: [capitolHill.geojson.coordinates]
+          }
+        }
+      }))
+    });
+    await expect(selectedArea(page)).toContainText('feature.geojson');
 
     await fileInput.setInputFiles({
       name: 'area.geojson',

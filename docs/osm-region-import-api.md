@@ -92,10 +92,12 @@ is one:
 | `completed` | Ready | Data loaded. |
 | `failed` | Failed | Job failed; details from `GET workspaces/{id}/jobs`. |
 
-While any listed workspace is `queued` or `in-progress`, the dashboard re-reads
-`GET workspaces/mine` every 15 seconds. `importStatus` isn't in the vendored
-OpenAPI spec yet (`test/contract/openapi.json`); please add it, and the new
-endpoint, so the contract tests can cover them.
+The dashboard reads `GET workspaces/mine` when it opens and when the user clicks
+Refresh, through `refreshWorkspaces()`. It does not poll import status, so users
+must refresh or reopen the dashboard to see a queued or in-progress import's
+latest state. `importStatus` isn't in the vendored OpenAPI spec yet
+(`test/contract/openapi.json`); please add it, and the new endpoint, so the
+contract tests can cover them.
 
 ## Place search
 

@@ -79,7 +79,11 @@ export function movePolygonVertex(
   }
 
   vertices.splice(vertexIndex, 1, coordinate as [number, number]);
-  return buildProjectWizardAoiFeatureFromVertices(vertices);
+  const moved = buildProjectWizardAoiFeatureFromVertices(vertices);
+
+  return moved && getProjectWizardAoiVertices(moved).length === vertices.length
+    ? moved
+    : null;
 }
 
 export function removePolygonVertex(

@@ -48,4 +48,12 @@ describe('polygon editor', () => {
     expect(removePolygonVertex(triangle, 0)).toBeNull();
     expect(movePolygonVertex(square, 99, [1, 1])).toBeNull();
   });
+
+  it('does not shorten a polygon when an end corner overlaps the other end', () => {
+    expect(movePolygonVertex(square, 3, [0, 0])).toBeNull();
+    expect(movePolygonVertex(square, 0, [0, 4])).toBeNull();
+
+    expect(movePolygonVertex(square, 3, [-1, 4])?.geometry.coordinates[0])
+      .toEqual([[0, 0], [4, 0], [4, 4], [-1, 4], [0, 0]]);
+  });
 });
