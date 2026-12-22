@@ -677,7 +677,8 @@ describe('SettingsPanelApps', () => {
 
       expect(toast.error).toHaveBeenCalledWith(
         'Quest definition saved, but Publish and conflict handling were not: '
-        + 'Input should be 0, 1 or 2; Input should be a valid boolean.'
+        + 'externalAppAccess: Input should be 0, 1 or 2; '
+        + 'overrideConflicts: Input should be a valid boolean.'
       );
     });
 

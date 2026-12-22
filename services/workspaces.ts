@@ -25,6 +25,8 @@ import type {
   WorkspaceId,
   WorkspaceJob,
   WorkspaceMember,
+  WorkspaceOsmRegionCreation,
+  WorkspaceOsmRegionCreationResult,
   WorkspacePatch,
   WorkspaceRole,
   WorkspaceTeam,
@@ -235,6 +237,25 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     }
 
     return workspaceId;
+  }
+
+  async createWorkspaceFromOsmRegion(
+    workspace: WorkspaceOsmRegionCreation
+  ): Promise<WorkspaceOsmRegionCreationResult> {
+    const response = await this._post('workspaces/from-osm', workspace);
+    const body: unknown = await response.json();
+    const record = body !== null && typeof body === 'object'
+      ? body as Record<string, unknown>
+      : {};
+    const workspaceId = record.workspaceId ?? record.id;
+
+    if (typeof workspaceId !== 'number' || !Number.isInteger(workspaceId)) {
+      throw new Error('Workspace creation response did not include a valid integer workspace ID.');
+    }
+
+    return typeof record.jobId === 'number'
+      ? { workspaceId, jobId: record.jobId }
+      : { workspaceId };
   }
 
   async updateWorkspace(id: WorkspaceId, workspaceDetails: WorkspacePatch): Promise<void> {

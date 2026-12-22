@@ -29,6 +29,7 @@ function authenticatedStore(options: { accessExpired?: boolean; refreshExpired?:
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   localStorage.removeItem('tdei-auth-test');
   sessionStorage.clear();
 
@@ -39,6 +40,7 @@ afterEach(() => {
 
 describe('TdeiClient session recovery', () => {
   it('shares one refresh when concurrent requests receive 401', async () => {
+    vi.stubEnv('VITE_KEYCLOAK_CLIENT_ID', 'tdei-workspaces');
     const auth = authenticatedStore();
     const originalAccessToken = auth.accessToken;
     const client = new TdeiClient(TDEI_API_URL, auth);
@@ -70,7 +72,10 @@ describe('TdeiClient session recovery', () => {
     ]);
 
     expect(refreshCalls).toBe(1);
-    expect(refreshBody).toEqual({ refreshToken: 'refresh-token' });
+    expect(refreshBody).toEqual({
+      refreshToken: 'refresh-token',
+      clientId: 'tdei-workspaces'
+    });
     expect(send).toHaveBeenCalledTimes(6);
     expect(await Promise.all(responses.map(response => response.text())))
       .toEqual([auth.accessToken, auth.accessToken, auth.accessToken]);

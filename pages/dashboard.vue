@@ -7,6 +7,7 @@
 // @test e2e: the "review" button opens the changeset editor, with simulated API responses (playwright snapshot this)
 // @test e2e: the "export" button opens the export screen
 // @test e2e: the "settings" button opens the settings screen
+// @test e2e: the workspace list shows each import's status (Queued, Importing, Ready, Failed), and Refresh loads the latest status
 // @test e2e: validate that all the API calls used on this page match the Swagger spec (https://api.workspaces-stage.sidewalks.washington.edu/openapi.json)
 
 <template>

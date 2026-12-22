@@ -8,8 +8,9 @@ import type { WorkspaceImportStatus } from '~/types/workspaces';
 describe('WorkspaceImportStatusBadge', () => {
   it.each<[WorkspaceImportStatus | null, string, string]>([
     ['NA', 'Ready', 'md-edit_note'],
-    ['failed', 'Setup failed. Select to view details', 'md-error_outline'],
-    ['in-progress', 'Setting up…', 'md-hourglass_empty'],
+    ['queued', 'Queued', 'md-schedule'],
+    ['failed', 'Failed', 'md-error_outline'],
+    ['in-progress', 'Importing', 'md-hourglass_empty'],
     ['completed', 'Ready', 'md-check_circle_outline'],
     ['empty', 'Status unavailable', 'md-help_outline'],
     [null, 'Ready', 'md-edit_note']
@@ -35,6 +36,7 @@ describe('WorkspaceImportStatusBadge', () => {
 
     const badge = wrapper.find('.workspace-import-status-badge');
     expect(badge.element.tagName).toBe('BUTTON');
+    expect(badge.text()).toContain('Failed. Select to view details');
     await badge.trigger('click');
     expect(wrapper.emitted('click')).toHaveLength(1);
   });

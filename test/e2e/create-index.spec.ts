@@ -9,7 +9,7 @@ const PATHWAYS_ZIP = Buffer.from(
 
 // Generated from the @test outline in pages/workspace/create/index.vue.
 //
-// The create landing page (/workspace/create) is a static set of three cards,
+// The create landing page (/workspace/create) is a static set of four cards,
 // each linking to a create form. These tests assert the landing page itself and
 // that each named create link navigates to the right form, then assert what the
 // outline says each destination form must contain. Auth is required for every
@@ -51,8 +51,8 @@ async function stubCreateWorkspaceFromFileOk(page: import('@playwright/test').Pa
 }
 
 test.describe('create landing page', () => {
-  // @test e2e: there are three buttons on this screen--blank workspace, from tdei and from file (playwright snapshot this)
-  test('shows the three create cards with links to each form (snapshot)', async ({ page }) => {
+  // @test e2e: there are four buttons on this screen--blank workspace, from tdei, from file and from OSM region (playwright snapshot this)
+  test('shows the four create cards with links to each form (snapshot)', async ({ page }) => {
     await seedAuthenticatedSession(page);
     await stubProjectGroups(page);
     await page.goto('/workspace/create');
@@ -62,16 +62,18 @@ test.describe('create landing page', () => {
     const blank = page.getByRole('link', { name: /^Create Blank Workspace/ });
     const tdei = page.getByRole('link', { name: /^Create From TDEI/ });
     const file = page.getByRole('link', { name: /^Create From File/ });
+    const osm = page.getByRole('link', { name: /^Create From OSM/ });
 
     await expect(page.getByText('Blank Workspace', { exact: true })).toBeVisible();
     await expect(page.getByText('From TDEI', { exact: true })).toBeVisible();
     await expect(page.getByText('From File', { exact: true })).toBeVisible();
+    await expect(page.getByText('From OSM Region', { exact: true })).toBeVisible();
 
     await expect(blank).toHaveAttribute('href', '/workspace/create/blank');
     await expect(tdei).toHaveAttribute('href', '/workspace/create/tdei');
     await expect(file).toHaveAttribute('href', '/workspace/create/file');
+    await expect(osm).toHaveAttribute('href', '/workspace/create/osm');
 
-    // ARIA snapshot of the three-card grid (stable structure, no images).
     await expect(page.locator('.row.row-cols-1')).toMatchAriaSnapshot();
   });
 
