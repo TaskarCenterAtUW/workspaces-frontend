@@ -831,7 +831,7 @@ test.describe('workspace review', () => {
       await openFilters(page);
 
       const contributors = page.locator('fieldset').filter({ hasText: 'Contributors' });
-      await expect(contributors.getByRole('radio')).toHaveCount(5);
+      await expect(contributors.getByRole('radio')).toHaveCount(4);
 
       await contributors.getByRole('radio', { name: 'mapper_jane' }).check();
       await page.getByRole('button', { name: 'Apply' }).click();

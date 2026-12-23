@@ -4,6 +4,7 @@ import { buildOsc } from '~/services/merge/upload';
 import { findImportMismatch, findUnusableTags } from '~/services/merge/validation';
 import { compareWorkspaceCreatedAtDesc } from '~/services/workspaces';
 import { OsmElementLookup } from '~/util/osm';
+import { isImportPending } from '~/util/workspace-jobs';
 
 import type { MergeResult } from '~/services/merge/types';
 import type { OsmApiClient } from '~/services/osm';
@@ -279,14 +280,14 @@ export class WorkspaceMergerFactory {
  * Imports run as a background job, so a workspace can be listed while it is
  * still filling. Merging one compares a partial dataset and reports it as an
  * import mismatch, which blames the imports rather than saying one has not
- * finished. `in-progress` is excluded as unfinished and `failed` as
+ * finished. `queued` and `in-progress` are excluded as unfinished and `failed` as
  * incomplete. Everything else passes, including an absent status: the backend
  * types the column as a plain nullable string with no constraint, and a
  * workspace that never had a TDEI import reports `NA` and is already excluded
  * by the dataset ID check.
  */
 function importHasSettled(workspace: Workspace): boolean {
-  return workspace.importStatus !== 'in-progress' && workspace.importStatus !== 'failed';
+  return !isImportPending(workspace.importStatus) && workspace.importStatus !== 'failed';
 }
 
 /** Caps a problem list at three named items so the message stays readable. */

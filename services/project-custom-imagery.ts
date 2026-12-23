@@ -1,7 +1,7 @@
 // Test outline → generated in test/unit/services/project-custom-imagery.test.ts
 // @test unit: blank or whitespace input returns { data: null, error: null } without fetching the schema
-// @test unit: malformed JSON returns data null and "Custom imagery is not valid JSON." (not the parser's own message); JSON that isn't a single object (array, null, number) returns data null and "Custom imagery must be a single JSON object."
-// @test unit: an object that matches the imagery schema (validated as a one-item list) returns { data: <object>, error: null }
+// @test unit: malformed JSON returns data null and "Custom imagery is not valid JSON." (not the parser's own message); input without a selectable object returns the parser's shape error
+// @test unit: an object, or the first object in an array, is validated as a one-item imagery list and returned as one object
 // @test unit: an object that fails the schema returns data null and a "Custom imagery JSON is not valid: ..." error
 // @test unit: fetches the schema from schemaUrl once and reuses it afterwards; a failed fetch returns an error instead of throwing
 

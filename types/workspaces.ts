@@ -1,8 +1,11 @@
+import type { Feature, Polygon } from 'geojson';
+
 export type WorkspaceId = number;
 export type WorkspaceType = 'osw' | 'pathways' | 'flex';
 export type WorkspaceAppAccess = 0 | 1 | 2;
 export type WorkspaceRole = 'lead' | 'validator' | 'contributor';
-export type WorkspaceImportStatus = 'NA' | 'failed' | 'in-progress' | 'completed' | 'empty';
+
+export type WorkspaceImportStatus = 'NA' | 'queued' | 'failed' | 'in-progress' | 'completed' | 'empty';
 
 export interface WorkspaceJobResponse {
   message: string;
@@ -66,6 +69,22 @@ export interface WorkspaceCreation {
   tdeiMetadata?: string;
   createdBy?: string;
   createdByName?: string;
+}
+
+export type OsmRegionBoundary = Feature<Polygon>;
+
+export type OsmRegionBoundarySource = 'polygon' | 'search' | 'upload';
+
+export interface WorkspaceOsmRegionCreation {
+  title: string;
+  description?: string;
+  tdeiProjectGroupId: string;
+  polygon: Polygon;
+}
+
+export interface WorkspaceOsmRegionCreationResult {
+  workspaceId: WorkspaceId;
+  jobId?: number;
 }
 
 export interface WorkspaceTitleAvailabilityRequest {

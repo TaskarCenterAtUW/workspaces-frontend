@@ -33,6 +33,15 @@ async function stubProjectEdit(page: import('@playwright/test').Page) {
   await page.route('**/workspaces/1', route => route.fulfill({ json: aWorkspace }));
   await page.route('**/project-group-roles/**', route => route.fulfill({ json: projectGroups }));
   await page.route('**/workspaces/1/tasking/projects/18', route => route.fulfill({ json: project }));
+  await page.route('**/workspaces/1/imagery/settings', route => route.fulfill({
+    json: {
+      workspace_id: 1,
+      definition: null,
+      modifiedAt: '',
+      modifiedBy: '',
+      modifiedByName: ''
+    }
+  }));
   await page.route('**/workspaces/1/tasking/projects/18/roles', route =>
     route.fulfill({
       json: {
@@ -48,6 +57,57 @@ async function stubProjectEdit(page: import('@playwright/test').Page) {
 }
 
 test.describe('project edit', () => {
+  test('selects workspace imagery and saves it as one project imagery object', async ({ page }) => {
+    const countyImagery = {
+      id: 'county-2024',
+      name: 'County 2024',
+      description: 'Leaf-off county aerials',
+      url: 'https://county.example/{z}/{x}/{y}.png',
+      type: 'xyz',
+      icon: '',
+      attribution: { required: true, text: 'County', url: 'https://county.example' },
+      extent: { max_zoom: 20, polygon: [] }
+    };
+    await stubProjectEdit(page);
+    await page.route('**/workspaces/1/imagery/settings', route => route.fulfill({
+      json: {
+        workspace_id: 1,
+        definition: [countyImagery],
+        modifiedAt: '',
+        modifiedBy: '',
+        modifiedByName: ''
+      }
+    }));
+    await page.route('**/imagery-schema.json', route => route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: {
+        type: 'array',
+        items: {
+          type: 'object',
+          required: ['id', 'name', 'type', 'url'],
+          properties: {
+            id: { type: 'string' },
+            name: { type: 'string' },
+            type: { type: 'string' },
+            url: { type: 'string' }
+          }
+        }
+      }
+    }));
+
+    await page.goto('/workspace/1/projects/18/edit?section=imagery');
+    await expect(page.getByText('Leaf-off county aerials')).toBeVisible();
+    await page.getByLabel(/County 2024/).check();
+
+    const manualJson = page.getByLabel('Enter imagery JSON manually');
+    expect(JSON.parse(await manualJson.inputValue())).toEqual(countyImagery);
+    await expect(page.getByRole('button', { name: 'Save' })).toBeEnabled();
+
+    const update = page.waitForRequest(request => request.method() === 'PATCH');
+    await page.getByRole('button', { name: 'Save' }).click();
+    expect((await update).postDataJSON()).toMatchObject({ custom_imagery: countyImagery });
+  });
+
   // @test e2e: the breadcrumb reads "Workspaces > {workspace title} > {project name}" (a name over 24 characters cut to 24 + "...");
   //            "Workspaces" leads to the workspace list (/dashboard), as on the project page, the workspace title to
   //            /workspace/{id}/projects and the project name to the project page

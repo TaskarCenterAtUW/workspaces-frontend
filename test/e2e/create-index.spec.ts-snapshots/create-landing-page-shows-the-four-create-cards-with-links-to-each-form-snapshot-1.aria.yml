@@ -7,3 +7,6 @@
 - text: From File Create a workspace from an OpenSidewalks or GTFS Pathways data file on your computer.
 - link "Create From File ":
   - /url: /workspace/create/file
+- text: From OSM Region Select an area on the map and import its OpenStreetMap data.
+- link "Create From OSM ":
+  - /url: /workspace/create/osm

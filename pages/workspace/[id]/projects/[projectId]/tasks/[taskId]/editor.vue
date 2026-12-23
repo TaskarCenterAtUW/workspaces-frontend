@@ -21,6 +21,8 @@
 //            (it warns before leaving with any) and attaches each uploaded changeset to the task
 // @test e2e: Rapid 2 and Rapid 3 can't share a page, so opening a task in one after the other has loaded reloads the page, as does
 //            opening a task in Rapid 3 after it was started for another datatype
+// @test e2e: collapsing the task details panel expands the editor canvas and emits resize events as it changes size, so Rapid resizes
+//            its viewport instead of leaving the newly exposed area black
 
 <template>
   <app-page
@@ -216,9 +218,26 @@ let stopLoadedWatch: (() => void) | null = null;
 let stopLoadErrorWatch: (() => void) | null = null;
 let stopStateChangeListener: (() => void) | null = null;
 let stopUploadResultListener: (() => void) | null = null;
+let editorResizeObserver: ResizeObserver | null = null;
+let editorResizeFrame: number | null = null;
 
 onMounted(() => {
   window.addEventListener('beforeunload', handleBeforeUnload);
+
+  // rapid3Manager and pathwaysManager don't resize their editor when the container changes size, so watch for that and dispatch a resize event.
+  if (editorContainer.value) {
+    editorResizeObserver = new ResizeObserver(() => {
+      if (editorResizeFrame !== null) {
+        return;
+      }
+
+      editorResizeFrame = window.requestAnimationFrame(() => {
+        editorResizeFrame = null;
+        window.dispatchEvent(new Event('resize'));
+      });
+    });
+    editorResizeObserver.observe(editorContainer.value);
+  }
 
   if (window.matchMedia('(max-width: 991.98px)').matches) {
     isSidebarOpen.value = false;
@@ -291,6 +310,10 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload);
+  editorResizeObserver?.disconnect();
+  if (editorResizeFrame !== null) {
+    window.cancelAnimationFrame(editorResizeFrame);
+  }
   stopLoadedWatch?.();
   stopLoadErrorWatch?.();
   stopStateChangeListener?.();
