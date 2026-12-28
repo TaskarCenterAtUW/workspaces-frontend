@@ -297,8 +297,13 @@ $workspace-information-meta-size: 0.875rem;
 .workspace-information-column {
   min-width: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: 15px;
+}
+
+.workspace-information-item {
+  min-width: 0;
 }
 
 .workspace-information-item dt {
@@ -310,12 +315,11 @@ $workspace-information-meta-size: 0.875rem;
 
 .workspace-information-item dd {
   margin: 0;
-  overflow: hidden;
   color: $text-secondary;
   font-size: 14px;
   font-weight: 500;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
 }
 
 @include media-breakpoint-down(lg) {

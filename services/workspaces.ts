@@ -18,15 +18,19 @@ import type { ImagerySettings } from '~/types/imagery';
 import type {
   QuestSettings,
   QuestSettingsPatch,
+  TeamInvite,
   User,
   Workspace,
   WorkspaceCreation,
   WorkspaceId,
   WorkspaceJob,
   WorkspaceMember,
+  WorkspaceOsmRegionCreation,
+  WorkspaceOsmRegionCreationResult,
   WorkspacePatch,
   WorkspaceRole,
   WorkspaceTeam,
+  WorkspaceTeamCampaign,
   WorkspaceTitleAvailability,
   WorkspaceTitleAvailabilityRequest,
   WorkspaceCreateCheck,
@@ -235,6 +239,25 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     return workspaceId;
   }
 
+  async createWorkspaceFromOsmRegion(
+    workspace: WorkspaceOsmRegionCreation
+  ): Promise<WorkspaceOsmRegionCreationResult> {
+    const response = await this._post('workspaces/from-osm', workspace);
+    const body: unknown = await response.json();
+    const record = body !== null && typeof body === 'object'
+      ? body as Record<string, unknown>
+      : {};
+    const workspaceId = record.workspaceId ?? record.id;
+
+    if (typeof workspaceId !== 'number' || !Number.isInteger(workspaceId)) {
+      throw new Error('Workspace creation response did not include a valid integer workspace ID.');
+    }
+
+    return typeof record.jobId === 'number'
+      ? { workspaceId, jobId: record.jobId }
+      : { workspaceId };
+  }
+
   async updateWorkspace(id: WorkspaceId, workspaceDetails: WorkspacePatch): Promise<void> {
     await this._patch(`workspaces/${id}`, workspaceDetails);
   }
@@ -302,16 +325,26 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
     return await response.json();
   }
 
-  async createTeam(id: WorkspaceId, name: string): Promise<number> {
+  // campaign: the TDEI campaign to link (only a POC can do this). Leave it out
+  // for no campaign.
+  async createTeam(id: WorkspaceId, name: string, campaign?: WorkspaceTeamCampaign): Promise<number> {
     const response = await this._post(`workspaces/${id}/teams`, {
       name,
+      ...teamCampaignFields(campaign)
     });
 
     return Number(await response.text());
   }
 
-  async updateTeam(id: WorkspaceId, teamId: number, name: string): Promise<void> {
-    await this._put(`workspaces/${id}/teams/${teamId}`, { name });
+  // campaign: leave it out to keep the current one, null to remove it,
+  // or a campaign to link it (only a POC can link one).
+  async updateTeam(
+    id: WorkspaceId,
+    teamId: number,
+    name: string,
+    campaign?: WorkspaceTeamCampaign | null
+  ): Promise<void> {
+    await this._put(`workspaces/${id}/teams/${teamId}`, { name, ...teamCampaignFields(campaign) });
   }
 
   async deleteTeam(id: WorkspaceId, teamId: number): Promise<void> {
@@ -325,8 +358,23 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
       .sort(compareStringAsc<User>(u => u.display_name));
   }
 
-  async joinTeam(id: WorkspaceId, teamId: number): Promise<User> {
-    const response = await this._post(`workspaces/${id}/teams/${teamId}/members`);
+  // campaignCode comes from the invite QR. With it, someone outside the
+  // project group gets added to the group first, then the team.
+  // Without it, only project group members can join. Safe to call twice.
+  async joinTeam(id: WorkspaceId, teamId: number, campaignCode?: string): Promise<User> {
+    const response = await this._post(
+      `workspaces/${id}/teams/${teamId}/members`,
+      campaignCode ? { campaignCode } : undefined
+    );
+
+    return await response.json();
+  }
+
+  // Only reads the invite; it never adds anyone. joinTeam does that once the
+  // user confirms. Anyone with the campaign code can read it.
+  async getTeamInvite(id: WorkspaceId, teamId: number, campaignCode: string): Promise<TeamInvite> {
+    const query = new URLSearchParams({ code: campaignCode });
+    const response = await this._get(`workspaces/${id}/teams/${teamId}/invite?${query}`);
 
     return await response.json();
   }
@@ -403,4 +451,14 @@ export class WorkspacesClient extends BaseHttpClient implements ICancelableClien
 function isCompleteBbox(bbox: BoundingBox): boolean {
   return [bbox.min_lon, bbox.min_lat, bbox.max_lon, bbox.max_lat]
     .every(Number.isFinite);
+}
+
+// The campaign part of a create/update request. We send both fields, both
+// as null to remove the campaign, or neither to leave it unchanged.
+function teamCampaignFields(campaign: WorkspaceTeamCampaign | null | undefined) {
+  if (campaign === undefined) {
+    return {};
+  }
+
+  return { campaignId: campaign?.id ?? null, campaignCode: campaign?.code ?? null };
 }

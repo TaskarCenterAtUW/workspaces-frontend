@@ -13,6 +13,7 @@ import {
 } from '~/services/http';
 import type { ICancelableClient } from '~/services/loading';
 import type {
+  TdeiCampaign,
   TdeiFeedback,
   TdeiFeedbackStatusUpdate,
   TdeiProjectGroupApiResponse,
@@ -22,6 +23,9 @@ import type {
   TdeiService,
   TdeiDatasetSummary,
   TdeiDatasetMetadata,
+  TdeiReferralCodeApiResponse,
+  TdeiReferralCodeDetails,
+  TdeiReferralCodeDetailsApiResponse,
   TdeiUserItem,
 } from '~/types/tdei.ts';
 import {
@@ -864,6 +868,67 @@ export class TdeiUserClient extends BaseHttpClient implements ICancelableClient 
 
     return (await response.json() as TdeiServiceApiResponse[])
       .map(s => ({ id: s.tdei_service_id, name: s.service_name }));
+  }
+
+  /**
+   * The project group's campaigns, for picking one for a team.
+   * Only POCs can get this list. Expired ones are kept but marked,
+   * so the dropdown can show them greyed out.
+   */
+  async getProjectGroupCampaigns(
+    projectGroupId: string,
+    options: { pageNo?: number; pageSize?: number; now?: Date } = {}
+  ): Promise<{ items: TdeiCampaign[]; total?: number }> {
+    const {
+      pageNo = 1,
+      pageSize = 50,
+      now
+    } = options;
+    const params = new URLSearchParams({
+      page_no: String(pageNo),
+      page_size: String(pageSize)
+    });
+    const response = await this._get(`project-group/${projectGroupId}/referral-codes?${params}`);
+    const body = await response.json() as { data?: TdeiReferralCodeApiResponse[]; total_items?: number };
+    const currentTime = now ?? new Date();
+
+    const items = (body.data ?? []).map((row) => {
+      const validTo = row.valid_to ?? null;
+      return {
+        id: row.id,
+        code: row.code,
+        name: row.name || row.code,
+        usable: row.is_active === true && (validTo === null || new Date(validTo) >= currentTime),
+        validFrom: row.valid_from ?? null,
+        validTo
+      };
+    });
+
+    return { items, total: body.total_items };
+  }
+
+  /**
+   * Looks up one campaign for the invite banner, before the user signs in,
+   * so no token is sent. Returns null if the code is invalid or expired.
+   */
+  async getReferralCodeDetails(code: string): Promise<TdeiReferralCodeDetails | null> {
+    const response = await fetch(this.url(`referral-codes/${encodeURIComponent(code)}`), {
+      signal: this._abortSignal
+    });
+
+    if (response.status === 404 || response.status === 410) {
+      return null;
+    }
+    if (!response.ok) {
+      throw new TdeiUserClientError(response);
+    }
+
+    const body = await response.json() as TdeiReferralCodeDetailsApiResponse;
+    return {
+      code: body.code || code,
+      name: body.name || null,
+      description: body.description || null
+    };
   }
 
   async getProjectGroupUsers(

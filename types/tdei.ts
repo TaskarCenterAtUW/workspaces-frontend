@@ -96,6 +96,43 @@ export interface TdeiProjectGroup extends TdeiProjectGroupItem {
   roles: TdeiRoleAssignment[];
 }
 
+/** One campaign from the project group's list. TDEI calls campaigns "referral codes". */
+export interface TdeiReferralCodeApiResponse {
+  id: string;
+  code: string;
+  name?: string | null;
+  is_active?: boolean;
+  valid_from?: string | null;
+  valid_to?: string | null;
+}
+
+/** One campaign as TDEI's public lookup returns it. */
+export interface TdeiReferralCodeDetailsApiResponse {
+  code: string;
+  name?: string | null;
+  description?: string | null;
+  valid_from?: string | null;
+  valid_to?: string | null;
+}
+
+/** What the invite banner shows about a campaign. */
+export interface TdeiReferralCodeDetails {
+  code: string;
+  name: string | null;
+  description: string | null;
+}
+
+/** A campaign as the team's campaign dropdown lists it. */
+export interface TdeiCampaign {
+  id: string;
+  code: string;
+  name: string;
+  /** True if it's active and hasn't expired. Only these can be linked to a team. */
+  usable: boolean;
+  validFrom: string | null;
+  validTo: string | null;
+}
+
 /** Shape returned by the TDEI service API */
 export interface TdeiServiceApiResponse {
   tdei_service_id: string;

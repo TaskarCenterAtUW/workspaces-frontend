@@ -1,9 +1,18 @@
 {
     "navigationFallback": {
         "rewrite": "/index.html",
-        "exclude": ["/_nuxt/*"]
+        "exclude": [
+            "/_nuxt/*",
+            "/.well-known/*"
+        ]
     },
     "routes": [
+        {
+            "route": "/.well-known/apple-app-site-association",
+            "headers": {
+                "content-type": "application/json"
+            }
+        },
         {
             "route": "/_nuxt/builds/*",
             "headers": {

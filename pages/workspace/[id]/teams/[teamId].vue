@@ -152,6 +152,7 @@
           <teams-qr-code
             :workspace-id="workspaceId"
             :team-id="teamId"
+            :campaign-code="team?.campaign?.code"
           />
         </b-card>
       </b-col>

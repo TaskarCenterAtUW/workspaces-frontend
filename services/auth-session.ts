@@ -9,11 +9,23 @@ const ANONYMOUS_ROUTES = new Set([
   '/help',
   SESSION_EXIT_ROUTE,
   '/auth/callback',
-  '/logout/callback'
+  '/logout/callback',
+  // Sends the user to the AVIV app. Doesn't need a login.
+  '/app-link',
+  '/app-link/'
 ]);
 
+// @test unit: isAnonymousRoute is true for the AVIV hand-off page /app-link, with or without a trailing slash
 export function isAnonymousRoute(path: string): boolean {
   return ANONYMOUS_ROUTES.has(path);
+}
+
+// Pages that show their own signed-out view instead of sending people straight
+// to the login page. Right now that's just the invite page, so new users can
+// see what they've been invited to and sign up.
+// @test unit: allowsSignedOut is true for /join/{id} and false for other pages
+export function allowsSignedOut(path: string): boolean {
+  return /^\/join\/[^/]+\/?$/.test(path);
 }
 
 export class SessionRecoveryCancelledError extends Error {

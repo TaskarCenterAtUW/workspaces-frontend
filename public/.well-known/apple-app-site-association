@@ -1,0 +1,18 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appID": "G8MQVE5WWW.tech.opentoall.aviv.scoutroute",
+        "paths": [
+          "/app-link",
+          "/app-link/*"
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": [
+      "G8MQVE5WWW.tech.opentoall.aviv.scoutroute"
+    ]
+  }
+}

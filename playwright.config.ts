@@ -16,10 +16,17 @@ const E2E_ENV = {
   VITE_RAPID_URL: 'http://api.test/rapid/',
   VITE_RAPID3_URL: 'http://api.test/rapid3/',
   VITE_PATHWAYS_EDITOR_URL: 'http://api.test/pathways/',
+  VITE_NOMINATIM_URL: 'http://api.test/nominatim/',
   VITE_IMAGERY_SCHEMA: 'http://api.test/imagery-schema.json',
   VITE_IMAGERY_EXAMPLE_URL: 'http://api.test/imagery-example',
   VITE_LONG_FORM_QUEST_SCHEMA: 'http://api.test/quest-schema.json',
-  VITE_LONG_FORM_QUEST_EXAMPLE_URL: 'http://api.test/quest-example'
+  VITE_LONG_FORM_QUEST_EXAMPLE_URL: 'http://api.test/quest-example',
+  VITE_AVIV_ENV: 'test',
+  VITE_AVIV_SIGN_IN: 'true',
+  VITE_AVIV_IOS_LINK: 'goinfogame://',
+  VITE_AVIV_IOS_INSTALL_URL: 'https://install.test/ios',
+  VITE_AVIV_ANDROID_INSTALL_URL: 'https://install.test/android',
+  VITE_KEYCLOAK_CLIENT_ID: 'tdei-workspaces'
 };
 
 // Serve a production build (pre-compiled routes) for coverage and CI runs so the

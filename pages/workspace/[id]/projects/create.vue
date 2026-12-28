@@ -74,6 +74,7 @@
                   :details="draft.details"
                   :imagery-error="imageryError"
                   :imagery-validating="imageryValidating"
+                  :workspace-id="workspaceId"
                   :name-availability-status="nameAvailabilityStatus"
                   :name-availability-message="nameAvailabilityMessage"
                   @update:field="updateDetailsField"

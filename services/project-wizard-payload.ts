@@ -1,6 +1,6 @@
 // Test outline → generated in test/unit/services/project-wizard-payload.test.ts
-// @test unit: parseProjectWizardCustomImagery returns null for blank input and the parsed object for a JSON object
-// @test unit: parseProjectWizardCustomImagery throws "Custom imagery is not valid JSON." for malformed JSON and "Custom imagery must be a single JSON object." for JSON that isn't a single object
+// @test unit: parseProjectWizardCustomImagery returns null for blank input, preserves an object, and uses only the first object from an array
+// @test unit: parseProjectWizardCustomImagery throws "Custom imagery is not valid JSON." for malformed JSON and a shape error when no object can be selected
 // @test unit: buildProjectWizardCreatePayload throws when the draft has no AOI
 // @test unit: builds the payload with trimmed name, trimmed description (null if blank), parsed custom_imagery (null if blank), review_required, lock_timeout_hours, and the AOI's geometry rather than the Feature
 // @test unit: sanitizes instructions HTML (strips scripts and event handlers) and trims it; blank instructions, or ones that sanitize to nothing, are sent as null, like a blank description
@@ -31,8 +31,14 @@ export function parseProjectWizardCustomImagery(value: string): ProjectWizardCus
     throw new Error('Custom imagery is not valid JSON.');
   }
 
+  // ASR definitions are lists, while the project API and Rapid accept one
+  // source. Silently use the first entry when an ASR definition is pasted.
+  if (Array.isArray(parsedValue)) {
+    [parsedValue] = parsedValue;
+  }
+
   if (parsedValue === null || typeof parsedValue !== 'object' || Array.isArray(parsedValue)) {
-    throw new Error('Custom imagery must be a single JSON object.');
+    throw new Error('Custom imagery must contain at least one JSON object.');
   }
 
   return parsedValue as ProjectWizardCustomImagery;

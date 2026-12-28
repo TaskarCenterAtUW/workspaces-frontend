@@ -7,6 +7,7 @@ import {
   OsmChangeDb,
   ChangesetManager,
 } from '~/services/changesets';
+import { NominatimClient } from '~/services/nominatim';
 import { OsmApiClient } from '~/services/osm';
 import { WorkspaceMergerFactory } from '~/services/merge';
 import { PathwaysEditorManager } from '~/services/pathways';
@@ -25,6 +26,7 @@ const osmApiUrl = osmWebUrl + 'api/0.6/';
 const rapidUrl = import.meta.env.VITE_RAPID_URL;
 const rapid3Url = import.meta.env.VITE_RAPID3_URL;
 const pathwaysUrl = import.meta.env.VITE_PATHWAYS_EDITOR_URL;
+const nominatimUrl = import.meta.env.VITE_NOMINATIM_URL || 'https://nominatim.openstreetmap.org/';
 
 export const tdeiAuth = reactive(new TdeiAuthStore());
 export const tdeiClient = new TdeiClient(tdeiApiUrl, tdeiAuth);
@@ -38,6 +40,7 @@ export const workspaceProjectsClient = new WorkspaceProjectsClient(
   tdeiClient,
 );
 export const projectWizardClient = new ProjectWizardClient(apiUrl, tdeiClient);
+export const nominatimClient = new NominatimClient(nominatimUrl);
 
 const oscCacheTtl = 1000 * 60 * 60 * 24 * 45; // 45 days
 const adiffCacheTtl = oscCacheTtl;

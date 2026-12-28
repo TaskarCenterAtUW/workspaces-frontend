@@ -196,36 +196,17 @@
               class="project-edit-panel"
             >
               <header class="project-edit-panel-header">
-                <h2>Imagery JSON Definition</h2>
+                <h2>Project Imagery</h2>
               </header>
 
-              <div class="project-edit-field">
-                <textarea
-                  id="project-edit-custom-imagery"
-                  v-model="form.customImagery"
-                  class="form-control project-edit-textarea project-edit-json-textarea"
-                  :class="{ 'is-invalid': imageryError }"
-                  rows="26"
-                  placeholder="Paste one custom imagery JSON object."
-                  :aria-describedby="imageryError ? 'project-edit-custom-imagery-error' : undefined"
-                  :aria-invalid="Boolean(imageryError)"
-                />
-                <p
-                  v-if="imageryError"
-                  id="project-edit-custom-imagery-error"
-                  class="project-edit-field-error"
-                  role="alert"
-                >
-                  {{ imageryError }}
-                </p>
-                <p
-                  v-else-if="imageryValidating"
-                  class="project-edit-field-help"
-                  aria-live="polite"
-                >
-                  Validating custom imagery...
-                </p>
-              </div>
+              <project-imagery-input
+                id="project-edit-custom-imagery"
+                v-model="form.customImagery"
+                :workspace-id="workspaceId"
+                :error="imageryError"
+                :validating="imageryValidating"
+                :rows="26"
+              />
             </section>
 
             <section

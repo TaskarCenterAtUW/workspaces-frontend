@@ -47,7 +47,7 @@
 </template>
 
 <script setup lang="ts">
-import { startTdeiSsoLogin } from '~/services/sso'
+import { getStoredSsoReturnTo, startTdeiSsoLogin } from '~/services/sso'
 
 const ssoPending = ref(false)
 const tdeiPortalUrl = import.meta.env.VITE_TDEI_PORTAL_URL
@@ -70,10 +70,11 @@ const forgotPasswordUrl = portalLink('/ForgotPassword')
 function handleSsoLogin() {
   ssoPending.value = true
 
+  // "Switch account" reloads the page, so use the page we saved before logging out.
   const rememberedRoute = window.rememberRoute
   const returnTo = typeof rememberedRoute?.fullPath === 'string'
     ? rememberedRoute.fullPath
-    : '/dashboard'
+    : getStoredSsoReturnTo()
   startTdeiSsoLogin(returnTo)
 }
 

@@ -1,6 +1,6 @@
 <!--
   Test outline → generated in test/unit/components/DashboardMap.test.ts and test/e2e/dashboard.spec.ts
-  @test e2e: a workspace with importStatus "in-progress" shows "Workspace setup is in progress." and requests no bbox
+  @test e2e: a workspace with importStatus "queued" or "in-progress" shows "Workspace setup is in progress." and requests no bbox
   @test e2e: when the bbox API returns no data (204 or null coordinates), shows "This workspace is empty." and hides the map, even if the metadata names a dataset_area
   @test unit: when importStatus changes from "in-progress" to done, the bbox is fetched and the area shown
   @test unit: until the bbox has loaded and the map has finished loading, a spinner shows and the map surface is hidden
@@ -54,6 +54,7 @@ import { workspacesClient } from '~/services/index';
 import { loadWorkspaceMetadata } from '~/services/workspace-metadata';
 import { isRecord, parseMetadata } from '~/util/metadata';
 import { createMaplibreMap } from '~/util/map-style';
+import { isImportPending } from '~/util/workspace-jobs';
 import {
   bboxToPolygon,
   getGeoJsonBounds,
@@ -91,7 +92,7 @@ const emit = defineEmits<{
 const loadingBbox = reactive(new LoadingContext());
 const mapElement = ref<HTMLElement | null>(null);
 const mapState = ref<MapState>(
-  props.workspace.importStatus === 'in-progress' ? 'setup' : 'loading'
+  isImportPending(props.workspace.importStatus) ? 'setup' : 'loading'
 );
 
 let maplibregl: typeof import('maplibre-gl') | null = null;
@@ -293,7 +294,7 @@ async function updateMapPreview(workspace: Workspace) {
   // The import pipeline can expose a provisional/default bbox before it has
   // replaced it with the dataset's real extent. Do not request or render an
   // area until the workspace reports that setup has finished.
-  if (workspace.importStatus === 'in-progress') {
+  if (isImportPending(workspace.importStatus)) {
     mapState.value = 'setup';
     return;
   }

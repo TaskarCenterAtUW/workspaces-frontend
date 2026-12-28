@@ -1,14 +1,39 @@
+<!--
+The team invite dialog: the QR code a lead downloads or prints.
+
+If the team has a campaign, the QR is the invite link that anyone can use,
+and we show the campaign code and team code under it. If not, the QR is the
+team page, which only project group members can use.
+The campaign itself is chosen in Team Settings.
+
+Test outline -> generated in test/e2e/settings-teams.spec.ts
+@test e2e: a team with a campaign shows the /join invite QR with its campaign code and team code
+@test e2e: a team without a campaign shows the team-page QR, no codes, and a note that only project-group members can use it
+-->
+
 <template>
   <b-modal
     ref="modal"
-    title="Join this Team"
+    :title="title"
   >
-    <teams-qr-code
-      v-if="props.team"
-      :workspace-id="workspace.id"
-      :team-id="props.team.id"
-      @change="updateQrCodeUrl"
-    />
+    <template v-if="props.team">
+      <p
+        v-if="!props.team.campaign"
+        class="small text-body-secondary"
+      >
+        This QR works only for people already in the project group.
+        <template v-if="isLead">
+          To let anyone join, link a campaign in Team Settings.
+        </template>
+      </p>
+
+      <teams-qr-code
+        :workspace-id="workspace.id"
+        :team-id="props.team.id"
+        :campaign-code="props.team.campaign?.code"
+        @change="updateQrCodeUrl"
+      />
+    </template>
 
     <template #footer="{ hide }">
       <a
@@ -43,10 +68,13 @@ interface Props {
 
 const props = defineProps<Props>();
 const workspace = inject<Workspace>('workspace')!;
+const { isLead } = useWorkspaceRole();
 const modal = useTemplateRef<ComponentExposed<typeof BModal>>('modal');
 
-const teamNameSlug = computed(() => slugify(props.team?.name ?? ''));
 const qrCodeUrl = ref('');
+
+const title = computed(() => props.team ? `Invite to ${props.team.name}` : 'Invite to team');
+const teamNameSlug = computed(() => slugify(props.team?.name ?? ''));
 const qrCodeFilename = computed(() => `team-${teamNameSlug.value}-qr-code.png`);
 
 defineExpose({ show });

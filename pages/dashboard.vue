@@ -7,6 +7,7 @@
 // @test e2e: the "review" button opens the changeset editor, with simulated API responses (playwright snapshot this)
 // @test e2e: the "export" button opens the export screen
 // @test e2e: the "settings" button opens the settings screen
+// @test e2e: the workspace list shows each import's status (Queued, Importing, Ready, Failed), and Refresh loads the latest status
 // @test e2e: validate that all the API calls used on this page match the Swagger spec (https://api.workspaces-stage.sidewalks.washington.edu/openapi.json)
 
 <template>
@@ -1085,8 +1086,9 @@ $dashboard-create-button-radius: 0.375rem;
   max-width: $dashboard-details-max-width;
   padding: $dashboard-details-padding;
   display: grid;
-  grid-template-rows: minmax(10rem, 60%) auto;
+  grid-template-rows: minmax(10rem, 1fr) auto;
   gap: $dashboard-details-gap;
+  overflow-y: auto;
 }
 
 .dashboard-map-frame {

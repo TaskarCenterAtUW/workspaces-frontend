@@ -297,7 +297,8 @@ test.describe('project create wizard: area map', () => {
 
     await page.mouse.click(...c!);
     await expect(page.getByText('Area of interest captured')).toBeVisible();
-    await expect(page.getByText('The drawn polygon is active on the map.')).toBeVisible();
+    await expect(page.getByText('Click to add corners. Double-click the last corner to finish drawing.')).toBeVisible();
+    await expect(page.getByText('The drawn polygon is active on the map.')).toHaveCount(0);
     await expect(next).toBeEnabled();
     const threeCorners = await areaText(page);
     expect(threeCorners).toMatch(/^Area: [\d,.]+ mi²$/);

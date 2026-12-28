@@ -18,6 +18,14 @@
       >
         {{ props.team.member_count }} members
       </b-button>
+      <span
+        v-if="props.team.campaign"
+        class="badge rounded-pill text-bg-light border fw-normal team-campaign-badge"
+        :title="`New participants join the project group through campaign ${props.team.campaign.code}`"
+      >
+        <app-icon variant="qr_code" />
+        Campaign: {{ props.team.campaign.code }}
+      </span>
     </div>
     <div class="align-self-center flex-shrink-0 ms-auto">
       <button
@@ -95,5 +103,9 @@ async function remove() {
   &:hover {
     text-decoration: underline;
   }
+}
+
+.team-campaign-badge {
+  margin-top: 0.25rem;
 }
 </style>

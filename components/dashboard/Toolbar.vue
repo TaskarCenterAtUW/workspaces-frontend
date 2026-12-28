@@ -160,6 +160,7 @@
 import projectsIcon from '~/assets/img/list-projects.svg';
 import rapidPinIcon from '~/assets/img/rapid-pin.svg';
 import { rapid3Manager } from '~/services/index';
+import { isImportPending } from '~/util/workspace-jobs';
 
 import type { Workspace } from '~/types/workspaces';
 
@@ -175,7 +176,7 @@ const emit = defineEmits<{
   refresh: [];
 }>();
 const rapid3Available = Boolean(rapid3Manager);
-const actionsDisabled = computed(() => props.workspace.importStatus === 'in-progress');
+const actionsDisabled = computed(() => isImportPending(props.workspace.importStatus));
 
 const editHash = computed(() => {
   if (!props.workspace.center) {

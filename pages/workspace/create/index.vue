@@ -1,5 +1,5 @@
 // Test outline
-// @test e2e: there are three buttons on this screen--blank workspace, from tdei and from file (playwright snapshot this)
+// @test e2e: there are four buttons on this screen--blank workspace, from tdei, from file and from OSM region (playwright snapshot this)
 // @test e2e: clicking the "from tdei" button takes the user to a form that allows one to set a title and pick a dataset
 //            from a project group in the TDEI. The available values should match the simulated API response
 // @test e2e: the "from blank workspace" button takes you to a form that allows you to set the title, workspace type and
@@ -8,6 +8,8 @@
 // @test e2e: the "from file" button takes you to a form that allows you to set a title, workspace type, project group, and upload a file,
 //            and submitting creates a new workspace and takes you to the dashboard with the new workspace selected (playwright
 //            snapshot the form and loading state)
+// @test e2e: the "from OSM region" button takes you to a page with a map where you choose an area (draw, search or upload)
+//            and set the title and project group; see pages/workspace/create/osm.vue
 // @test e2e: if an API error occurs when creating a workspace from either form, an error message is shown
 
 <template>
@@ -21,7 +23,7 @@
       <h1 class="create-heading">Create a Workspace</h1>
       <p class="create-sub-heading">Choose how you want to create your workspace. Each option offers different ways to get started.</p>
     </div>
-    <div class="row row-cols-1 row-cols-md-3 g-4">
+    <div class="row row-cols-1 row-cols-md-2 g-4">
       <div class="col">
         <div class="card create-category">
           <div class="card-body">
@@ -103,6 +105,33 @@
           </div>
         </div>
       </div>
+      <div class="col">
+        <div class="card create-category">
+          <div class="card-body">
+            <img
+              :src="createOsmIcon"
+              class="create-category-icon"
+              alt=""
+            >
+            <div class="card-title">From OSM Region</div>
+            <div class="card-text">
+              Select an area on the map and import its OpenStreetMap data.
+            </div>
+          </div>
+          <div class="card-footer">
+            <nuxt-link
+              to="/workspace/create/osm"
+              class="btn btn-primary btn-stretch clr_osm"
+            >
+              Create From OSM
+              <app-icon
+                variant="chevron_right"
+                no-margin
+              />
+            </nuxt-link>
+          </div>
+        </div>
+      </div>
     </div>
   </app-page>
 </template>
@@ -112,6 +141,7 @@ import createIcon from '~/assets/img/create-icon.svg';
 import createBlankIcon from '~/assets/img/create_blank.svg';
 import createTdeiIcon from '~/assets/img/create_tdei.svg';
 import createFileIcon from '~/assets/img/create_file.svg';
+import createOsmIcon from '~/assets/img/create_osm.svg';
 
 const { canCreateAnyWorkspace, load: loadCapabilities } = useUserCapabilities();
 await loadCapabilities();
@@ -152,6 +182,7 @@ if (!canCreateAnyWorkspace.value) {
   width: 50px;
 }
 .create-category {
+  height: 100%;
   box-shadow: 0px 1px 6px #0000000D;
   border: 1px solid #E2E4ED;
   border-radius: 15px;
@@ -193,6 +224,11 @@ if (!canCreateAnyWorkspace.value) {
 }
 .clr_tdei {
   background-color: #436ECE !important;
+  color: #ffffff !important;
+  border: none !important;
+}
+.clr_osm {
+  background-color: #4B2E83 !important;
   color: #ffffff !important;
   border: none !important;
 }

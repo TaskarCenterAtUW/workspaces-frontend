@@ -1,6 +1,8 @@
+import type { Locator } from '@playwright/test';
+
 import { test, expect, seedAuthenticatedSession } from './fixtures';
 import { recordContract } from './contract';
-import { aWorkspace } from '../mocks/fixtures';
+import { aWorkspace, PROJECT_GROUP_ID } from '../mocks/fixtures';
 
 // Real e2e spec generated from the @test outline in
 // pages/workspace/[id]/settings/teams/index.vue.
@@ -15,7 +17,10 @@ import { aWorkspace } from '../mocks/fixtures';
 //   - MembersDialog: getTeamMembers -> GET workspaces/1/teams/{teamId}/members
 //   - SettingsDialog create -> POST workspaces/1/teams ; update -> PUT .../teams/{teamId}
 //   - delete flow -> DELETE workspaces/1/teams/{teamId}
-//   - JoinDialog: shows a QR code only (no API call)
+//   - SettingsDialog also checks if the user is a POC in TDEI and, if so, loads
+//     the project group's campaigns; the chosen one is sent as campaignId +
+//     campaignCode
+//   - JoinDialog (invite QR) makes no API calls
 // Every endpoint a flow reaches must be stubbed or the page 500s.
 //
 // Access/role: derived via composables/useWorkspaceRole.ts, which reads the
@@ -220,7 +225,7 @@ test.describe('workspace settings — teams', () => {
 
     await page.getByRole('button', { name: 'View QR Code' }).first().click();
 
-    const dialog = page.getByRole('dialog', { name: 'Join this Team' });
+    const dialog = page.getByRole('dialog', { name: /invite to field surveyors/i });
     await expect(dialog).toBeVisible();
     // The QR code renders as a canvas/img; the shareable join link is shown.
     await expect(dialog.getByText('Share this link:')).toBeVisible();
@@ -291,5 +296,241 @@ test.describe('workspace settings — teams', () => {
     await members.getByRole('button', { name: 'Close' }).first().click();
 
     await expect.poll(() => contract.violations()).toEqual([]);
+  });
+
+  test.describe('team campaign and invite QR', () => {
+    const SPRING = { id: '0b6c1f9e-4444-4444-8444-444444444444', code: 'AVI-DNV-AVQC-CA' };
+    const referralCodes = [
+      { id: SPRING.id, code: SPRING.code, name: 'Spring drive', is_active: true, valid_from: '2026-11-11T18:30:00Z', valid_to: null },
+      { id: '0b6c1f9e-5555-4555-8555-555555555555', code: 'OLD-ONE', name: 'Old drive', is_active: true, valid_from: null, valid_to: '2026-01-01T00:00:00Z' }
+    ];
+    const linkedTeams = [{ ...teams[0]!, campaign: SPRING }, teams[1]!];
+    const teamRow = (page: Page, name: string) => page.getByRole('listitem').filter({ hasText: name });
+
+    async function selectCampaign(dialog: Locator, name: string | RegExp) {
+      await dialog.getByLabel('Campaign').click();
+      await dialog.getByRole('option', { name }).click();
+    }
+
+    async function stubTdeiRoles(page: Page, roles: string[]) {
+      await page.route('**/tdei-user/project-group-roles/**', route => route.fulfill({
+        json: [{ tdei_project_group_id: PROJECT_GROUP_ID, project_group_name: 'Test PG', roles }]
+      }));
+    }
+
+    async function stubReferralCodes(page: Page, data: object[]) {
+      await page.route(`**/tdei-user/project-group/${PROJECT_GROUP_ID}/referral-codes**`, route => route.fulfill({
+        json: { total_items: data.length, data }
+      }));
+    }
+
+    // Saves what gets sent to /teams/10 and replies with `status`.
+    async function stubTeamPut(page: Page, status = 204) {
+      const bodies: unknown[] = [];
+      await page.route('**/workspaces/1/teams/10', (route) => {
+        if (route.request().method() !== 'PUT') {
+          return route.fallback();
+        }
+        bodies.push(route.request().postDataJSON());
+        return status === 204
+          ? route.fulfill({ status, body: '' })
+          : route.fulfill({ status, json: { detail: 'This campaign is expired or inactive' } });
+      });
+      return bodies;
+    }
+
+    async function openSettings(page: Page) {
+      await page.goto('/workspace/1/settings/teams');
+      await page.getByRole('button', { name: 'Open Team Settings' }).first().click();
+      const dialog = page.getByRole('dialog', { name: 'Team Settings' });
+      await expect(dialog).toBeVisible();
+      return dialog;
+    }
+
+    async function openInvite(page: Page) {
+      await page.goto('/workspace/1/settings/teams');
+      await page.getByRole('button', { name: 'View QR Code' }).first().click();
+      const dialog = page.getByRole('dialog', { name: /invite to field surveyors/i });
+      await expect(dialog).toBeVisible();
+      return dialog;
+    }
+
+    // @test e2e: a POC lead creates a team with a campaign (POST with name, campaignId and campaignCode); expired campaigns are disabled
+    test('a POC creates a team with a campaign', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+      await stubTdeiRoles(page, ['poc']);
+      await stubReferralCodes(page, referralCodes);
+      const contract = recordContract(page);
+      const posts: unknown[] = [];
+      await page.route('**/workspaces/1/teams', (route) => {
+        if (route.request().method() !== 'POST') {
+          return route.fallback();
+        }
+        posts.push(route.request().postDataJSON());
+        return route.fulfill({ status: 201, contentType: 'application/json', body: '12' });
+      });
+
+      await page.goto('/workspace/1/settings/teams');
+      await page.getByRole('button', { name: 'New Team' }).click();
+      const dialog = page.getByRole('dialog', { name: 'Create a Team' });
+      const picker = dialog.getByLabel('Campaign');
+
+      await picker.click();
+      await expect(dialog.getByRole('option', { name: 'Spring drive · Nov 11, 2026 – no end date' })).toBeEnabled();
+      await expect(dialog.getByRole('option', { name: /Old drive/ })).toBeDisabled();
+
+      await dialog.getByLabel('Team Name').fill('Event Crew');
+      await selectCampaign(dialog, 'Spring drive · Nov 11, 2026 – no end date');
+      await dialog.getByRole('button', { name: 'Create' }).click();
+
+      await expect(dialog).toBeHidden();
+      expect(posts).toEqual([{ name: 'Event Crew', campaignId: SPRING.id, campaignCode: SPRING.code }]);
+      expect(contract.violations()).toEqual([]);
+    });
+
+    // @test e2e: a POC lead changes or removes a team's campaign when editing it (PUT with campaignId + campaignCode, or both null)
+    test('a POC links a campaign when editing a team, and the list shows it', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+      await stubTdeiRoles(page, ['poc']);
+      await stubReferralCodes(page, referralCodes);
+      const contract = recordContract(page);
+      const puts = await stubTeamPut(page);
+
+      const dialog = await openSettings(page);
+      await expect(teamRow(page, 'Field Surveyors').getByText(/campaign:/i)).toHaveCount(0);
+      // The list reloads after saving, so return the updated team from now on.
+      await stubTeamsPage(page, leadWorkspace, linkedTeams);
+      await selectCampaign(dialog, 'Spring drive · Nov 11, 2026 – no end date');
+      await dialog.getByRole('button', { name: 'Update' }).click();
+
+      await expect(dialog).toBeHidden();
+      expect(puts).toEqual([{ name: 'Field Surveyors', campaignId: SPRING.id, campaignCode: SPRING.code }]);
+      await expect(teamRow(page, 'Field Surveyors').getByText(`Campaign: ${SPRING.code}`)).toBeVisible();
+      expect(contract.violations()).toEqual([]);
+    });
+
+    test('a POC removes a team\'s campaign', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace, linkedTeams);
+      await stubTdeiRoles(page, ['poc']);
+      await stubReferralCodes(page, referralCodes);
+      const puts = await stubTeamPut(page);
+
+      const dialog = await openSettings(page);
+      await expect(dialog.getByLabel('Campaign')).toHaveText('Spring drive · Nov 11, 2026 – no end date');
+      await selectCampaign(dialog, 'None: only project-group members can join');
+      await dialog.getByRole('button', { name: 'Update' }).click();
+
+      await expect(dialog).toBeHidden();
+      expect(puts).toEqual([{ name: 'Field Surveyors', campaignId: null, campaignCode: null }]);
+    });
+
+    // @test e2e: renaming a team without touching its campaign sends only the name, so the campaign is kept
+    test('renaming a linked team keeps its campaign', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace, linkedTeams);
+      await stubTdeiRoles(page, ['member']);
+      const puts = await stubTeamPut(page);
+
+      const dialog = await openSettings(page);
+      await dialog.getByLabel('Team Name').fill('Surveyors');
+      await dialog.getByRole('button', { name: 'Update' }).click();
+
+      await expect(dialog).toBeHidden();
+      expect(puts).toEqual([{ name: 'Surveyors' }]);
+    });
+
+    // @test e2e: a rejected campaign (403 or 422) shows why and keeps the dialog open
+    test('a rejected campaign shows why and keeps the dialog open', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+      await stubTdeiRoles(page, ['poc']);
+      await stubReferralCodes(page, referralCodes);
+      await stubTeamPut(page, 422);
+
+      const dialog = await openSettings(page);
+      await selectCampaign(dialog, 'Spring drive · Nov 11, 2026 – no end date');
+      await dialog.getByRole('button', { name: 'Update' }).click();
+
+      await expect(dialog.getByText(/that campaign can't be used/i)).toBeVisible();
+      await expect(dialog).toBeVisible();
+    });
+
+    // @test e2e: a POC lead with no active campaigns is linked to create one in the TDEI portal
+    test('a POC with no active campaigns is sent to the TDEI portal', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+      await stubTdeiRoles(page, ['poc']);
+      await stubReferralCodes(page, [referralCodes[1]!]);
+
+      const dialog = await openSettings(page);
+
+      await expect(dialog.getByRole('link', { name: /create a campaign in the tdei portal/i }))
+        .toHaveAttribute('href', `https://portal.test/${PROJECT_GROUP_ID}/referralCodes/new`);
+    });
+
+    // @test e2e: a lead who isn't a POC sees the linked campaign read-only, or a note to ask a POC
+    test('a lead who is not a POC sees the campaign read-only', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace, linkedTeams);
+      await stubTdeiRoles(page, ['member']);
+
+      const dialog = await openSettings(page);
+
+      await expect(dialog.getByText(/only a poc of the project group can change it/i)).toContainText(SPRING.code);
+      await expect(dialog.getByLabel('Campaign')).toHaveCount(0);
+    });
+
+    test('a lead who is not a POC is told to ask one when no campaign is linked', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+      await stubTdeiRoles(page, ['member']);
+
+      const dialog = await openSettings(page);
+
+      await expect(dialog.getByText(/ask a poc of the project group/i)).toBeVisible();
+      await expect(dialog.getByLabel('Campaign')).toHaveCount(0);
+    });
+
+    // @test e2e: a team with a campaign shows the /join invite QR with its campaign code and team code
+    test('the invite QR of a linked team shows the campaign and team codes', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace, linkedTeams);
+
+      const dialog = await openInvite(page);
+
+      await expect(dialog.getByRole('link', { name: /\/join\/1\?team=10&code=AVI-DNV-AVQC-CA$/ })).toBeVisible();
+      await expect(dialog.getByRole('definition').filter({ hasText: SPRING.code })).toBeVisible();
+      await expect(dialog.getByRole('term').filter({ hasText: 'Campaign code' })).toBeVisible();
+      await expect(dialog.getByRole('term').filter({ hasText: 'Team code' })).toBeVisible();
+      await expect(dialog.getByRole('definition').filter({ hasText: /^10$/ })).toBeVisible();
+      await expect(dialog.getByText(/works only for people already in the project group/i)).toHaveCount(0);
+    });
+
+    // @test e2e: a team without a campaign shows the team-page QR, no codes, and a note that only project-group members can use it
+    test('the invite QR of an unlinked team is the team page, without codes', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace);
+
+      const dialog = await openInvite(page);
+
+      await expect(dialog.getByRole('link', { name: /\/workspace\/1\/teams\/10$/ })).toBeVisible();
+      await expect(dialog.getByText(/works only for people already in the project group/i)).toBeVisible();
+      await expect(dialog.getByText('Campaign code')).toHaveCount(0);
+      await expect(dialog.getByText('Team code')).toHaveCount(0);
+    });
+
+    // @test e2e: a team with a linked campaign shows a "Campaign: {code}" badge, which appears as soon as a POC links one in Team Settings
+    test('the teams list shows which teams have a campaign linked', async ({ page }) => {
+      await seedAuthenticatedSession(page);
+      await stubTeamsPage(page, leadWorkspace, linkedTeams);
+      await page.goto('/workspace/1/settings/teams');
+
+      await expect(teamRow(page, 'Field Surveyors').getByText(`Campaign: ${SPRING.code}`)).toBeVisible();
+      await expect(teamRow(page, 'Mappers')).toBeVisible();
+      await expect(teamRow(page, 'Mappers').getByText(/campaign:/i)).toHaveCount(0);
+    });
   });
 });

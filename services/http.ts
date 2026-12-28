@@ -1,5 +1,5 @@
 // Test outline → generated in test/unit/services/http.test.ts
-// @test unit: resolveHttpErrorMessage gives the server's reason for a failed request from a JSON body: its detail (a string, a detail object's own detail, message or error, or the messages of a detail list, such as a 422's validation errors, joined with "; "), else its message or error; a detail with an existing_lock task number adds " Existing lock: Task #<n>."
+// @test unit: resolveHttpErrorMessage gives the server's reason for a failed request from a JSON body: its detail (a string, a detail object's own detail, message or error, or the messages of a detail list, such as a 422's validation errors, joined with "; "; body validation errors name their field), else its message or error; a detail with an existing_lock task number adds " Existing lock: Task #<n>."
 // @test unit: a body that isn't JSON is the reason only when its Content-Type is text/plain; any other body, such as a proxy's HTML error page, or one that gives no reason (empty, blank, or JSON without one) gives the caller's fallback
 // @test unit: the server's reason is at most 300 characters (an emoji counting as one, never split): a longer one is cut short, ending with "…", and keeps the existing-lock note after it
 // @test unit: an error without a response gives its own message, else (no message, or not an Error) the caller's fallback
@@ -42,6 +42,24 @@ function isPlainText(response: Response): boolean {
   return mediaType.trim().toLowerCase() === 'text/plain';
 }
 
+function bodyValidationPath(value: unknown): string | null {
+  if (!Array.isArray(value) || value[0] !== 'body' || value.length < 2) {
+    return null;
+  }
+
+  return value.slice(1).reduce<string>((path, part) => {
+    if (typeof part === 'number') {
+      return `${path}[${part}]`;
+    }
+
+    if (typeof part !== 'string' || !part.trim()) {
+      return path;
+    }
+
+    return path ? `${path}.${part.trim()}` : part.trim();
+  }, '') || null;
+}
+
 function resolveJsonErrorMessage(body: unknown): string | null {
   if (!body || typeof body !== 'object') {
     return nonEmptyString(body);
@@ -57,7 +75,10 @@ function resolveJsonErrorMessage(body: unknown): string | null {
           return nonEmptyString(item);
         }
         const itemRecord = item as Record<string, unknown>;
-        return nonEmptyString(itemRecord.msg) ?? nonEmptyString(itemRecord.message);
+        const message = nonEmptyString(itemRecord.msg) ?? nonEmptyString(itemRecord.message);
+        const path = bodyValidationPath(itemRecord.loc);
+
+        return message && path ? `${path}: ${message}` : message;
       })
       .filter((message): message is string => Boolean(message));
 

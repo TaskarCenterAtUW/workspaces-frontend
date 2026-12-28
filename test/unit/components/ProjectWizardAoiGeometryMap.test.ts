@@ -49,6 +49,7 @@ const AOI_SOURCE = 'project-wizard-aoi-feature';
 const DRAFT_SOURCE = 'project-wizard-draft-feature';
 const VERTEX_SOURCE = 'project-wizard-vertex-feature';
 const VERTEX_LAYER = 'project-wizard-vertex-point';
+const MIDPOINT_LAYER = 'project-wizard-midpoint';
 
 const NO_PADDING: Padding = { top: 0, right: 0, bottom: 0, left: 0 };
 const DEFAULT_PADDING: Padding = { top: 48, right: 48, bottom: 48, left: 48 };
@@ -209,6 +210,20 @@ class FakeMap {
   grabHandle(vertexIndex: unknown) {
     this.fire('mousedown', { features: [{ properties: { vertexIndex } }] }, VERTEX_LAYER);
   }
+
+  grabMidpoint(insertionIndex: unknown, [lng, lat]: Position) {
+    this.fire('mousedown', {
+      features: [{ properties: { insertionIndex } }],
+      lngLat: { lng, lat },
+      preventDefault: vi.fn()
+    }, MIDPOINT_LAYER);
+  }
+
+  removeHandle(vertexIndex: unknown) {
+    const preventDefault = vi.fn();
+    this.fire('dblclick', { features: [{ properties: { vertexIndex } }], preventDefault }, VERTEX_LAYER);
+    return preventDefault;
+  }
 }
 
 interface CreatedMap {
@@ -331,10 +346,21 @@ function coordinatesOf(map: FakeMap, source: string, type: string) {
 }
 
 function handles(map: FakeMap) {
-  return map.data(VERTEX_SOURCE).features.map(feature => ({
-    at: feature.geometry.coordinates,
-    vertexIndex: feature.properties?.vertexIndex
-  }));
+  return map.data(VERTEX_SOURCE).features
+    .filter(feature => feature.properties?.kind === 'corner')
+    .map(feature => ({
+      at: feature.geometry.coordinates,
+      vertexIndex: feature.properties?.vertexIndex
+    }));
+}
+
+function midpoints(map: FakeMap) {
+  return map.data(VERTEX_SOURCE).features
+    .filter(feature => feature.properties?.kind === 'midpoint')
+    .map(feature => ({
+      at: feature.geometry.coordinates,
+      insertionIndex: feature.properties?.insertionIndex
+    }));
 }
 
 function ringOf(feature: ProjectWizardAreaFeature | null | undefined) {
@@ -388,7 +414,8 @@ describe('ProjectWizardAoiGeometryMap', () => {
       ['line', DRAFT_SOURCE, 'Polygon'],
       ['line', DRAFT_SOURCE, 'LineString'],
       ['circle', DRAFT_SOURCE, 'Point'],
-      ['circle', VERTEX_SOURCE, 'Point']
+      ['circle', VERTEX_SOURCE, 'midpoint'],
+      ['circle', VERTEX_SOURCE, 'corner']
     ]);
     expect([...map.sources.keys()]).toEqual([AOI_SOURCE, DRAFT_SOURCE, VERTEX_SOURCE]);
     expect(map.layers.map(layer => layer.id).filter(id => /task|overlay/i.test(id))).toEqual([]);
@@ -971,6 +998,12 @@ describe('ProjectWizardAoiGeometryMap', () => {
     const { wrapper, map } = await mountLoadedMap({ aoi: SQUARE, editable: true });
 
     expect(handles(map)).toEqual(SQUARE_CORNERS.map((at, vertexIndex) => ({ at, vertexIndex })));
+    expect(midpoints(map)).toEqual([
+      { at: [-122.375, 47.5], insertionIndex: 1 },
+      { at: [-122.25, 47.625], insertionIndex: 2 },
+      { at: [-122.375, 47.75], insertionIndex: 3 },
+      { at: [-122.5, 47.625], insertionIndex: 4 }
+    ]);
 
     await wrapper.setProps({ aoi: null, drawMode: true });
     map.click(A);
@@ -979,6 +1012,27 @@ describe('ProjectWizardAoiGeometryMap', () => {
 
     await wrapper.setProps({ aoi: SQUARE, drawMode: false, editable: false });
     expect(handles(map)).toEqual([]);
+    expect(midpoints(map)).toEqual([]);
+  });
+
+  it('adds a corner by dragging a midpoint and removes a corner by double-clicking it', async () => {
+    const { wrapper, emitted, map } = await mountLoadedMap({ aoi: SQUARE, editable: true });
+
+    map.grabMidpoint(1, [-122.375, 47.5]);
+    await flushPromises();
+    expect(ringOf(emitted.aoi[0])).toEqual([A, [-122.375, 47.5], B, C, D, A]);
+    expect(map.dragPan.disable).toHaveBeenCalled();
+
+    map.mouseUp();
+    const prevented = map.removeHandle(1);
+    await flushPromises();
+    expect(prevented).toHaveBeenCalled();
+    expect(ringOf(emitted.aoi.at(-1))).toEqual([A, B, C, D, A]);
+
+    await wrapper.setProps({ aoi: polygon([A, B, C]) });
+    map.removeHandle(0);
+    await flushPromises();
+    expect(ringOf(emitted.aoi.at(-1))).toEqual([A, B, C, D, A]);
   });
 
   // @test unit: mousedown on a handle (editable, not drawing) starts a drag: panning is off and the cursor stays "grabbing" until release, even as the AOI updates and the pointer crosses handles; each mouse move emits update:aoi with that corner at the pointer and the ring still closed (moving corner 0 moves the closing point too); mouseup on the map or anywhere in the window ends it, with panning back on and the cursor "grab"; a mouseup with no drag in progress changes nothing

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { findFailedImportJob } from '~/util/workspace-jobs';
+import { findFailedImportJob, isImportPending } from '~/util/workspace-jobs';
 
 import type { WorkspaceJob } from '~/types/workspaces';
 
@@ -73,5 +73,20 @@ describe('findFailedImportJob', () => {
     ];
 
     expect(findFailedImportJob(jobs)).toBeUndefined();
+  });
+});
+
+describe('isImportPending', () => {
+  it.each([
+    ['queued', true],
+    ['in-progress', true],
+    ['completed', false],
+    ['failed', false],
+    ['NA', false],
+    ['empty', false],
+    [null, false],
+    [undefined, false]
+  ] as const)('is %s → %s', (status, expected) => {
+    expect(isImportPending(status)).toBe(expected);
   });
 });

@@ -24,7 +24,7 @@
           {
             "id": "imageryUrl",
             "label": "Custom Imagery",
-            "placeholder": "Paste one custom imagery JSON object.",
+            "placeholder": "Paste a custom imagery object or array. The first array entry will be used.",
             "rows": 8,
             "type": "textarea"
           }
